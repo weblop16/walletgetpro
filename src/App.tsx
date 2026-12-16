@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
+import { useTonAddress, useTonConnectModal } from '@tonconnect/ui-react';
 import {
   ASSET_ORDER,
   ASSETS,
@@ -281,6 +282,8 @@ export default function App() {
   const [hideZeroAssets, setHideZeroAssets] = useState(false);
   const [copiedHeaderAddress, setCopiedHeaderAddress] = useState(false);
   const [liveAssets, setLiveAssets] = useState<Record<AssetId, AssetConfig>>(ASSETS);
+  const connectedTonAddress = useTonAddress(true);
+  const { open: openTonConnectModal } = useTonConnectModal();
 
   const [authReady, setAuthReady] = useState(false);
   const [cloudUser, setCloudUser] = useState<FirebaseUser | null>(null);
@@ -1579,8 +1582,12 @@ export default function App() {
   };
 
   const handleCopyHeaderAddress = async () => {
-    const tonAddress = liveAssets.gram.address;
-    const ok = await copyTextToClipboard(tonAddress);
+    if (!connectedTonAddress) {
+      triggerHaptic('light');
+      await openTonConnectModal();
+      return;
+    }
+    const ok = await copyTextToClipboard(connectedTonAddress);
     if (ok) {
       triggerHaptic('success');
       setCopiedHeaderAddress(true);
@@ -2044,7 +2051,9 @@ export default function App() {
     );
   };
 
-  const shortWalletAddress = `${liveAssets.gram.address.slice(0, 5)}…${liveAssets.gram.address.slice(-4)}`;
+  const shortWalletAddress = connectedTonAddress
+    ? `${connectedTonAddress.slice(0, 5)}…${connectedTonAddress.slice(-4)}`
+    : 'Connect TON wallet';
 
   const renderUserTopRow = () => (
     <div className="flex items-center justify-between gap-2 pb-0.5">
@@ -2086,15 +2095,24 @@ export default function App() {
           <button
             type="button"
             onClick={() => void handleCopyHeaderAddress()}
-            className="inline-flex items-center gap-1 text-[12px] font-mono text-[#6B7280] hover:text-[#111827] transition-colors cursor-pointer mt-0.5"
-            aria-label="Copy TON wallet address"
+            className={`inline-flex items-center gap-1 text-[12px] transition-colors cursor-pointer mt-0.5 ${
+              connectedTonAddress
+                ? 'font-mono text-[#6B7280] hover:text-[#111827]'
+                : 'font-medium text-[#2393F8] hover:text-[#1B84E3]'
+            }`}
+            aria-label={
+              connectedTonAddress ? 'Copy connected TON wallet address' : 'Connect TON wallet'
+            }
           >
-            <span>{copiedHeaderAddress ? 'Address copied' : shortWalletAddress}</span>
-            {copiedHeaderAddress ? (
-              <Check className="w-3 h-3 text-[#16A34A]" />
-            ) : (
-              <Copy className="w-3 h-3" />
-            )}
+            <span>
+              {connectedTonAddress && copiedHeaderAddress ? 'Address copied' : shortWalletAddress}
+            </span>
+            {connectedTonAddress &&
+              (copiedHeaderAddress ? (
+                <Check className="w-3 h-3 text-[#16A34A]" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              ))}
           </button>
         </div>
       </div>

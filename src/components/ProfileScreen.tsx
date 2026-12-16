@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  Check,
   ChevronRight,
+  Copy,
   DollarSign,
   Eye,
   Globe,
@@ -12,7 +14,15 @@ import {
   Send,
   X,
 } from 'lucide-react';
+import {
+  useIsConnectionRestored,
+  useTonAddress,
+  useTonConnectModal,
+  useTonConnectUI,
+  useTonWallet,
+} from '@tonconnect/ui-react';
 import { CurrencyCode, WalletSettings } from '../types/wallet';
+import { copyTextToClipboard, triggerHaptic } from '../utils/telegram';
 
 interface ProfileScreenProps {
   username: string;
@@ -74,6 +84,25 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [nameDraft, setNameDraft] = useState(username);
   const [handleDraft, setHandleDraft] = useState(handle.replace(/^@/, ''));
+  const [copiedTonAddress, setCopiedTonAddress] = useState(false);
+  const [tonConnectError, setTonConnectError] = useState('');
+
+  const [tonConnectUI, setTonConnectOptions] = useTonConnectUI();
+  const { open: openTonConnectModal } = useTonConnectModal();
+  const tonWallet = useTonWallet();
+  const tonAddress = useTonAddress(true);
+  const isTonRestored = useIsConnectionRestored();
+
+  useEffect(() => {
+    if (!isTelegramUser || !telegramBotUsername) return;
+    const cleanBot = telegramBotUsername.replace(/^@/, '').trim();
+    if (!cleanBot) return;
+    setTonConnectOptions({
+      actionsConfiguration: {
+        twaReturnUrl: `https://t.me/${cleanBot}`,
+      },
+    });
+  }, [isTelegramUser, setTonConnectOptions, telegramBotUsername]);
 
   const displayName = username.trim() || 'Telegram User';
   const displayHandle = handle.trim()
@@ -106,6 +135,63 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setShowEditProfile(false);
   };
 
+  const connectedWalletName = tonWallet
+    ? ('name' in tonWallet && typeof tonWallet.name === 'string' && tonWallet.name) ||
+      tonWallet.device?.appName ||
+      'TON Wallet'
+    : '';
+  const connectedWalletIcon =
+    tonWallet && 'imageUrl' in tonWallet && typeof tonWallet.imageUrl === 'string'
+      ? tonWallet.imageUrl
+      : '';
+  const connectedChainLabel =
+    tonWallet?.account.chain === '-3' ? 'Testnet' : 'Mainnet';
+  const shortTonAddress =
+    tonAddress && tonAddress.length > 14
+      ? `${tonAddress.slice(0, 6)}...${tonAddress.slice(-4)}`
+      : tonAddress;
+
+  const handleOpenTonConnect = async () => {
+    setTonConnectError('');
+    triggerHaptic('light');
+    try {
+      await openTonConnectModal();
+    } catch {
+      setTonConnectError('Could not open wallet selector. Please try again.');
+    }
+  };
+
+  const handleDisconnectTonWallet = async () => {
+    setTonConnectError('');
+    triggerHaptic('medium');
+    try {
+      await tonConnectUI.disconnect();
+    } catch {
+      setTonConnectError('Failed to disconnect wallet.');
+    }
+  };
+
+  const handleSwitchTonWallet = async () => {
+    setTonConnectError('');
+    triggerHaptic('light');
+    try {
+      await tonConnectUI.disconnect();
+      await openTonConnectModal();
+    } catch {
+      setTonConnectError('Could not switch wallet. Please try again.');
+    }
+  };
+
+  const handleCopyTonAddress = async () => {
+    if (!tonAddress) return;
+    const ok = await copyTextToClipboard(tonAddress);
+    triggerHaptic(ok ? 'success' : 'warning');
+    if (ok) {
+      setCopiedTonAddress(true);
+      window.setTimeout(() => setCopiedTonAddress(false), 1800);
+    }
+  };
+
   return (
     <div className="space-y-5 pb-24">
       {/* User Identity Card */}
@@ -136,6 +222,127 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         )}
         <h2 className="mt-3 font-display text-[20px] font-bold text-[#111827]">{displayName}</h2>
         <p className="text-[14px] font-medium text-[#2393F8] mt-0.5">{displayHandle}</p>
+      </section>
+
+      {/* 3rd-Party Wallet (TON Connect) */}
+      <section className="space-y-2">
+        <h3 className="px-1 text-[13px] font-medium text-[#6B7280]">3rd-party wallet</h3>
+        <div className="bg-white rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] divide-y divide-black/[0.05] overflow-hidden">
+          {tonWallet && tonAddress ? (
+            <>
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {connectedWalletIcon ? (
+                    <img
+                      src={connectedWalletIcon}
+                      alt={connectedWalletName}
+                      referrerPolicy="no-referrer"
+                      className="w-9 h-9 rounded-xl object-cover border border-black/[0.06] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-xl bg-[#E8F6FF] text-[#0098EA] flex items-center justify-center shrink-0">
+                      <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
+                        <path
+                          d="M6.4 5.5H17.6C19.1 5.5 20.1 7.1 19.3 8.4L12.9 19.3C12.5 20 11.5 20 11.1 19.3L4.7 8.4C3.9 7.1 4.9 5.5 6.4 5.5Z"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinejoin="round"
+                        />
+                        <path d="M12 5.5V19.6" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                      </svg>
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-[15.5px] font-semibold text-[#111827] truncate">
+                      {connectedWalletName}
+                    </div>
+                    <div className="text-[12.5px] text-[#6B7280] flex items-center gap-1.5">
+                      <span>{connectedChainLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">{shortTonAddress}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleDisconnectTonWallet()}
+                  className="h-9 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-[12.5px] font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  Disconnect
+                </button>
+              </div>
+
+              <div className="px-4 py-3 flex items-center justify-between gap-2 bg-[#F8FAFC]/70">
+                <span className="font-mono text-[12px] text-[#4B5563] truncate">
+                  {tonAddress}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyTonAddress()}
+                    className="h-8 px-2.5 rounded-lg bg-white hover:bg-slate-50 border border-black/[0.06] text-[12px] font-medium text-[#111827] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedTonAddress ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-[#6B7280]" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSwitchTonWallet()}
+                    className="h-8 px-2.5 rounded-lg bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Switch
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#E8F6FF] text-[#0098EA] flex items-center justify-center shrink-0">
+                  <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
+                    <path
+                      d="M6.4 5.5H17.6C19.1 5.5 20.1 7.1 19.3 8.4L12.9 19.3C12.5 20 11.5 20 11.1 19.3L4.7 8.4C3.9 7.1 4.9 5.5 6.4 5.5Z"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinejoin="round"
+                    />
+                    <path d="M12 5.5V19.6" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+                  </svg>
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[15.5px] font-medium text-[#111827]">TON Connect</div>
+                  <div className="text-[12.5px] text-[#6B7280] truncate">
+                    {isTonRestored
+                      ? 'Link Tonkeeper, MyTonWallet, or Wallet'
+                      : 'Checking saved connection...'}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleOpenTonConnect()}
+                disabled={!isTonRestored}
+                className="h-10 px-4 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF] active:scale-[0.98] text-white text-[13.5px] font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                Connect
+              </button>
+            </div>
+          )}
+        </div>
+        {tonConnectError && (
+          <p className="px-1 text-[12px] font-medium text-rose-600">{tonConnectError}</p>
+        )}
       </section>
 
       {/* Wallet Group */}
