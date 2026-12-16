@@ -25,6 +25,7 @@ interface TelegramWebAppInstance {
   setBottomBarColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
   openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
+  requestWriteAccess?: (callback?: (allowed: boolean) => void) => void;
   BackButton?: {
     isVisible: boolean;
     show: () => void;
@@ -311,16 +312,11 @@ export function getInviteLink(
   options?: {
     botUsername?: string;
     appShortName?: string;
-    mode?: 'miniapp' | 'bot_start';
   }
 ): string {
   const botUsername =
     (options?.botUsername || getDefaultTelegramBotUsername()).replace(/^@/, '').trim() ||
     'walletwebapp_bot';
-  const mode = options?.mode ?? 'bot_start';
-  if (mode === 'bot_start') {
-    return `https://t.me/${botUsername}?start=${encodeURIComponent(referralCode)}`;
-  }
   const shortName =
     options?.appShortName !== undefined
       ? options.appShortName.trim()
@@ -331,6 +327,31 @@ export function getInviteLink(
     )}`;
   }
   return `https://t.me/${botUsername}?startapp=${encodeURIComponent(referralCode)}`;
+}
+
+export function requestTelegramWriteAccess(): Promise<boolean> {
+  const tg = getTelegramWebApp();
+  if (!tg?.requestWriteAccess) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (allowed: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(allowed);
+    };
+    const timer = window.setTimeout(() => finish(false), 15_000);
+    try {
+      tg.requestWriteAccess?.((allowed) => {
+        window.clearTimeout(timer);
+        finish(Boolean(allowed));
+      });
+    } catch {
+      window.clearTimeout(timer);
+      finish(false);
+    }
+  });
 }
 
 export function getWebInviteLink(referralCode: string): string {

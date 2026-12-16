@@ -30,6 +30,9 @@ export interface TelegramSyncResponse {
   invitedFriends?: InvitedFriend[];
   newlyClaimed?: boolean;
   referrerName?: string;
+  botStarted?: boolean;
+  welcomeNotified?: boolean;
+  referralBonusNotified?: boolean;
   reason?: string;
   error?: string;
 }
@@ -92,6 +95,8 @@ export async function syncTelegramSession(params: {
   referralCode?: string;
   inviteProof?: string;
   welcomeBonusAmount?: number;
+  totalMiniAppUsdt?: number;
+  hasWallet?: boolean;
 }): Promise<TelegramSyncResponse> {
   try {
     const res = await fetch('/api/telegram/sync', {
@@ -116,6 +121,9 @@ export async function syncTelegramSession(params: {
       }>;
       newlyClaimed?: boolean;
       referrerName?: string;
+      botStarted?: boolean;
+      welcomeNotified?: boolean;
+      referralBonusNotified?: boolean;
       reason?: string;
       error?: string;
     };
@@ -126,6 +134,9 @@ export async function syncTelegramSession(params: {
       invitedFriends: mapServerInvites(data.invitedFriends),
       newlyClaimed: Boolean(data.newlyClaimed),
       referrerName: data.referrerName,
+      botStarted: Boolean(data.botStarted),
+      welcomeNotified: Boolean(data.welcomeNotified),
+      referralBonusNotified: Boolean(data.referralBonusNotified),
       reason: data.reason,
       error: data.error,
     };
@@ -137,6 +148,7 @@ export async function syncTelegramSession(params: {
 export async function claimTelegramReferral(params: {
   initData: string;
   referralCode: string;
+  totalMiniAppUsdt?: number;
 }): Promise<TelegramClaimResponse> {
   try {
     const res = await fetch('/api/telegram/claim', {

@@ -24,7 +24,9 @@ export interface TelegramUserRecord {
   referredByName: string;
   joinedAt: number;
   updatedAt: number;
+  botStartedAt?: number;
   welcomeNotifiedAt?: number;
+  referralBonusNotifiedAt?: number;
 }
 
 export interface TelegramInviteRecord {
@@ -562,23 +564,152 @@ export function buildStartBotMessage(): string {
   ].join('\n');
 }
 
+export async function sendBotStartNotification(params: {
+  botToken: string;
+  telegramId: string;
+  appBase?: string;
+  pendingReferralCode?: string;
+}): Promise<boolean> {
+  const { botToken, telegramId, appBase, pendingReferralCode } = params;
+  if (!botToken || !telegramId) return false;
+
+  const extraLine = pendingReferralCode
+    ? '\n\n🎁 <b>Invite link detected!</b> Create your wallet in the Mini App to unlock your welcome bonus + <b>9.00 USDT</b> referral reward.'
+    : '';
+  const text = `${buildStartBotMessage()}${extraLine}`;
+  const webAppUrl =
+    appBase && appBase.startsWith('https://')
+      ? pendingReferralCode
+        ? `${appBase}/?startapp=${encodeURIComponent(pendingReferralCode)}`
+        : appBase
+      : '';
+
+  const payload: Record<string, unknown> = {
+    chat_id: telegramId,
+    text,
+    parse_mode: 'HTML',
+  };
+
+  if (webAppUrl) {
+    payload.reply_markup = {
+      inline_keyboard: [
+        [
+          {
+            text: '💎 Open Wallet',
+            web_app: { url: webAppUrl },
+          },
+        ],
+      ],
+    };
+  }
+
+  return callTelegramBotApi(botToken, 'sendMessage', payload);
+}
+
 export async function sendWelcomeBonusNotification(params: {
   botToken: string;
   telegramId: string;
   amountUsdt: number;
+  referralBonusUsdt?: number;
+  referrerName?: string;
+  totalMiniAppUsdt?: number;
   appBase?: string;
-}): Promise<void> {
-  const { botToken, telegramId, amountUsdt, appBase } = params;
-  if (!botToken || !telegramId || !Number.isFinite(amountUsdt) || amountUsdt <= 0) return;
+}): Promise<boolean> {
+  const {
+    botToken,
+    telegramId,
+    amountUsdt,
+    referralBonusUsdt = 0,
+    referrerName,
+    totalMiniAppUsdt,
+    appBase,
+  } = params;
+  if (!botToken || !telegramId || !Number.isFinite(amountUsdt) || amountUsdt <= 0) return false;
 
-  const formattedAmount = amountUsdt.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  const formatUsdt = (val: number) =>
+    val.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
+  const safeReferral =
+    Number.isFinite(referralBonusUsdt) && referralBonusUsdt > 0 ? referralBonusUsdt : 0;
+  const computedTotal = +(amountUsdt + safeReferral).toFixed(2);
+  const displayTotal =
+    typeof totalMiniAppUsdt === 'number' &&
+    Number.isFinite(totalMiniAppUsdt) &&
+    totalMiniAppUsdt >= computedTotal
+      ? totalMiniAppUsdt
+      : computedTotal;
+
+  const referrerLabel =
+    referrerName && referrerName !== 'Friend' ? ` (${referrerName})` : '';
+
+  const text =
+    safeReferral > 0
+      ? [
+          '🎉 <b>Your Gram Wallet is ready!</b>',
+          '',
+          `You received <b>${formatUsdt(displayTotal)} USDT</b> from the Mini App:`,
+          `• Welcome bonus: <b>+${formatUsdt(amountUsdt)} USDT</b>`,
+          `• Referral bonus${referrerLabel}: <b>+${formatUsdt(safeReferral)} USDT</b>`,
+        ].join('\n')
+      : [
+          '🎉 <b>Your Gram Wallet is ready!</b>',
+          '',
+          `You received <b>${formatUsdt(displayTotal)} USDT</b> from the Mini App (credited to your balance).`,
+        ].join('\n');
+
+  const payload: Record<string, unknown> = {
+    chat_id: telegramId,
+    text,
+    parse_mode: 'HTML',
+  };
+
+  if (appBase && appBase.startsWith('https://')) {
+    payload.reply_markup = {
+      inline_keyboard: [
+        [
+          {
+            text: '💎 Open Wallet',
+            web_app: { url: appBase },
+          },
+        ],
+      ],
+    };
+  }
+
+  return callTelegramBotApi(botToken, 'sendMessage', payload);
+}
+
+export async function sendInviteeReferralBonusNotification(params: {
+  botToken: string;
+  telegramId: string;
+  rewardUsdt: number;
+  referrerName?: string;
+  totalMiniAppUsdt?: number;
+  appBase?: string;
+}): Promise<boolean> {
+  const { botToken, telegramId, rewardUsdt, referrerName, totalMiniAppUsdt, appBase } = params;
+  if (!botToken || !telegramId || !Number.isFinite(rewardUsdt) || rewardUsdt <= 0) return false;
+
+  const formatUsdt = (val: number) =>
+    val.toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+
+  const fromLabel =
+    referrerName && referrerName !== 'Friend' ? ` from <b>${referrerName}</b>'s invite` : '';
+  const balanceLine =
+    typeof totalMiniAppUsdt === 'number' && Number.isFinite(totalMiniAppUsdt) && totalMiniAppUsdt > 0
+      ? `\n\nTotal Mini App balance: <b>${formatUsdt(totalMiniAppUsdt)} USDT</b>`
+      : '';
+
   const text = [
-    '🎉 <b>Your Gram Wallet is ready!</b>',
+    '🎁 <b>Referral bonus credited!</b>',
     '',
-    `A welcome bonus of <b>${formattedAmount} USDT</b> has been credited to your balance.`,
+    `You received <b>+${formatUsdt(rewardUsdt)} USDT</b> in the Mini App${fromLabel}.${balanceLine}`,
   ].join('\n');
 
   const payload: Record<string, unknown> = {
@@ -600,7 +731,7 @@ export async function sendWelcomeBonusNotification(params: {
     };
   }
 
-  await callTelegramBotApi(botToken, 'sendMessage', payload);
+  return callTelegramBotApi(botToken, 'sendMessage', payload);
 }
 
 export async function sendFriendJoinedNotification(params: {
@@ -801,25 +932,81 @@ export async function recordBotStartReferral(params: {
   });
 }
 
+export async function markBotNotificationsDelivered(params: {
+  telegramId: string;
+  botStarted?: boolean;
+  welcomeNotified?: boolean;
+  referralBonusNotified?: boolean;
+}): Promise<void> {
+  const { telegramId, botStarted, welcomeNotified, referralBonusNotified } = params;
+  if (!telegramId || (!botStarted && !welcomeNotified && !referralBonusNotified)) return;
+  const now = Date.now();
+
+  const redisCfg = getRedisConfig();
+  if (redisCfg) {
+    try {
+      const existingRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${telegramId}`]);
+      if (existingRaw) {
+        const userRecord = JSON.parse(existingRaw) as TelegramUserRecord;
+        if (botStarted && !userRecord.botStartedAt) userRecord.botStartedAt = now;
+        if (welcomeNotified && !userRecord.welcomeNotifiedAt) {
+          userRecord.welcomeNotifiedAt = now;
+          userRecord.botStartedAt = userRecord.botStartedAt || now;
+        }
+        if (referralBonusNotified && !userRecord.referralBonusNotifiedAt) {
+          userRecord.referralBonusNotifiedAt = now;
+          userRecord.botStartedAt = userRecord.botStartedAt || now;
+        }
+        userRecord.updatedAt = now;
+        await redisCommand(redisCfg, ['SET', `gw:user:${telegramId}`, JSON.stringify(userRecord)]);
+      }
+      return;
+    } catch {
+      // Fallback to local/tmp file store
+    }
+  }
+
+  await enqueueStoreMutation((store) => {
+    const userRecord = store.users[telegramId];
+    if (!userRecord) return;
+    if (botStarted && !userRecord.botStartedAt) userRecord.botStartedAt = now;
+    if (welcomeNotified && !userRecord.welcomeNotifiedAt) {
+      userRecord.welcomeNotifiedAt = now;
+      userRecord.botStartedAt = userRecord.botStartedAt || now;
+    }
+    if (referralBonusNotified && !userRecord.referralBonusNotifiedAt) {
+      userRecord.referralBonusNotifiedAt = now;
+      userRecord.botStartedAt = userRecord.botStartedAt || now;
+    }
+    userRecord.updatedAt = now;
+  });
+}
+
 export async function processTelegramSessionMutation(params: {
   verifiedUser: TelegramVerifiedUser;
   candidateCode: string;
   inviteProof?: string;
   welcomeBonusAmount?: number;
+  hasWallet?: boolean;
   botToken: string;
   requireExplicitClaim: boolean;
 }): Promise<{
   profile: TelegramUserRecord;
   invitedFriends: TelegramInviteRecord[];
   claimResult: ReferralClaimOutcome;
+  shouldNotifyBotStart?: boolean;
+  pendingReferralCode?: string;
   shouldNotifyWelcomeBonus?: boolean;
   welcomeBonusAmount?: number;
+  shouldNotifyReferralBonus?: boolean;
+  referralBonusAmount?: number;
 }> {
   const {
     verifiedUser,
     candidateCode,
     inviteProof,
     welcomeBonusAmount,
+    hasWallet = true,
     botToken,
     requireExplicitClaim,
   } = params;
@@ -874,6 +1061,42 @@ export async function processTelegramSessionMutation(params: {
 
       let effectiveCandidateCode = candidateCode.trim();
       let hasPendingRef = false;
+
+      if (!hasWallet) {
+        if (
+          effectiveCandidateCode &&
+          REFERRAL_CODE_REGEX.test(effectiveCandidateCode) &&
+          effectiveCandidateCode !== userRecord.referralCode &&
+          !userRecord.referredByTelegramId
+        ) {
+          await redisCommand(redisCfg, [
+            'SET',
+            `gw:pending_ref:${tgId}`,
+            effectiveCandidateCode,
+            'EX',
+            604800,
+          ]);
+        } else if (!effectiveCandidateCode && !userRecord.referredByTelegramId) {
+          const pendingRef = await redisCommand<string>(redisCfg, ['GET', `gw:pending_ref:${tgId}`]);
+          if (pendingRef && REFERRAL_CODE_REGEX.test(pendingRef.trim())) {
+            effectiveCandidateCode = pendingRef.trim();
+          }
+        }
+
+        await redisCommand(redisCfg, ['SET', `gw:user:${tgId}`, JSON.stringify(userRecord)]);
+        const myInvitesRaw = await redisCommand(redisCfg, ['HGETALL', `gw:invites:${tgId}`]);
+        return {
+          profile: userRecord,
+          invitedFriends: parseRedisHashInvites(myInvitesRaw),
+          claimResult: { claimed: false },
+          shouldNotifyBotStart: !userRecord.botStartedAt,
+          pendingReferralCode:
+            effectiveCandidateCode && !userRecord.referredByTelegramId
+              ? effectiveCandidateCode
+              : undefined,
+        };
+      }
+
       if (!effectiveCandidateCode && !requireExplicitClaim && !userRecord.referredByTelegramId) {
         const pendingRef = await redisCommand<string>(redisCfg, ['GET', `gw:pending_ref:${tgId}`]);
         if (pendingRef && REFERRAL_CODE_REGEX.test(pendingRef.trim())) {
@@ -992,21 +1215,21 @@ export async function processTelegramSessionMutation(params: {
         await redisCommand(redisCfg, ['DEL', `gw:pending_ref:${tgId}`]);
       }
 
-      let shouldNotifyWelcomeBonus = false;
-      if (!requireExplicitClaim && safeWelcomeBonus > 0 && !userRecord.welcomeNotifiedAt) {
-        const lockResult = await redisCommand<string>(redisCfg, [
-          'SET',
-          `gw:welcome_sent:${tgId}`,
-          String(now),
-          'EX',
-          31536000,
-          'NX',
-        ]);
-        userRecord.welcomeNotifiedAt = now;
-        if (lockResult === 'OK') {
-          shouldNotifyWelcomeBonus = true;
-        }
-      }
+      const shouldNotifyWelcomeBonus =
+        !requireExplicitClaim && safeWelcomeBonus > 0 && !userRecord.welcomeNotifiedAt;
+      const hasReferralBonus = Boolean(
+        claimResult.claimed || (userRecord.referredByTelegramId && !userRecord.referralBonusNotifiedAt)
+      );
+      const referralBonusAmount = hasReferralBonus ? REFERRAL_REWARD_USDT : 0;
+      const shouldNotifyReferralBonus =
+        !shouldNotifyWelcomeBonus &&
+        hasReferralBonus &&
+        !userRecord.referralBonusNotifiedAt;
+      const shouldNotifyBotStart =
+        !requireExplicitClaim &&
+        !userRecord.botStartedAt &&
+        !shouldNotifyWelcomeBonus &&
+        !shouldNotifyReferralBonus;
 
       await redisCommand(redisCfg, ['SET', `gw:user:${tgId}`, JSON.stringify(userRecord)]);
       const myInvitesRaw = await redisCommand(redisCfg, ['HGETALL', `gw:invites:${tgId}`]);
@@ -1014,8 +1237,11 @@ export async function processTelegramSessionMutation(params: {
         profile: userRecord,
         invitedFriends: parseRedisHashInvites(myInvitesRaw),
         claimResult,
+        shouldNotifyBotStart,
         shouldNotifyWelcomeBonus,
         welcomeBonusAmount: shouldNotifyWelcomeBonus ? safeWelcomeBonus : undefined,
+        shouldNotifyReferralBonus,
+        referralBonusAmount: referralBonusAmount > 0 ? referralBonusAmount : undefined,
       };
     } catch {
       // Fallback to local/tmp file store if Redis REST is unreachable
@@ -1058,6 +1284,38 @@ export async function processTelegramSessionMutation(params: {
     }
 
     let effectiveCandidateCode = candidateCode.trim();
+
+    if (!hasWallet) {
+      if (
+        effectiveCandidateCode &&
+        REFERRAL_CODE_REGEX.test(effectiveCandidateCode) &&
+        effectiveCandidateCode !== userRecord.referralCode &&
+        !userRecord.referredByTelegramId
+      ) {
+        if (!store.pendingRefs) store.pendingRefs = {};
+        store.pendingRefs[tgId] = effectiveCandidateCode;
+      } else if (!effectiveCandidateCode && !userRecord.referredByTelegramId) {
+        const pendingRef = store.pendingRefs?.[tgId];
+        if (pendingRef && REFERRAL_CODE_REGEX.test(pendingRef.trim())) {
+          effectiveCandidateCode = pendingRef.trim();
+        }
+      }
+
+      const invitedFriends = [...(store.invitesByReferrer[tgId] || [])].sort(
+        (a, b) => b.joinedAt - a.joinedAt
+      );
+      return {
+        profile: userRecord,
+        invitedFriends,
+        claimResult: { claimed: false },
+        shouldNotifyBotStart: !userRecord.botStartedAt,
+        pendingReferralCode:
+          effectiveCandidateCode && !userRecord.referredByTelegramId
+            ? effectiveCandidateCode
+            : undefined,
+      };
+    }
+
     if (!effectiveCandidateCode && !requireExplicitClaim && !userRecord.referredByTelegramId) {
       const pendingRef = store.pendingRefs?.[tgId];
       if (pendingRef && REFERRAL_CODE_REGEX.test(pendingRef.trim())) {
@@ -1084,11 +1342,21 @@ export async function processTelegramSessionMutation(params: {
       delete store.pendingRefs[tgId];
     }
 
-    let shouldNotifyWelcomeBonus = false;
-    if (!requireExplicitClaim && safeWelcomeBonus > 0 && !userRecord.welcomeNotifiedAt) {
-      userRecord.welcomeNotifiedAt = now;
-      shouldNotifyWelcomeBonus = true;
-    }
+    const shouldNotifyWelcomeBonus =
+      !requireExplicitClaim && safeWelcomeBonus > 0 && !userRecord.welcomeNotifiedAt;
+    const hasReferralBonus = Boolean(
+      claimResult.claimed || (userRecord.referredByTelegramId && !userRecord.referralBonusNotifiedAt)
+    );
+    const referralBonusAmount = hasReferralBonus ? REFERRAL_REWARD_USDT : 0;
+    const shouldNotifyReferralBonus =
+      !shouldNotifyWelcomeBonus &&
+      hasReferralBonus &&
+      !userRecord.referralBonusNotifiedAt;
+    const shouldNotifyBotStart =
+      !requireExplicitClaim &&
+      !userRecord.botStartedAt &&
+      !shouldNotifyWelcomeBonus &&
+      !shouldNotifyReferralBonus;
 
     const invitedFriends = [...(store.invitesByReferrer[tgId] || [])].sort(
       (a, b) => b.joinedAt - a.joinedAt
@@ -1098,8 +1366,11 @@ export async function processTelegramSessionMutation(params: {
       profile: userRecord,
       invitedFriends,
       claimResult,
+      shouldNotifyBotStart,
       shouldNotifyWelcomeBonus,
       welcomeBonusAmount: shouldNotifyWelcomeBonus ? safeWelcomeBonus : undefined,
+      shouldNotifyReferralBonus,
+      referralBonusAmount: referralBonusAmount > 0 ? referralBonusAmount : undefined,
     };
   });
 }

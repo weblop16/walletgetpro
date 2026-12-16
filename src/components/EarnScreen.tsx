@@ -14,7 +14,6 @@ import {
   buildTelegramShareUrl,
   getInviteLink,
   shareViaTelegramOrBrowser,
-  TelegramInviteLinkMode,
   triggerHaptic,
 } from '../utils/telegram';
 
@@ -52,7 +51,6 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   onRefreshInvites,
 }) => {
   const [copied, setCopied] = useState(false);
-  const [linkMode, setLinkMode] = useState<TelegramInviteLinkMode>('bot_start');
   const [sharedNotice, setSharedNotice] = useState('');
   const [manualCode, setManualCode] = useState(pendingReferralCode || '');
   const [claimStatus, setClaimStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -67,7 +65,6 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
     ? getInviteLink(effectiveCode, {
         botUsername: telegramBotUsername,
         appShortName: telegramAppShortName,
-        mode: linkMode,
       })
     : '';
 
@@ -184,31 +181,8 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       <section className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-[13px] font-medium text-[#6B7280]">
-            Your Telegram invite link
+            Your Mini App invite link
           </span>
-          {hasInviteLink && (
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F3F4F6] text-[11.5px] font-semibold">
-              {(
-                [
-                  { id: 'bot_start', label: 'Bot /start' },
-                  { id: 'miniapp', label: 'Mini App' },
-                ] as { id: TelegramInviteLinkMode; label: string }[]
-              ).map((modeOption) => (
-                <button
-                  key={modeOption.id}
-                  type="button"
-                  onClick={() => setLinkMode(modeOption.id)}
-                  className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
-                    linkMode === modeOption.id
-                      ? 'bg-white text-[#111827] shadow-2xs'
-                      : 'text-[#6B7280]'
-                  }`}
-                >
-                  {modeOption.label}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <div className="flex items-center justify-between gap-3">
@@ -330,9 +304,9 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         <h3 className="text-[14px] font-semibold text-[#6B7280] mb-3.5">How it works</h3>
         <div className="space-y-3.5">
           {[
-            'Send your Telegram link to a friend',
-            `Friend opens @${telegramBotUsername} and creates a wallet`,
-            'Both wallets receive +9 USDT in balance & history',
+            'Send your Mini App invite link to a friend',
+            `Friend opens the Mini App & @${telegramBotUsername} starts automatically`,
+            'Both wallets receive +9 USDT and a bot notification',
           ].map((stepText, idx) => (
             <div key={stepText} className="flex items-center gap-3">
               <span className="w-7 h-7 rounded-full bg-[#EBF5FF] text-[#2393F8] text-[13px] font-bold flex items-center justify-center shrink-0">

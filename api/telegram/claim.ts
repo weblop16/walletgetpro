@@ -2,10 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   getBotToken,
   getSafeAppUrl,
+  markBotNotificationsDelivered,
   processTelegramSessionMutation,
   readJsonBody,
   REFERRAL_REWARD_USDT,
   sendFriendJoinedNotification,
+  sendInviteeReferralBonusNotification,
   sendJson,
   verifyTelegramInitData,
 } from '../_lib/telegram.js';
@@ -29,7 +31,11 @@ export default async function handler(
     return;
   }
 
-  const body = await readJsonBody<{ initData?: string; referralCode?: string }>(req);
+  const body = await readJsonBody<{
+    initData?: string;
+    referralCode?: string;
+    totalMiniAppUsdt?: number;
+  }>(req);
   const verified = verifyTelegramInitData(body.initData || '', botToken);
   if (!verified) {
     sendJson(res, 401, {
@@ -47,6 +53,27 @@ export default async function handler(
     requireExplicitClaim: true,
   });
 
+  const appBase = getSafeAppUrl(req);
+
+  if (outcome.claimResult.claimed) {
+    const rewardUsdt = outcome.claimResult.rewardUsdt ?? REFERRAL_REWARD_USDT;
+    const sent = await sendInviteeReferralBonusNotification({
+      botToken,
+      telegramId: outcome.profile.telegramId,
+      rewardUsdt,
+      referrerName: outcome.claimResult.referrerName,
+      totalMiniAppUsdt: body.totalMiniAppUsdt,
+      appBase,
+    });
+    if (sent) {
+      await markBotNotificationsDelivered({
+        telegramId: outcome.profile.telegramId,
+        botStarted: true,
+        referralBonusNotified: true,
+      });
+    }
+  }
+
   if (
     outcome.claimResult.claimed &&
     outcome.claimResult.shouldNotifyReferrer &&
@@ -58,7 +85,7 @@ export default async function handler(
       invitee: outcome.profile,
       rewardUsdt: outcome.claimResult.rewardUsdt ?? REFERRAL_REWARD_USDT,
       inviteRecord: outcome.claimResult.inviteRecord,
-      appBase: getSafeAppUrl(req),
+      appBase,
     });
   }
 

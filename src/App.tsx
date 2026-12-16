@@ -79,6 +79,7 @@ import {
   getTelegramWebApp,
   initTelegramWebApp,
   isInsideTelegramClient,
+  requestTelegramWriteAccess,
   triggerHaptic,
 } from './utils/telegram';
 
@@ -306,6 +307,7 @@ export default function App() {
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
   const telegramSyncFnRef = useRef<(() => Promise<void>) | null>(null);
+  const writeAccessPromptedRef = useRef(false);
 
   useEffect(() => {
     initTelegramWebApp();
@@ -608,7 +610,6 @@ export default function App() {
   useEffect(() => {
     const initData = getTelegramInitData();
     if (
-      !wallet.hasWallet ||
       !tgProfile.isTelegram ||
       !tgProfile.telegramId ||
       !initData ||
@@ -620,21 +621,48 @@ export default function App() {
     let cancelled = false;
 
     const runTelegramSync = async () => {
+      const hasWallet = walletRef.current.hasWallet;
       const inviteProof = detectInviteProofToken();
       const welcomeBonus =
-        walletRef.current.bonusClaimed && walletRef.current.welcomeBonusAmount > 0
+        hasWallet &&
+        walletRef.current.bonusClaimed &&
+        walletRef.current.welcomeBonusAmount > 0
           ? walletRef.current.welcomeBonusAmount
           : undefined;
+      const totalMiniAppUsdt =
+        hasWallet && walletRef.current.balances.usdt > 0
+          ? walletRef.current.balances.usdt
+          : undefined;
+
       const res = await syncTelegramSession({
         initData,
         referralCode: getPendingReferralCode() || undefined,
         inviteProof: inviteProof || undefined,
         welcomeBonusAmount: welcomeBonus,
+        totalMiniAppUsdt,
+        hasWallet,
       });
       if (cancelled || !res.ok || !res.profile) return;
 
+      const needsBotDelivery =
+        !res.botStarted ||
+        (Boolean(welcomeBonus) && !res.welcomeNotified) ||
+        (Boolean(res.newlyClaimed) && !res.referralBonusNotified);
+      if (needsBotDelivery && !writeAccessPromptedRef.current) {
+        writeAccessPromptedRef.current = true;
+        void requestTelegramWriteAccess().then((allowed) => {
+          if (allowed && !cancelled) {
+            void telegramSyncFnRef.current?.();
+          }
+        });
+      }
+
       if (inviteProof) {
         clearPendingInviteProof();
+      }
+
+      if (!hasWallet) {
+        return;
       }
 
       const syncedProfile = res.profile;
@@ -1234,7 +1262,11 @@ export default function App() {
     };
 
     if ((isInsideTelegramClient() || Boolean(initData)) && initData && tgBotConfig.telegramServerAuthEnabled) {
-      res = await claimTelegramReferral({ initData, referralCode: cleanCode });
+      res = await claimTelegramReferral({
+        initData,
+        referralCode: cleanCode,
+        totalMiniAppUsdt: +(walletRef.current.balances.usdt + 9).toFixed(2),
+      });
       if (res.claimed) {
         setTgSyncMeta((m) => ({ ...m, synced: true, referredByCode: cleanCode }));
       }
