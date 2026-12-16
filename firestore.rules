@@ -80,7 +80,7 @@ service cloud.firestore {
       && data.ethBalance is number && data.ethBalance >= 0 && data.ethBalance <= 1000000
       && data.creditedInviteCount is number
       && data.creditedInviteCount >= 0
-      && data.creditedInviteCount <= 7
+      && data.creditedInviteCount <= 15
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -118,7 +118,7 @@ service cloud.firestore {
       && data.inviteeName is string && data.inviteeName.size() >= 1 && data.inviteeName.size() <= 64
       && data.inviteeHandle is string && data.inviteeHandle.size() >= 1 && data.inviteeHandle.size() <= 64
       && isValidReferralCode(data.referralCode)
-      && data.rewardUsdt is number && data.rewardUsdt == 9
+      && data.rewardUsdt is number && data.rewardUsdt == 10
       && data.createdAt is timestamp;
     }
 
@@ -166,7 +166,7 @@ service cloud.firestore {
             && incoming().referredByUid != userId
             && isValidReferralCode(incoming().referredByCode)
             && incoming().creditedInviteCount == existing().creditedInviteCount
-            && incoming().usdtBalance == existing().usdtBalance + 9
+            && incoming().usdtBalance == existing().usdtBalance + 10
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'referredByCode',
               'referredByUid',

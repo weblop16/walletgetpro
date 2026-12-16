@@ -64,7 +64,7 @@ function mapServerInvites(
     name: inv.inviteeName,
     username: inv.inviteeHandle,
     joinedAt: inv.joinedAt || Date.now(),
-    rewardUsdt: inv.rewardUsdt ?? 9,
+    rewardUsdt: inv.rewardUsdt ?? 10,
   }));
 }
 

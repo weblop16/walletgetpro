@@ -69,8 +69,8 @@ interface InviteProofPayload {
   t: number;
 }
 
-export const MAX_REWARDED_INVITES = 7;
-export const REFERRAL_REWARD_USDT = 9;
+export const MAX_REWARDED_INVITES = 15;
+export const REFERRAL_REWARD_USDT = 10;
 export const REFERRAL_CODE_REGEX = /^ref_[a-zA-Z0-9_-]{4,36}$/;
 
 const STORE_DIR = path.resolve('/tmp', 'gram-wallet-data');
@@ -704,7 +704,7 @@ export async function sendBotStartNotification(params: {
   if (!botToken || !telegramId) return false;
 
   const extraLine = pendingReferralCode
-    ? '\n\n🎁 <b>Invite link detected!</b> Create your wallet in the Mini App to unlock your welcome bonus + <b>9.00 USDT</b> referral reward.'
+    ? '\n\n🎁 <b>Invite link detected!</b> Create your wallet in the Mini App to unlock your welcome bonus + <b>10.00 USDT</b> referral reward.'
     : '';
   const text = `${buildStartBotMessage()}${extraLine}`;
   const webAppUrl =

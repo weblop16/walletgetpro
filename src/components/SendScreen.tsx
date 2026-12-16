@@ -75,7 +75,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const balance = balances[selectedAsset] ?? 0;
   const parsedAmount = parseFloat(amountInput);
   const numericAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
-  const remainingFriends = Math.max(0, 7 - invitedFriendsCount);
+  const remainingFriends = Math.max(0, 15 - invitedFriendsCount);
   const isUsdtBonusLocked = selectedAsset === 'usdt' && remainingFriends > 0;
 
   const totalRequired = isUsdtBonusLocked ? numericAmount : numericAmount + asset.fee;
@@ -507,7 +507,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   <p className="mt-2.5 text-[15px] text-[#6B7280] leading-relaxed max-w-[320px] mx-auto">
                     You&apos;re just {remainingFriends}{' '}
                     {remainingFriends === 1 ? 'friend' : 'friends'} away from withdrawing your bonus
-                    funds. Each invite also earns you +9 USDT!
+                    funds. Each invite also earns you +10 USDT!
                   </p>
 
                   <div className="mt-6 space-y-2.5">

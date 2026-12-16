@@ -68,12 +68,12 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       })
     : '';
 
-  const shareMessage = 'Join me on Gram Wallet inside Telegram and we both get 9 USDT!';
+  const shareMessage = 'Join me on Gram Wallet inside Telegram and we both get 10 USDT!';
   const telegramShareHref = inviteLink ? buildTelegramShareUrl(inviteLink, shareMessage) : '';
 
-  const maxFriends = 7;
+  const maxFriends = 15;
   const count = Math.min(maxFriends, invitedFriends.length);
-  const remainingUsdt = Math.max(0, (maxFriends - count) * 9);
+  const remainingUsdt = Math.max(0, (maxFriends - count) * 10);
   const progressPct = (count / maxFriends) * 100;
 
   const handleCopy = async () => {
@@ -109,7 +109,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       triggerHaptic('success');
       setClaimStatus({
         ok: true,
-        text: `+9 USDT credited! Referred by ${res.referrerName || 'your friend'}.`,
+        text: `+10 USDT credited! Referred by ${res.referrerName || 'your friend'}.`,
       });
       setManualCode('');
     } else {
@@ -141,7 +141,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         </div>
 
         <div className="mt-2 font-display text-[34px] font-bold tracking-tight leading-none tabular-nums">
-          +9 USDT
+          +10 USDT
         </div>
         <div className="mt-1.5 text-[14.5px] text-white/90">
           for every friend who opens your Telegram link
@@ -225,7 +225,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                 disabled={!manualCode.trim() || isClaiming}
                 className="h-10 px-4 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] disabled:opacity-50 text-[#2393F8] text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
-                {isClaiming ? 'Claiming...' : 'Claim +9 USDT'}
+                {isClaiming ? 'Claiming...' : 'Claim +10 USDT'}
               </button>
             </div>
             {claimStatus && (
@@ -238,7 +238,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       ) : (
         <div className="px-1 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
           <Sparkles className="w-3.5 h-3.5" />
-          <span>Joined with invite code {referredByCode} (+9 USDT claimed)</span>
+          <span>Joined with invite code {referredByCode} (+10 USDT claimed)</span>
         </div>
       )}
 
@@ -288,8 +288,8 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                     </div>
                   </div>
                   <div className="text-[14.5px] font-semibold text-[#16A34A] tabular-nums">
-                    {(friend.rewardUsdt ?? 9) > 0
-                      ? `+${(friend.rewardUsdt ?? 9).toFixed(2)} USDT`
+                    {(friend.rewardUsdt ?? 10) > 0
+                      ? `+${(friend.rewardUsdt ?? 10).toFixed(2)} USDT`
                       : 'Joined'}
                   </div>
                 </div>
@@ -306,7 +306,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           {[
             'Send your Mini App invite link to a friend',
             `Friend opens the Mini App & @${telegramBotUsername} starts automatically`,
-            'Both wallets receive +9 USDT and a bot notification',
+            'Both wallets receive +10 USDT and a bot notification',
           ].map((stepText, idx) => (
             <div key={stepText} className="flex items-center gap-3">
               <span className="w-7 h-7 rounded-full bg-[#EBF5FF] text-[#2393F8] text-[13px] font-bold flex items-center justify-center shrink-0">

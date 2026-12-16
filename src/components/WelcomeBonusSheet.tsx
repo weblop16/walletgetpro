@@ -57,7 +57,7 @@ export const WelcomeBonusSheet: React.FC<WelcomeBonusSheetProps> = ({
               onClick={onInviteFriends}
               className="mt-1.5 text-[15px] text-[#2393F8] font-medium hover:underline cursor-pointer"
             >
-              Invite 7 friends to earn up to 63 USDT more.
+              Invite 15 friends to earn up to 150 USDT more.
             </button>
 
             <div className="mt-6 space-y-2.5">

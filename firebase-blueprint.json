@@ -166,7 +166,7 @@
         },
         "rewardUsdt": {
           "type": "number",
-          "description": "Fixed 9 USDT referral reward."
+          "description": "Fixed 10 USDT referral reward."
         },
         "createdAt": {
           "type": "string",

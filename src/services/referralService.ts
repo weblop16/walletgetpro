@@ -237,7 +237,7 @@ export async function claimReferralCode(params: {
   batch.update(walletRef, {
     referredByCode: cleanCode,
     referredByUid: codeData.ownerUid,
-    usdtBalance: increment(9),
+    usdtBalance: increment(10),
     updatedAt: serverTimestamp(),
   });
   batch.set(doc(db, 'wallets', codeData.ownerUid, 'invites', uid), {
@@ -246,7 +246,7 @@ export async function claimReferralCode(params: {
     inviteeName: (inviteeName || user.displayName || 'Friend').slice(0, 64),
     inviteeHandle: (inviteeHandle || `@${uid.slice(0, 8)}`).slice(0, 64),
     referralCode: cleanCode,
-    rewardUsdt: 9,
+    rewardUsdt: 10,
     createdAt: serverTimestamp(),
   });
 
@@ -274,7 +274,7 @@ export async function syncCloudBalances(
     updatedAt: serverTimestamp(),
   };
   if (typeof creditedInviteCount === 'number') {
-    payload.creditedInviteCount = Math.min(7, Math.max(0, creditedInviteCount));
+    payload.creditedInviteCount = Math.min(15, Math.max(0, creditedInviteCount));
   }
   try {
     await updateDoc(doc(db, 'wallets', uid), payload);
@@ -329,7 +329,7 @@ export function subscribeToInvites(
           name: data.inviteeName,
           username: data.inviteeHandle,
           joinedAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : Date.now(),
-          rewardUsdt: data.rewardUsdt ?? 9,
+          rewardUsdt: data.rewardUsdt ?? 10,
         };
       });
       onUpdate(list);

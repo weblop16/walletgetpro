@@ -204,7 +204,7 @@ function loadStoredState(): WalletState {
           f.id?.startsWith('sim_')
         );
         const legacySimTotal = legacySimInvites.reduce(
-          (sum, f) => sum + (f.rewardUsdt || 9),
+          (sum, f) => sum + (f.rewardUsdt || 10),
           0
         );
         const simReceiveTotals: Record<AssetId, number> = {
@@ -472,8 +472,8 @@ export default function App() {
             0,
             +(
               record.welcomeBonusAmount +
-              (record.creditedInviteCount || 0) * 9 +
-              (record.referredByUid ? 9 : 0) -
+              (record.creditedInviteCount || 0) * 10 +
+              (record.referredByUid ? 10 : 0) -
               sentUsdt
             ).toFixed(2)
           );
@@ -517,8 +517,8 @@ export default function App() {
                   type: 'referral',
                   title: 'Invite bonus',
                   assetId: 'usdt',
-                  amount: 9,
-                  fiatUsd: 9,
+                  amount: 10,
+                  fiatUsd: 10,
                   timestamp: Date.now(),
                   address: record.referredByCode,
                   txHash: `ref_${record.referredByCode.slice(0, 16)}`,
@@ -576,8 +576,8 @@ export default function App() {
                 type: 'referral',
                 title: `Invite bonus (${res.referrerName || 'Friend'})`,
                 assetId: 'usdt',
-                amount: 9,
-                fiatUsd: 9,
+                amount: 10,
+                fiatUsd: 10,
                 timestamp: now,
                 address: pending,
                 txHash: `ref_${pending.slice(0, 16)}`,
@@ -587,7 +587,7 @@ export default function App() {
                 ...prev,
                 balances: {
                   ...prev.balances,
-                  usdt: hasTx ? prev.balances.usdt : +(prev.balances.usdt + 9).toFixed(2),
+                  usdt: hasTx ? prev.balances.usdt : +(prev.balances.usdt + 10).toFixed(2),
                 },
                 transactions: hasTx ? prev.transactions : [joinedTx, ...prev.transactions],
                 notifications: hasTx
@@ -597,7 +597,7 @@ export default function App() {
                         id: `notif_invite_claim_${now}`,
                         type: 'referral',
                         title: `Joined via ${res.referrerName || 'friend'}`,
-                        amountText: '+9.00 USDT',
+                        amountText: '+10.00 USDT',
                         timestamp: now,
                         read: false,
                         assetId: 'usdt',
@@ -607,7 +607,7 @@ export default function App() {
               };
             });
             setClaimBanner(
-              `+9.00 USDT credited from ${res.referrerName || 'your friend'}'s invite!`
+              `+10.00 USDT credited from ${res.referrerName || 'your friend'}'s invite!`
             );
           }
         } else if (pending && (record.referredByUid || pending === record.referralCode)) {
@@ -767,15 +767,15 @@ export default function App() {
             const joinedTxId = `tx_ref_joined_${syncedProfile.referredByCode}`;
             if (!nextTxs.some((tx) => tx.id.startsWith('tx_ref_joined_'))) {
               const now = Date.now();
-              nextUsdt = +(nextUsdt + 9).toFixed(2);
+              nextUsdt = +(nextUsdt + 10).toFixed(2);
               nextTxs = [
                 {
                   id: joinedTxId,
                   type: 'referral',
                   title: `Invite bonus (${syncedProfile.referredByName || res.referrerName || 'Friend'})`,
                   assetId: 'usdt',
-                  amount: 9,
-                  fiatUsd: 9,
+                  amount: 10,
+                  fiatUsd: 10,
                   timestamp: now,
                   address: syncedProfile.referredByCode,
                   txHash: `ref_${syncedProfile.referredByCode.slice(0, 16)}`,
@@ -789,7 +789,7 @@ export default function App() {
                     id: `notif_invite_claim_${now}`,
                     type: 'referral',
                     title: `Joined via ${res.referrerName || syncedProfile.referredByName || 'friend'}`,
-                    amountText: '+9.00 USDT',
+                    amountText: '+10.00 USDT',
                     timestamp: now,
                     read: false,
                     assetId: 'usdt',
@@ -803,7 +803,7 @@ export default function App() {
           const existingTxIds = new Set(nextTxs.map((tx) => tx.id));
           const rewardedInvites = [...mergedInvites]
             .sort((a, b) => a.joinedAt - b.joinedAt)
-            .slice(0, 7);
+            .slice(0, 15);
           const newFriendTxs: WalletTransaction[] = [];
           let friendRewardTotal = 0;
           const joinedNames: string[] = [];
@@ -811,7 +811,7 @@ export default function App() {
           for (const friend of rewardedInvites) {
             const txId = `tx_ref_${friend.id}`;
             if (existingTxIds.has(txId)) continue;
-            const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 9;
+            const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 10;
             existingTxIds.add(txId);
             friendRewardTotal = +(friendRewardTotal + reward).toFixed(2);
             joinedNames.push(friend.name);
@@ -876,7 +876,7 @@ export default function App() {
         } else if (res.newlyClaimed) {
           triggerHaptic('success');
           setClaimBanner(
-            `+9.00 USDT credited from ${res.referrerName || syncedProfile.referredByName || 'your friend'}'s Telegram invite!`
+            `+10.00 USDT credited from ${res.referrerName || syncedProfile.referredByName || 'your friend'}'s Telegram invite!`
           );
         }
       } finally {
@@ -942,7 +942,7 @@ export default function App() {
 
     const rewardedInvites = [...wallet.invitedFriends]
       .sort((a, b) => a.joinedAt - b.joinedAt)
-      .slice(0, 7);
+      .slice(0, 15);
     const cappedInvites = rewardedInvites.length;
     const cloudDelta = isCloudSynced
       ? Math.max(0, cappedInvites - creditedInviteCountRef.current)
@@ -952,7 +952,7 @@ export default function App() {
     const missingReferralTxs: WalletTransaction[] = rewardedInvites
       .filter((friend) => !existingTxIds.has(`tx_ref_${friend.id}`))
       .map((friend) => {
-        const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 9;
+        const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 10;
         return {
           id: `tx_ref_${friend.id}`,
           type: 'referral',
@@ -968,7 +968,7 @@ export default function App() {
       });
 
     if (cloudDelta > 0 && isCloudSynced && cloudUser) {
-      const rewardUsdt = cloudDelta * 9;
+      const rewardUsdt = cloudDelta * 10;
       creditedInviteCountRef.current = cappedInvites;
       const nextBalances = {
         ...walletRef.current.balances,
@@ -1351,7 +1351,7 @@ export default function App() {
         initData,
         referralCode: cleanCode,
         syncStateToken: storedSyncToken || undefined,
-        totalMiniAppUsdt: +(walletRef.current.balances.usdt + 9).toFixed(2),
+        totalMiniAppUsdt: +(walletRef.current.balances.usdt + 10).toFixed(2),
       });
       if (res.syncStateToken) {
         saveTelegramSyncStateToken(tgProfile.telegramId, res.syncStateToken);
@@ -1408,8 +1408,8 @@ export default function App() {
           type: 'referral',
           title: `Invite bonus (${res.referrerName || 'Friend'})`,
           assetId: 'usdt',
-          amount: 9,
-          fiatUsd: 9,
+          amount: 10,
+          fiatUsd: 10,
           timestamp: now,
           address: cleanCode,
           txHash: `ref_${cleanCode.slice(0, 16)}`,
@@ -1420,7 +1420,7 @@ export default function App() {
           invitedFriends: mergedInvites,
           balances: {
             ...prev.balances,
-            usdt: hasTx ? prev.balances.usdt : +(prev.balances.usdt + 9).toFixed(2),
+            usdt: hasTx ? prev.balances.usdt : +(prev.balances.usdt + 10).toFixed(2),
           },
           transactions: hasTx ? prev.transactions : [joinedTx, ...prev.transactions],
           notifications: hasTx
@@ -1430,7 +1430,7 @@ export default function App() {
                   id: `notif_invite_claim_${now}`,
                   type: 'referral',
                   title: `Joined via ${res.referrerName || 'friend'}`,
-                  amountText: '+9.00 USDT',
+                  amountText: '+10.00 USDT',
                   timestamp: now,
                   read: false,
                   assetId: 'usdt',
@@ -1439,7 +1439,7 @@ export default function App() {
               ],
         };
       });
-      setClaimBanner(`+9.00 USDT credited from ${res.referrerName || 'your friend'}'s invite!`);
+      setClaimBanner(`+10.00 USDT credited from ${res.referrerName || 'your friend'}'s invite!`);
     }
     return res;
   };
@@ -1647,7 +1647,7 @@ export default function App() {
         <div className="rounded-[18px] bg-white border border-[#2393F8]/25 p-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.04)] flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[13.5px] font-semibold text-[#111827] truncate">
-              Telegram invite ready · +9.00 USDT
+              Telegram invite ready · +10.00 USDT
             </div>
             <div className="text-[12px] text-[#6B7280] truncate">
               Claim invite code {pendingReferralCode}
@@ -1658,7 +1658,7 @@ export default function App() {
             onClick={() => void handleClaimManualCode(pendingReferralCode)}
             className="h-9 px-3.5 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
           >
-            Claim +9 USDT
+            Claim +10 USDT
           </button>
         </div>
       );

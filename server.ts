@@ -68,8 +68,8 @@ interface TelegramReferralStore {
 }
 
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_REWARDED_INVITES = 7;
-const REFERRAL_REWARD_USDT = 9;
+const MAX_REWARDED_INVITES = 15;
+const REFERRAL_REWARD_USDT = 10;
 const REFERRAL_CODE_REGEX = /^ref_[a-zA-Z0-9_-]{4,36}$/;
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
