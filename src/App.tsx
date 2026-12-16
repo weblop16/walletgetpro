@@ -61,6 +61,7 @@ import {
   syncCloudProfile,
 } from './services/referralService';
 import {
+  claimTelegramChannelTask,
   claimTelegramReferral,
   fetchTelegramBotConfig,
   syncTelegramSession,
@@ -308,10 +309,12 @@ export default function App() {
     synced: boolean;
     referralCode: string;
     referredByCode: string;
+    channelTaskClaimed: boolean;
   }>({
     synced: false,
     referralCode: '',
     referredByCode: '',
+    channelTaskClaimed: false,
   });
 
   const creditedInviteCountRef = useRef<number>(0);
@@ -468,12 +471,16 @@ export default function App() {
           const sentUsdt = walletRef.current.transactions
             .filter((tx) => tx.type === 'send' && tx.assetId === 'usdt')
             .reduce((sum, tx) => sum + tx.amount + (tx.fee || 0), 0);
+          const hasChannelTaskTx = walletRef.current.transactions.some(
+            (tx) => tx.id === 'tx_channel_task_join'
+          );
           const expectedCleanUsdt = Math.max(
             0,
             +(
               record.welcomeBonusAmount +
               (record.creditedInviteCount || 0) * 10 +
-              (record.referredByUid ? 10 : 0) -
+              (record.referredByUid ? 10 : 0) +
+              (hasChannelTaskTx ? 10 : 0) -
               sentUsdt
             ).toFixed(2)
           );
@@ -735,11 +742,15 @@ export default function App() {
         }
 
         const syncedProfile = res.profile;
-        setTgSyncMeta({
+        const serverChannelClaimed = Boolean(
+          res.channelTaskClaimed || syncedProfile.channelTaskClaimedAt
+        );
+        setTgSyncMeta((prev) => ({
           synced: true,
           referralCode: syncedProfile.referralCode,
           referredByCode: syncedProfile.referredByCode || '',
-        });
+          channelTaskClaimed: prev.channelTaskClaimed || serverChannelClaimed,
+        }));
 
         if (syncedProfile.referredByCode) {
           clearPendingReferralCode();
@@ -762,6 +773,27 @@ export default function App() {
           let nextUsdt = prev.balances.usdt;
           let nextTxs = prev.transactions;
           let nextNotifs = prev.notifications;
+
+          if (serverChannelClaimed && !nextTxs.some((tx) => tx.id === 'tx_channel_task_join')) {
+            nextUsdt = +(nextUsdt + 10).toFixed(2);
+            nextTxs = [
+              {
+                id: 'tx_channel_task_join',
+                type: 'bonus',
+                title: 'Telegram channel task',
+                assetId: 'usdt',
+                amount: 10,
+                fiatUsd: 10,
+                timestamp: syncedProfile.channelTaskClaimedAt || Date.now(),
+                address: tgBotConfig.channelUsername
+                  ? `@${tgBotConfig.channelUsername}`
+                  : 'Telegram channel',
+                txHash: 'task_tg_channel_join',
+                status: 'Confirmed',
+              },
+              ...nextTxs,
+            ];
+          }
 
           if (syncedProfile.referredByCode) {
             const joinedTxId = `tx_ref_joined_${syncedProfile.referredByCode}`;
@@ -1444,6 +1476,120 @@ export default function App() {
     return res;
   };
 
+  const handleVerifyChannelTask = async (): Promise<{
+    claimed: boolean;
+    alreadyClaimed?: boolean;
+    isMember?: boolean;
+    rewardUsdt?: number;
+    reason?: string;
+  }> => {
+    const initData = getTelegramInitData();
+    if (!initData || !tgBotConfig.telegramServerAuthEnabled) {
+      return {
+        claimed: false,
+        isMember: false,
+        rewardUsdt: 10,
+        reason: 'Open this Mini App inside Telegram to verify channel membership.',
+      };
+    }
+
+    const alreadyClaimedLocally =
+      tgSyncMeta.channelTaskClaimed ||
+      walletRef.current.transactions.some((tx) => tx.id === 'tx_channel_task_join');
+    if (alreadyClaimedLocally) {
+      return {
+        claimed: false,
+        alreadyClaimed: true,
+        isMember: true,
+        rewardUsdt: 10,
+        reason: 'Channel task reward (+10 USDT) already claimed.',
+      };
+    }
+
+    const storedSyncToken = await loadTelegramSyncStateToken(tgProfile.telegramId);
+    const res = await claimTelegramChannelTask({
+      initData,
+      syncStateToken: storedSyncToken || undefined,
+    });
+
+    if (res.syncStateToken) {
+      saveTelegramSyncStateToken(tgProfile.telegramId, res.syncStateToken);
+    }
+
+    if (res.claimed || res.alreadyClaimed) {
+      setTgSyncMeta((m) => ({
+        ...m,
+        synced: true,
+        channelTaskClaimed: true,
+      }));
+
+      const now = Date.now();
+      const reward = typeof res.rewardUsdt === 'number' && res.rewardUsdt > 0 ? res.rewardUsdt : 10;
+      const hadTxBefore = walletRef.current.transactions.some(
+        (tx) => tx.id === 'tx_channel_task_join'
+      );
+      const nextBalancesForCloud: WalletState['balances'] = {
+        ...walletRef.current.balances,
+        usdt: +(walletRef.current.balances.usdt + reward).toFixed(2),
+      };
+
+      setWallet((prev) => {
+        if (prev.transactions.some((tx) => tx.id === 'tx_channel_task_join')) {
+          return prev;
+        }
+        const taskTx: WalletTransaction = {
+          id: 'tx_channel_task_join',
+          type: 'bonus',
+          title: 'Telegram channel task',
+          assetId: 'usdt',
+          amount: reward,
+          fiatUsd: reward,
+          timestamp: now,
+          address: tgBotConfig.channelUsername
+            ? `@${tgBotConfig.channelUsername}`
+            : 'Telegram channel',
+          txHash: 'task_tg_channel_join',
+          status: 'Confirmed',
+        };
+        const taskNotif: WalletNotification = {
+          id: `notif_channel_task_${now}`,
+          type: 'bonus',
+          title: 'Joined Telegram channel',
+          amountText: `+${reward.toFixed(2)} USDT`,
+          timestamp: now,
+          read: false,
+          assetId: 'usdt',
+        };
+        return {
+          ...prev,
+          balances: {
+            ...prev.balances,
+            usdt: +(prev.balances.usdt + reward).toFixed(2),
+          },
+          transactions: [taskTx, ...prev.transactions],
+          notifications: res.claimed ? [taskNotif, ...prev.notifications] : prev.notifications,
+        };
+      });
+
+      if (!hadTxBefore && cloudUser) {
+        void syncCloudBalances(cloudUser.uid, nextBalancesForCloud);
+      }
+
+      if (res.claimed) {
+        triggerHaptic('success');
+        setClaimBanner('+10.00 USDT credited for joining the Telegram channel!');
+      }
+    }
+
+    return {
+      claimed: res.claimed,
+      alreadyClaimed: res.alreadyClaimed,
+      isMember: res.isMember,
+      rewardUsdt: res.rewardUsdt,
+      reason: res.reason,
+    };
+  };
+
   const handleOpenNotifications = () => {
     setSubView({ type: 'notifications' });
     setWallet((prev) => ({
@@ -1488,6 +1634,9 @@ export default function App() {
 
   const currency = wallet.settings.currency;
   const hideBalances = wallet.settings.hideBalances;
+  const isChannelTaskClaimed =
+    tgSyncMeta.channelTaskClaimed ||
+    wallet.transactions.some((tx) => tx.id === 'tx_channel_task_join');
 
   const renderBalanceCard = () => (
     <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-[#34A4FC] via-[#2291F3] to-[#1972D6] p-5 text-white shadow-[0_12px_28px_-10px_rgba(25,114,214,0.5)]">
@@ -1906,9 +2055,14 @@ export default function App() {
               telegramBotUsername={tgBotConfig.botUsername}
               telegramAppShortName={tgBotConfig.appShortName}
               isTelegramSynced={tgSyncMeta.synced}
+              channelUsername={tgBotConfig.channelUsername}
+              channelUrl={tgBotConfig.channelUrl}
+              channelVerificationEnabled={tgBotConfig.channelVerificationEnabled}
+              channelTaskClaimed={isChannelTaskClaimed}
               showBackButton={true}
               onBack={() => setActiveTab('wallet')}
               onClaimManualCode={handleClaimManualCode}
+              onVerifyChannelTask={handleVerifyChannelTask}
               onRefreshInvites={async () => {
                 await telegramSyncFnRef.current?.();
               }}
@@ -1963,9 +2117,14 @@ export default function App() {
                 telegramBotUsername={tgBotConfig.botUsername}
                 telegramAppShortName={tgBotConfig.appShortName}
                 isTelegramSynced={tgSyncMeta.synced}
+                channelUsername={tgBotConfig.channelUsername}
+                channelUrl={tgBotConfig.channelUrl}
+                channelVerificationEnabled={tgBotConfig.channelVerificationEnabled}
+                channelTaskClaimed={isChannelTaskClaimed}
                 showBackButton={false}
                 onBack={() => setActiveTab('wallet')}
                 onClaimManualCode={handleClaimManualCode}
+                onVerifyChannelTask={handleVerifyChannelTask}
                 onRefreshInvites={async () => {
                   await telegramSyncFnRef.current?.();
                 }}

@@ -6,6 +6,9 @@ import express from 'express';
 import {
   acquireNotifyLock,
   buildStartBotMessage,
+  CHANNEL_TASK_REWARD_USDT,
+  claimTelegramChannelTask,
+  getChannelConfig,
   getRedisConfig,
   getTelegramWebhookInfo,
   markBotNotificationsDelivered,
@@ -47,6 +50,7 @@ interface TelegramUserRecord {
   welcomeNotifiedAt?: number;
   referralBonusNotifiedAt?: number;
   inviteeNotifiedAt?: number;
+  channelTaskClaimedAt?: number;
 }
 
 interface TelegramInviteRecord {
@@ -524,6 +528,7 @@ async function startServer() {
   app.get('/api/telegram/config', async (req, res) => {
     const botToken = getBotToken();
     const botUsername = await resolveBotUsername(botToken);
+    const channelCfg = getChannelConfig();
     const checkWebhook = req.query.checkWebhook === '1';
     const webhookInfo = checkWebhook && botToken ? await getTelegramWebhookInfo(botToken) : undefined;
     res.json({
@@ -532,6 +537,9 @@ async function startServer() {
       telegramServerAuthEnabled: Boolean(botToken),
       webhookSecretConfigured: Boolean(getWebhookSecret()),
       persistentStoreConfigured: Boolean(getRedisConfig()),
+      channelUsername: channelCfg.channelUsername,
+      channelUrl: channelCfg.channelUrl,
+      channelVerificationEnabled: channelCfg.channelVerificationEnabled,
       appUrl: getSafeAppUrl(req),
       ...(webhookInfo ? { webhookInfo } : {}),
     });
@@ -649,6 +657,9 @@ async function startServer() {
               userRecord.referralBonusNotifiedAt = now;
             }
             if (parsedSyncState.in && !userRecord.inviteeNotifiedAt) userRecord.inviteeNotifiedAt = now;
+            if (parsedSyncState.ct && !userRecord.channelTaskClaimedAt) {
+              userRecord.channelTaskClaimedAt = now;
+            }
           }
 
           store.users[tgId] = userRecord;
@@ -913,8 +924,63 @@ async function startServer() {
       welcomeNotified: welcomeDelivered,
       referralBonusNotified: referralBonusDelivered,
       inviteeNotified: inviteeNotifiedDelivered,
+      channelTaskClaimed: Boolean(latestProfile.channelTaskClaimedAt),
       syncStateToken: signSyncStateToken(latestProfile, botToken),
     });
+  });
+
+  app.post('/api/telegram/channel-task', async (req, res) => {
+    const botToken = getBotToken();
+    if (!botToken) {
+      res.status(503).json({
+        ok: false,
+        configured: false,
+        isMember: false,
+        claimed: false,
+        alreadyClaimed: false,
+        rewardUsdt: CHANNEL_TASK_REWARD_USDT,
+        reason: 'TELEGRAM_BOT_TOKEN is not configured on the server.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      initData?: string;
+      syncStateToken?: string;
+    };
+    const verified = verifyTelegramInitData(body.initData || '', botToken);
+    if (!verified) {
+      res.status(401).json({
+        ok: false,
+        configured: true,
+        isMember: false,
+        claimed: false,
+        alreadyClaimed: false,
+        rewardUsdt: CHANNEL_TASK_REWARD_USDT,
+        reason: 'Open inside Telegram to verify your channel membership.',
+      });
+      return;
+    }
+
+    const result = await claimTelegramChannelTask({
+      verifiedUser: verified.user,
+      syncStateToken: body.syncStateToken,
+      botToken,
+    });
+
+    if (result.claimed && result.profile && !getRedisConfig()) {
+      await enqueueStoreMutation((store) => {
+        const existing = store.users[result.profile!.telegramId];
+        if (existing) {
+          existing.channelTaskClaimedAt = result.profile!.channelTaskClaimedAt || Date.now();
+          existing.updatedAt = Date.now();
+        } else {
+          store.users[result.profile!.telegramId] = result.profile!;
+        }
+      });
+    }
+
+    res.json(result);
   });
 
   app.post('/api/telegram/claim', async (req, res) => {

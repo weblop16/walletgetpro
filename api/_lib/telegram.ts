@@ -29,6 +29,7 @@ export interface TelegramUserRecord {
   welcomeNotifiedAt?: number;
   referralBonusNotifiedAt?: number;
   inviteeNotifiedAt?: number;
+  channelTaskClaimedAt?: number;
 }
 
 export interface TelegramInviteRecord {
@@ -71,6 +72,7 @@ interface InviteProofPayload {
 
 export const MAX_REWARDED_INVITES = 15;
 export const REFERRAL_REWARD_USDT = 10;
+export const CHANNEL_TASK_REWARD_USDT = 10;
 export const REFERRAL_CODE_REGEX = /^ref_[a-zA-Z0-9_-]{4,36}$/;
 
 const STORE_DIR = path.resolve('/tmp', 'gram-wallet-data');
@@ -79,6 +81,7 @@ const STORE_FILE = path.resolve(STORE_DIR, 'telegram-referrals.json');
 declare global {
   var __gramWalletMemStore: TelegramReferralStore | undefined;
   var __gramWalletNotifyLocks: Map<string, number> | undefined;
+  var __gramWalletChannelTaskLocks: Map<string, number> | undefined;
 }
 
 interface SyncStateTokenPayload {
@@ -90,6 +93,7 @@ interface SyncStateTokenPayload {
   wn?: 1 | 0;
   rn?: 1 | 0;
   in?: 1 | 0;
+  ct?: 1 | 0;
   t: number;
 }
 
@@ -104,6 +108,7 @@ export function signSyncStateToken(user: TelegramUserRecord, botToken: string): 
     wn: user.welcomeNotifiedAt ? 1 : 0,
     rn: user.referralBonusNotifiedAt ? 1 : 0,
     in: user.inviteeNotifiedAt ? 1 : 0,
+    ct: user.channelTaskClaimedAt ? 1 : 0,
     t: Date.now(),
   };
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -153,6 +158,7 @@ export function verifySyncStateToken(
       wn: parsed.wn ? 1 : 0,
       rn: parsed.rn ? 1 : 0,
       in: parsed.in ? 1 : 0,
+      ct: parsed.ct ? 1 : 0,
       t: typeof parsed.t === 'number' ? parsed.t : Date.now(),
     };
   } catch {
@@ -268,6 +274,52 @@ export function getAppShortName(): string {
     process.env.TELEGRAM_APP_SHORT_NAME ||
     ''
   ).trim();
+}
+
+export function getChannelConfig(): {
+  chatIdForApi: string;
+  channelUsername: string;
+  channelUrl: string;
+  channelVerificationEnabled: boolean;
+} {
+  const rawId = (process.env.TELEGRAM_CHANNEL_ID || '').trim();
+  const rawUsername = (
+    process.env.TELEGRAM_CHANNEL_USERNAME ||
+    process.env.VITE_TELEGRAM_CHANNEL_USERNAME ||
+    ''
+  )
+    .trim()
+    .replace(/^https?:\/\/(?:t\.me|telegram\.me)\//i, '')
+    .replace(/^@/, '')
+    .split(/[/?#]/)[0]
+    .trim();
+  const rawUrl = (
+    process.env.TELEGRAM_CHANNEL_URL ||
+    process.env.VITE_TELEGRAM_CHANNEL_URL ||
+    ''
+  ).trim();
+
+  let derivedUsername = rawUsername;
+  if (!derivedUsername && rawUrl) {
+    const match = /^https?:\/\/(?:t\.me|telegram\.me)\/([a-zA-Z0-9_]{4,64})(?:[/?#]|$)/i.exec(
+      rawUrl
+    );
+    if (match && !match[1].startsWith('+')) {
+      derivedUsername = match[1];
+    }
+  }
+
+  const chatIdForApi = rawId || (derivedUsername ? `@${derivedUsername}` : '');
+  const channelUrl =
+    rawUrl || (derivedUsername ? `https://t.me/${encodeURIComponent(derivedUsername)}` : '');
+  const botToken = getBotToken();
+
+  return {
+    chatIdForApi,
+    channelUsername: derivedUsername,
+    channelUrl,
+    channelVerificationEnabled: Boolean(botToken && chatIdForApi),
+  };
 }
 
 export function getRedisConfig(): { url: string; token: string } | null {
@@ -1169,6 +1221,283 @@ function hydrateUserFromSyncState(
   if (syncState.wn && !userRecord.welcomeNotifiedAt) userRecord.welcomeNotifiedAt = now;
   if (syncState.rn && !userRecord.referralBonusNotifiedAt) userRecord.referralBonusNotifiedAt = now;
   if (syncState.in && !userRecord.inviteeNotifiedAt) userRecord.inviteeNotifiedAt = now;
+  if (syncState.ct && !userRecord.channelTaskClaimedAt) userRecord.channelTaskClaimedAt = now;
+}
+
+async function acquireChannelTaskLock(telegramId: string): Promise<boolean> {
+  if (!telegramId) return false;
+  const now = Date.now();
+  const memLocks =
+    globalThis.__gramWalletChannelTaskLocks ||
+    (globalThis.__gramWalletChannelTaskLocks = new Map<string, number>());
+  const memUntil = memLocks.get(telegramId);
+  if (memUntil && memUntil > now) {
+    return false;
+  }
+  memLocks.set(telegramId, now + 15_000);
+
+  const redisCfg = getRedisConfig();
+  if (redisCfg) {
+    try {
+      const res = await redisCommand<string>(redisCfg, [
+        'SET',
+        `gw:channel_task_lock:${telegramId}`,
+        '1',
+        'EX',
+        15,
+        'NX',
+      ]);
+      if (res !== 'OK') {
+        memLocks.delete(telegramId);
+        return false;
+      }
+    } catch {
+      // Continue with in-memory lock if Redis is unreachable
+    }
+  }
+  return true;
+}
+
+async function releaseChannelTaskLock(telegramId: string): Promise<void> {
+  if (!telegramId) return;
+  globalThis.__gramWalletChannelTaskLocks?.delete(telegramId);
+  const redisCfg = getRedisConfig();
+  if (redisCfg) {
+    try {
+      await redisCommand(redisCfg, ['DEL', `gw:channel_task_lock:${telegramId}`]);
+    } catch {
+      // Ignore cleanup error
+    }
+  }
+}
+
+export async function checkTelegramChannelMembership(
+  botToken: string,
+  chatId: string,
+  telegramId: string
+): Promise<{ ok: boolean; isMember: boolean; status?: string; error?: string }> {
+  if (!botToken || !chatId || !telegramId) {
+    return { ok: false, isMember: false, error: 'Missing bot or channel configuration.' };
+  }
+  const userIdNum = Number(telegramId);
+  if (!Number.isSafeInteger(userIdNum) || userIdNum <= 0) {
+    return { ok: false, isMember: false, error: 'Invalid Telegram user ID.' };
+  }
+
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${encodeURIComponent(botToken)}/getChatMember`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          user_id: userIdNum,
+        }),
+      }
+    );
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      description?: string;
+      result?: {
+        status?: string;
+        is_member?: boolean;
+      };
+    } | null;
+
+    if (!res.ok || !data?.ok || !data.result) {
+      return {
+        ok: false,
+        isMember: false,
+        error: data?.description || `Telegram API error (${res.status})`,
+      };
+    }
+
+    const status = data.result.status || '';
+    const isMember =
+      status === 'creator' ||
+      status === 'administrator' ||
+      status === 'member' ||
+      (status === 'restricted' && data.result.is_member !== false);
+
+    return { ok: true, isMember, status };
+  } catch (err) {
+    return {
+      ok: false,
+      isMember: false,
+      error: err instanceof Error ? err.message : 'Network error checking channel membership.',
+    };
+  }
+}
+
+export async function claimTelegramChannelTask(params: {
+  verifiedUser: TelegramVerifiedUser;
+  syncStateToken?: string;
+  botToken: string;
+}): Promise<{
+  ok: boolean;
+  configured: boolean;
+  isMember: boolean;
+  claimed: boolean;
+  alreadyClaimed: boolean;
+  rewardUsdt: number;
+  reason?: string;
+  profile?: TelegramUserRecord;
+  syncStateToken?: string;
+}> {
+  const { verifiedUser, syncStateToken, botToken } = params;
+  const tgId = String(verifiedUser.id);
+  const referralCode = `ref_tg_${tgId}`;
+  const now = Date.now();
+  const channelCfg = getChannelConfig();
+
+  if (!channelCfg.channelVerificationEnabled || !channelCfg.chatIdForApi) {
+    return {
+      ok: false,
+      configured: false,
+      isMember: false,
+      claimed: false,
+      alreadyClaimed: false,
+      rewardUsdt: CHANNEL_TASK_REWARD_USDT,
+      reason: 'Telegram channel is not configured on the server yet.',
+    };
+  }
+
+  const parsedSyncState = syncStateToken
+    ? verifySyncStateToken(syncStateToken, botToken, tgId)
+    : null;
+
+  const lockAcquired = await acquireChannelTaskLock(tgId);
+  if (!lockAcquired) {
+    return {
+      ok: false,
+      configured: true,
+      isMember: false,
+      claimed: false,
+      alreadyClaimed: false,
+      rewardUsdt: CHANNEL_TASK_REWARD_USDT,
+      reason: 'Verification already in progress. Please wait a moment.',
+    };
+  }
+
+  try {
+    const loadOrCreateUserRecord = (existing?: TelegramUserRecord): TelegramUserRecord => {
+      const record: TelegramUserRecord = existing
+        ? {
+            ...existing,
+            displayName: verifiedUser.displayName,
+            handle: verifiedUser.handle,
+            photoUrl: verifiedUser.photoUrl,
+            updatedAt: now,
+          }
+        : {
+            telegramId: tgId,
+            referralCode,
+            displayName: verifiedUser.displayName,
+            handle: verifiedUser.handle,
+            photoUrl: verifiedUser.photoUrl,
+            referredByCode: '',
+            referredByTelegramId: '',
+            referredByName: '',
+            joinedAt: now,
+            updatedAt: now,
+          };
+      hydrateUserFromSyncState(record, parsedSyncState, now);
+      return record;
+    };
+
+    const redisCfg = getRedisConfig();
+    let userRecord: TelegramUserRecord;
+
+    if (redisCfg) {
+      const existingRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${tgId}`]);
+      const existing = existingRaw ? (JSON.parse(existingRaw) as TelegramUserRecord) : undefined;
+      userRecord = loadOrCreateUserRecord(existing);
+    } else {
+      userRecord = await enqueueStoreMutation((store) => {
+        const record = loadOrCreateUserRecord(store.users[tgId]);
+        store.users[tgId] = record;
+        store.codeToTelegramId[referralCode] = tgId;
+        return record;
+      });
+    }
+
+    if (userRecord.channelTaskClaimedAt) {
+      return {
+        ok: true,
+        configured: true,
+        isMember: true,
+        claimed: false,
+        alreadyClaimed: true,
+        rewardUsdt: CHANNEL_TASK_REWARD_USDT,
+        reason: `Channel task reward (+${CHANNEL_TASK_REWARD_USDT} USDT) already claimed.`,
+        profile: userRecord,
+        syncStateToken: signSyncStateToken(userRecord, botToken),
+      };
+    }
+
+    const membership = await checkTelegramChannelMembership(
+      botToken,
+      channelCfg.chatIdForApi,
+      tgId
+    );
+
+    if (!membership.ok) {
+      console.error('Telegram getChatMember failed:', membership.error);
+      return {
+        ok: false,
+        configured: true,
+        isMember: false,
+        claimed: false,
+        alreadyClaimed: false,
+        rewardUsdt: CHANNEL_TASK_REWARD_USDT,
+        reason:
+          'Unable to verify channel membership. Make sure the bot is an admin of the channel and try again.',
+        profile: userRecord,
+        syncStateToken: signSyncStateToken(userRecord, botToken),
+      };
+    }
+
+    if (!membership.isMember) {
+      return {
+        ok: true,
+        configured: true,
+        isMember: false,
+        claimed: false,
+        alreadyClaimed: false,
+        rewardUsdt: CHANNEL_TASK_REWARD_USDT,
+        reason:
+          'You have not joined the Telegram channel yet. Tap Join Channel first, then tap Verify & Claim!',
+        profile: userRecord,
+        syncStateToken: signSyncStateToken(userRecord, botToken),
+      };
+    }
+
+    userRecord.channelTaskClaimedAt = now;
+    userRecord.updatedAt = now;
+
+    if (redisCfg) {
+      await redisCommand(redisCfg, ['SET', `gw:user:${tgId}`, JSON.stringify(userRecord)]);
+    } else {
+      await enqueueStoreMutation((store) => {
+        store.users[tgId] = userRecord;
+        store.codeToTelegramId[referralCode] = tgId;
+      });
+    }
+
+    return {
+      ok: true,
+      configured: true,
+      isMember: true,
+      claimed: true,
+      alreadyClaimed: false,
+      rewardUsdt: CHANNEL_TASK_REWARD_USDT,
+      profile: userRecord,
+      syncStateToken: signSyncStateToken(userRecord, botToken),
+    };
+  } finally {
+    await releaseChannelTaskLock(tgId);
+  }
 }
 
 export async function processTelegramSessionMutation(params: {

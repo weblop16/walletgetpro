@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   Check,
   Copy,
+  ExternalLink,
+  Megaphone,
   RefreshCw,
   Send as SendIcon,
   Sparkles,
@@ -14,6 +16,7 @@ import {
   buildTelegramShareUrl,
   copyTextToClipboard,
   getInviteLink,
+  getTelegramWebApp,
   shareViaTelegramOrBrowser,
   triggerHaptic,
 } from '../utils/telegram';
@@ -29,9 +32,20 @@ interface EarnScreenProps {
   telegramBotUsername: string;
   telegramAppShortName: string;
   isTelegramSynced: boolean;
+  channelUsername?: string;
+  channelUrl?: string;
+  channelVerificationEnabled?: boolean;
+  channelTaskClaimed: boolean;
   showBackButton?: boolean;
   onBack: () => void;
   onClaimManualCode: (code: string) => Promise<{ claimed: boolean; reason?: string; referrerName?: string }>;
+  onVerifyChannelTask: () => Promise<{
+    claimed: boolean;
+    alreadyClaimed?: boolean;
+    isMember?: boolean;
+    rewardUsdt?: number;
+    reason?: string;
+  }>;
   onRefreshInvites?: () => Promise<void>;
 }
 
@@ -46,9 +60,14 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   telegramBotUsername,
   telegramAppShortName,
   isTelegramSynced,
+  channelUsername,
+  channelUrl,
+  channelVerificationEnabled,
+  channelTaskClaimed,
   showBackButton = true,
   onBack,
   onClaimManualCode,
+  onVerifyChannelTask,
   onRefreshInvites,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -57,6 +76,11 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   const [claimStatus, setClaimStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [isClaiming, setIsClaiming] = useState(false);
   const [isRefreshingInvites, setIsRefreshingInvites] = useState(false);
+  const [hasOpenedChannel, setHasOpenedChannel] = useState(false);
+  const [isVerifyingChannel, setIsVerifyingChannel] = useState(false);
+  const [channelTaskStatus, setChannelTaskStatus] = useState<{ ok: boolean; text: string } | null>(
+    null
+  );
 
   const effectiveCode =
     referralCode || (telegramId ? buildTelegramReferralCode(telegramId) : '');
@@ -136,6 +160,49 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
     }
   };
 
+  const handleOpenChannel = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!channelUrl) {
+      e.preventDefault();
+      return;
+    }
+    triggerHaptic('light');
+    setHasOpenedChannel(true);
+    setChannelTaskStatus(null);
+    const tg = getTelegramWebApp();
+    if (tg?.openTelegramLink && tg.initData) {
+      e.preventDefault();
+      tg.openTelegramLink(channelUrl);
+    }
+  };
+
+  const handleVerifyChannelTask = async () => {
+    if (isVerifyingChannel || channelTaskClaimed) return;
+    setIsVerifyingChannel(true);
+    setChannelTaskStatus(null);
+    const res = await onVerifyChannelTask();
+    setIsVerifyingChannel(false);
+
+    if (res.claimed) {
+      triggerHaptic('success');
+      setChannelTaskStatus({
+        ok: true,
+        text: `+${res.rewardUsdt ?? 10} USDT credited to your wallet!`,
+      });
+    } else if (res.alreadyClaimed) {
+      triggerHaptic('success');
+      setChannelTaskStatus({
+        ok: true,
+        text: 'Channel task reward (+10 USDT) already claimed.',
+      });
+    } else {
+      triggerHaptic('error');
+      setChannelTaskStatus({
+        ok: false,
+        text: res.reason || 'Join the Telegram channel first, then verify.',
+      });
+    }
+  };
+
   return (
     <div className="space-y-4 pb-24 lg:pb-8">
       {showBackButton && (
@@ -196,6 +263,101 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
         </section>
       )}
+
+      {/* Earn Task: Join Telegram Channel */}
+      <section className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[13px] font-semibold text-[#6B7280]">Task</span>
+          <span
+            className={`text-[12px] font-semibold px-2.5 py-0.5 rounded-full ${
+              channelTaskClaimed
+                ? 'bg-emerald-50 text-emerald-700'
+                : 'bg-[#EBF5FF] text-[#2393F8]'
+            }`}
+          >
+            {channelTaskClaimed ? 'Completed · +10 USDT' : '+10.00 USDT'}
+          </span>
+        </div>
+
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+              channelTaskClaimed
+                ? 'bg-emerald-50 text-emerald-600'
+                : 'bg-[#EBF5FF] text-[#2393F8]'
+            }`}
+          >
+            {channelTaskClaimed ? (
+              <Check className="w-5 h-5" />
+            ) : (
+              <Megaphone className="w-5 h-5" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-semibold text-[#111827]">
+              Join Telegram channel
+            </div>
+            <div className="text-[12.5px] text-[#6B7280] mt-0.5">
+              {channelUsername
+                ? `Join @${channelUsername} and verify membership to receive 10 USDT in your wallet.`
+                : 'Join our official Telegram channel and verify membership to receive 10 USDT.'}
+            </div>
+          </div>
+        </div>
+
+        {!channelTaskClaimed && (
+          <>
+            {channelUrl ? (
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href={channelUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleOpenChannel}
+                  className="h-10 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <span>Join Channel</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="button"
+                  disabled={isVerifyingChannel}
+                  onClick={() => void handleVerifyChannelTask()}
+                  className={`h-10 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                    hasOpenedChannel
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8]'
+                  }`}
+                >
+                  <span>{isVerifyingChannel ? 'Checking...' : 'Verify & Claim'}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[#F8FAFC] border border-black/[0.05] px-3 py-2 text-[12px] text-[#6B7280]">
+                Channel not connected yet. Set <span className="font-mono text-[#111827]">TELEGRAM_CHANNEL_USERNAME</span> and make{' '}
+                <span className="font-semibold text-[#111827]">@{telegramBotUsername}</span> an admin of your channel to enable verification.
+              </div>
+            )}
+
+            {channelUrl && !channelVerificationEnabled && (
+              <p className="text-[11.5px] text-[#6B7280]">
+                Verification requires the Mini App inside Telegram with{' '}
+                <span className="font-semibold">@{telegramBotUsername}</span> as channel admin.
+              </p>
+            )}
+
+            {channelTaskStatus && (
+              <p
+                className={`text-xs font-medium ${
+                  channelTaskStatus.ok ? 'text-emerald-600' : 'text-red-600'
+                }`}
+              >
+                {channelTaskStatus.text}
+              </p>
+            )}
+          </>
+        )}
+      </section>
 
       {/* Invite Link Card */}
       <section className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] space-y-2.5">

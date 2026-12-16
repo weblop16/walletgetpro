@@ -175,6 +175,7 @@ export default async function handler(
     welcomeNotified: welcomeDelivered,
     referralBonusNotified: referralBonusDelivered,
     inviteeNotified: inviteeNotifiedDelivered,
+    channelTaskClaimed: Boolean(latestProfile.channelTaskClaimedAt),
     syncStateToken: signSyncStateToken(latestProfile, botToken),
   });
 }

@@ -9,6 +9,9 @@ export interface TelegramBotPublicConfig {
   appShortName: string;
   telegramServerAuthEnabled: boolean;
   persistentStoreConfigured?: boolean;
+  channelUsername?: string;
+  channelUrl?: string;
+  channelVerificationEnabled?: boolean;
   appUrl?: string;
 }
 
@@ -22,6 +25,7 @@ export interface TelegramSyncProfile {
   referredByTelegramId: string;
   referredByName: string;
   clickedReferralCode?: string;
+  channelTaskClaimedAt?: number;
 }
 
 export interface TelegramSyncResponse {
@@ -35,6 +39,7 @@ export interface TelegramSyncResponse {
   welcomeNotified?: boolean;
   referralBonusNotified?: boolean;
   inviteeNotified?: boolean;
+  channelTaskClaimed?: boolean;
   syncStateToken?: string;
   reason?: string;
   error?: string;
@@ -47,6 +52,18 @@ export interface TelegramClaimResponse {
   referrerName?: string;
   profile?: TelegramSyncProfile;
   invitedFriends?: InvitedFriend[];
+  syncStateToken?: string;
+}
+
+export interface TelegramChannelTaskResponse {
+  ok: boolean;
+  configured?: boolean;
+  isMember: boolean;
+  claimed: boolean;
+  alreadyClaimed?: boolean;
+  rewardUsdt: number;
+  reason?: string;
+  profile?: TelegramSyncProfile;
   syncStateToken?: string;
 }
 
@@ -69,10 +86,21 @@ function mapServerInvites(
 }
 
 export async function fetchTelegramBotConfig(): Promise<TelegramBotPublicConfig> {
+  const envChannelRaw = (
+    (import.meta.env.VITE_TELEGRAM_CHANNEL_USERNAME as string | undefined) || ''
+  )
+    .trim()
+    .replace(/^@/, '');
+  const envChannelUrl = (
+    (import.meta.env.VITE_TELEGRAM_CHANNEL_URL as string | undefined) || ''
+  ).trim();
   const fallback: TelegramBotPublicConfig = {
     botUsername: getDefaultTelegramBotUsername(),
     appShortName: getDefaultTelegramAppShortName(),
     telegramServerAuthEnabled: false,
+    channelUsername: envChannelRaw,
+    channelUrl: envChannelUrl || (envChannelRaw ? `https://t.me/${envChannelRaw}` : ''),
+    channelVerificationEnabled: false,
   };
 
   try {
@@ -87,6 +115,15 @@ export async function fetchTelegramBotConfig(): Promise<TelegramBotPublicConfig>
         typeof data.appShortName === 'string' ? data.appShortName : fallback.appShortName,
       telegramServerAuthEnabled: Boolean(data.telegramServerAuthEnabled),
       persistentStoreConfigured: Boolean(data.persistentStoreConfigured),
+      channelUsername:
+        typeof data.channelUsername === 'string' && data.channelUsername
+          ? data.channelUsername
+          : fallback.channelUsername,
+      channelUrl:
+        typeof data.channelUrl === 'string' && data.channelUrl
+          ? data.channelUrl
+          : fallback.channelUrl,
+      channelVerificationEnabled: Boolean(data.channelVerificationEnabled),
       appUrl: data.appUrl,
     };
   } catch {
@@ -130,6 +167,7 @@ export async function syncTelegramSession(params: {
       welcomeNotified?: boolean;
       referralBonusNotified?: boolean;
       inviteeNotified?: boolean;
+      channelTaskClaimed?: boolean;
       syncStateToken?: string;
       reason?: string;
       error?: string;
@@ -145,6 +183,7 @@ export async function syncTelegramSession(params: {
       welcomeNotified: Boolean(data.welcomeNotified),
       referralBonusNotified: Boolean(data.referralBonusNotified),
       inviteeNotified: Boolean(data.inviteeNotified),
+      channelTaskClaimed: Boolean(data.channelTaskClaimed),
       syncStateToken: data.syncStateToken,
       reason: data.reason,
       error: data.error,
@@ -196,5 +235,49 @@ export async function claimTelegramReferral(params: {
     };
   } catch {
     return { claimed: false, reason: 'Could not reach Telegram sync server.' };
+  }
+}
+
+export async function claimTelegramChannelTask(params: {
+  initData: string;
+  syncStateToken?: string;
+}): Promise<TelegramChannelTaskResponse> {
+  try {
+    const res = await fetch('/api/telegram/channel-task', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        ok: false,
+        configured: false,
+        isMember: false,
+        claimed: false,
+        rewardUsdt: 10,
+        reason: 'Channel verification endpoint unavailable.',
+      };
+    }
+    const data = (await res.json()) as Partial<TelegramChannelTaskResponse>;
+    return {
+      ok: Boolean(data.ok),
+      configured: data.configured,
+      isMember: Boolean(data.isMember),
+      claimed: Boolean(data.claimed),
+      alreadyClaimed: Boolean(data.alreadyClaimed),
+      rewardUsdt: typeof data.rewardUsdt === 'number' ? data.rewardUsdt : 10,
+      reason: data.reason,
+      profile: data.profile,
+      syncStateToken: data.syncStateToken,
+    };
+  } catch {
+    return {
+      ok: false,
+      isMember: false,
+      claimed: false,
+      rewardUsdt: 10,
+      reason: 'Could not reach Telegram verification server.',
+    };
   }
 }
