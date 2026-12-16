@@ -1,0 +1,6 @@
+{
+  "name": "Gram Wallet",
+  "description": "Your crypto wallet inside Telegram — manage USDT, GRAM, BTC, and ETH with instant transfers and QR deposits.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

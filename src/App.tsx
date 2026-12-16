@@ -1,0 +1,1924 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Bell,
+  ChevronDown,
+  Clock,
+  DollarSign,
+  Eye,
+  EyeOff,
+  Sparkles,
+  User,
+  Wallet as WalletIcon,
+  X,
+} from 'lucide-react';
+import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
+import {
+  ASSET_ORDER,
+  ASSETS,
+  CURRENCY_RATES,
+  formatAssetPrice,
+  formatCryptoAmount,
+  formatFiat,
+} from './data/assets';
+import {
+  AssetConfig,
+  AssetId,
+  ChartTimeframe,
+  CurrencyCode,
+  MainTab,
+  SubView,
+  WalletNotification,
+  WalletState,
+  WalletTransaction,
+} from './types/wallet';
+import { AssetIcon } from './components/AssetIcons';
+import { OnboardingScreen } from './components/OnboardingScreen';
+import { WelcomeBonusSheet } from './components/WelcomeBonusSheet';
+import { AssetDetailScreen } from './components/AssetDetailScreen';
+import { SendScreen } from './components/SendScreen';
+import { ReceiveScreen } from './components/ReceiveScreen';
+import { EarnScreen } from './components/EarnScreen';
+import { ProfileScreen } from './components/ProfileScreen';
+import { ActivityList } from './components/ActivityList';
+import { NotificationsScreen } from './components/NotificationsScreen';
+import { auth } from './firebase';
+import {
+  fetchLiveTickers,
+  LiveChartData,
+  mergeLiveTickersIntoAssets,
+} from './services/marketDataService';
+import {
+  claimReferralCode,
+  clearPendingReferralCode,
+  consumeCloudAuthRedirect,
+  ensureCloudWallet,
+  getPendingReferralCode,
+  savePendingReferralCode,
+  subscribeToInvites,
+  syncCloudBalances,
+  syncCloudProfile,
+} from './services/referralService';
+import {
+  claimTelegramReferral,
+  fetchTelegramBotConfig,
+  syncTelegramSession,
+  TelegramBotPublicConfig,
+} from './services/telegramReferralService';
+import {
+  buildTelegramReferralCode,
+  clearPendingInviteProof,
+  detectInviteProofToken,
+  detectReferralStartParam,
+  getDefaultTelegramAppShortName,
+  getDefaultTelegramBotUsername,
+  getTelegramInitData,
+  getTelegramProfile,
+  getTelegramStorageKey,
+  getTelegramWebApp,
+  initTelegramWebApp,
+  isInsideTelegramClient,
+  triggerHaptic,
+} from './utils/telegram';
+
+const LOCAL_REF_CODE_KEY = 'gram_wallet_local_ref_code_v1';
+const LOCAL_CLAIMED_REF_KEY = 'gram_wallet_local_claimed_ref_v1';
+
+function getOrCreateLocalReferralCode(): string {
+  try {
+    const existing = localStorage.getItem(LOCAL_REF_CODE_KEY);
+    if (existing && /^ref_[a-zA-Z0-9_-]{4,36}$/.test(existing)) {
+      return existing;
+    }
+    const generated = `ref_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(LOCAL_REF_CODE_KEY, generated);
+    return generated;
+  } catch {
+    return 'ref_gramwallet';
+  }
+}
+
+function getLocalClaimedReferral(): string {
+  try {
+    return localStorage.getItem(LOCAL_CLAIMED_REF_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveLocalClaimedReferral(code: string): void {
+  try {
+    localStorage.setItem(LOCAL_CLAIMED_REF_KEY, code);
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+const BASE_STORAGE_KEY = 'gram_wallet_state_v2';
+
+function generateRandomWelcomeBonus(): number {
+  return +(500 + Math.random() * 500).toFixed(2);
+}
+
+function createInitialWalletState(hasWallet = false): WalletState {
+  const now = Date.now();
+  const tgProfile = getTelegramProfile();
+  const bonusAmount = hasWallet ? generateRandomWelcomeBonus() : 0;
+  const formattedBonus = bonusAmount.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  return {
+    hasWallet,
+    bonusClaimed: hasWallet,
+    username: tgProfile.displayName,
+    handle: tgProfile.handle,
+    welcomeBonusAmount: bonusAmount,
+    balances: {
+      usdt: bonusAmount,
+      gram: 0,
+      btc: 0,
+      eth: 0,
+    },
+    transactions: hasWallet
+      ? [
+          {
+            id: `tx_welcome_${now}`,
+            type: 'bonus',
+            title: 'Welcome bonus',
+            assetId: 'usdt',
+            amount: bonusAmount,
+            fiatUsd: bonusAmount,
+            timestamp: now,
+            txHash: '0x9f2a8c10e7d4b3a6541f92c8a3d5f01b4e8d29c7',
+            status: 'Confirmed',
+          },
+        ]
+      : [],
+    notifications: hasWallet
+      ? [
+          {
+            id: `notif_welcome_${now}`,
+            type: 'bonus',
+            title: 'Welcome bonus credited',
+            amountText: `+${formattedBonus} USDT`,
+            timestamp: now,
+            read: false,
+            assetId: 'usdt',
+          },
+        ]
+      : [],
+    invitedFriends: [],
+    welcomeSheetDismissed: false,
+    settings: {
+      currency: 'USD',
+      hideBalances: false,
+      language: 'English',
+      faceId: false,
+      transactionPin: false,
+      pinCode: '1234',
+      pushNotifications: true,
+    },
+  };
+}
+
+function loadStoredState(): WalletState {
+  const storageKey = getTelegramStorageKey(BASE_STORAGE_KEY);
+  const tgProfile = getTelegramProfile();
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as WalletState;
+      if (parsed && typeof parsed.hasWallet === 'boolean' && parsed.balances) {
+        const alreadyClaimed =
+          parsed.bonusClaimed ??
+          (parsed.hasWallet || parsed.welcomeBonusAmount > 0 || (parsed.balances.usdt ?? 0) > 0);
+        const legacySimInvites = (parsed.invitedFriends || []).filter((f) =>
+          f.id?.startsWith('sim_')
+        );
+        const legacySimTotal = legacySimInvites.reduce(
+          (sum, f) => sum + (f.rewardUsdt || 9),
+          0
+        );
+        const simReceiveTotals: Record<AssetId, number> = {
+          usdt: 0,
+          gram: 0,
+          btc: 0,
+          eth: 0,
+        };
+        for (const tx of parsed.transactions || []) {
+          if (tx.type === 'receive' && tx.assetId in simReceiveTotals) {
+            simReceiveTotals[tx.assetId] += tx.amount || 0;
+          }
+        }
+
+        const restoredUsdt = Math.max(
+          0,
+          +(
+            (parsed.balances.usdt ?? 0) -
+            legacySimTotal -
+            simReceiveTotals.usdt
+          ).toFixed(2)
+        );
+
+        return {
+          ...parsed,
+          username: tgProfile.displayName || parsed.username,
+          handle: tgProfile.handle || parsed.handle,
+          bonusClaimed: alreadyClaimed,
+          balances: {
+            usdt: restoredUsdt,
+            gram: 0,
+            btc: 0,
+            eth: 0,
+          },
+          invitedFriends: (parsed.invitedFriends || []).filter(
+            (f) => !f.id?.startsWith('sim_')
+          ),
+          transactions: (parsed.transactions || []).filter(
+            (tx) =>
+              tx.type !== 'receive' &&
+              !tx.id?.startsWith('tx_sim_') &&
+              !tx.id?.startsWith('tx_referral_sim_')
+          ),
+          notifications: (parsed.notifications || []).filter(
+            (n) => n.type !== 'receive' && !n.id?.startsWith('notif_sim_')
+          ),
+        };
+      }
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return createInitialWalletState(false);
+}
+
+export default function App() {
+  const [tgProfile, setTgProfile] = useState(() => getTelegramProfile());
+  const storageKey = useMemo(() => getTelegramStorageKey(BASE_STORAGE_KEY), []);
+  const [wallet, setWallet] = useState<WalletState>(() => loadStoredState());
+  const [activeTab, setActiveTab] = useState<MainTab>('wallet');
+  const [subView, setSubView] = useState<SubView>({ type: 'none' });
+  const [desktopFocusAsset, setDesktopFocusAsset] = useState<AssetId>('usdt');
+  const [isSkeletonLoading, setIsSkeletonLoading] = useState(false);
+  const [showWelcomeSheet, setShowWelcomeSheet] = useState(false);
+  const [showCurrencyDropdown, setShowCurrencyDropdown] = useState(false);
+  const [liveAssets, setLiveAssets] = useState<Record<AssetId, AssetConfig>>(ASSETS);
+
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudUser, setCloudUser] = useState<FirebaseUser | null>(null);
+  const [cloudMeta, setCloudMeta] = useState<{
+    referralCode: string;
+    referredByCode: string;
+    syncedUid: string | null;
+  }>({
+    referralCode: '',
+    referredByCode: '',
+    syncedUid: null,
+  });
+  const [pendingReferralCode, setPendingReferralCode] = useState<string>(() => {
+    const detected = detectReferralStartParam();
+    if (detected) savePendingReferralCode(detected);
+    return detected || getPendingReferralCode();
+  });
+  const [localReferralCode] = useState<string>(() => getOrCreateLocalReferralCode());
+  const [localReferredByCode, setLocalReferredByCode] = useState<string>(() => getLocalClaimedReferral());
+  const [claimBanner, setClaimBanner] = useState('');
+  const [tgBotConfigLoaded, setTgBotConfigLoaded] = useState(false);
+  const [tgBotConfig, setTgBotConfig] = useState<TelegramBotPublicConfig>(() => ({
+    botUsername: getDefaultTelegramBotUsername(),
+    appShortName: getDefaultTelegramAppShortName(),
+    telegramServerAuthEnabled: false,
+  }));
+  const [tgSyncMeta, setTgSyncMeta] = useState<{
+    synced: boolean;
+    referralCode: string;
+    referredByCode: string;
+  }>({
+    synced: false,
+    referralCode: '',
+    referredByCode: '',
+  });
+
+  const creditedInviteCountRef = useRef<number>(0);
+  const walletRef = useRef(wallet);
+  walletRef.current = wallet;
+  const telegramSyncFnRef = useRef<(() => Promise<void>) | null>(null);
+
+  useEffect(() => {
+    initTelegramWebApp();
+    void consumeCloudAuthRedirect();
+    const freshTg = getTelegramProfile();
+    setTgProfile(freshTg);
+
+    if (freshTg.displayName || freshTg.handle) {
+      setWallet((prev) => {
+        const nextName = freshTg.displayName || prev.username;
+        const nextHandle = freshTg.handle || prev.handle;
+        return prev.username === nextName && prev.handle === nextHandle
+          ? prev
+          : {
+              ...prev,
+              username: nextName,
+              handle: nextHandle,
+            };
+      });
+    }
+
+    const detected = detectReferralStartParam();
+    if (detected) {
+      savePendingReferralCode(detected);
+      setPendingReferralCode(detected);
+    }
+
+    void fetchTelegramBotConfig().then((cfg) => {
+      setTgBotConfig(cfg);
+      setTgBotConfigLoaded(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const refreshTickers = async () => {
+      try {
+        const tickers = await fetchLiveTickers();
+        if (!cancelled && Object.keys(tickers).length > 0) {
+          setLiveAssets((prev) => mergeLiveTickersIntoAssets(prev, tickers));
+        }
+      } catch {
+        // Keep last known prices if offline
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshTickers();
+      }
+    };
+
+    void refreshTickers();
+    const timer = window.setInterval(refreshTickers, 15_000);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setCloudUser(user);
+      setAuthReady(true);
+      if (user) {
+        const firstFromCloud = user.displayName?.trim().split(/\s+/)[0] || '';
+        const handleFromEmail = user.email ? `@${user.email.split('@')[0]}` : '';
+        if (firstFromCloud || handleFromEmail) {
+          setWallet((prev) => {
+            const hasTgName = Boolean(tgProfile.displayName);
+            const shouldFillName = !hasTgName && (!prev.username || prev.username === 'Telegram User');
+            const shouldFillHandle = !tgProfile.handle && (!prev.handle || prev.handle === '@user');
+            if (!shouldFillName && !shouldFillHandle) return prev;
+            return {
+              ...prev,
+              username: shouldFillName ? (firstFromCloud || prev.username) : prev.username,
+              handle: shouldFillHandle ? (handleFromEmail || prev.handle) : prev.handle,
+            };
+          });
+        }
+      } else {
+        creditedInviteCountRef.current = 0;
+        setCloudMeta({
+          referralCode: '',
+          referredByCode: '',
+          syncedUid: null,
+        });
+      }
+    });
+    return () => unsubscribe();
+  }, [tgProfile.displayName, tgProfile.handle]);
+
+  useEffect(() => {
+    if (!authReady || !cloudUser || !wallet.hasWallet) return;
+    if (cloudMeta.syncedUid === cloudUser.uid) return;
+
+    let cancelled = false;
+    const activeUser = cloudUser;
+
+    const syncAccount = async () => {
+      try {
+        const effectiveUsername =
+          tgProfile.displayName ||
+          walletRef.current.username ||
+          (activeUser.displayName ? activeUser.displayName.trim().split(/\s+/)[0] : '') ||
+          'Telegram User';
+        const effectiveHandle =
+          tgProfile.handle ||
+          walletRef.current.handle ||
+          (activeUser.email ? `@${activeUser.email.split('@')[0]}` : `@${activeUser.uid.slice(0, 8)}`);
+
+        const { record, isNew } = await ensureCloudWallet({
+          user: activeUser,
+          username: effectiveUsername,
+          handle: effectiveHandle,
+          telegramId: tgProfile.telegramId,
+          welcomeBonusAmount: walletRef.current.welcomeBonusAmount,
+          balances: walletRef.current.balances,
+        });
+        if (cancelled) return;
+
+        creditedInviteCountRef.current = record.creditedInviteCount || 0;
+        setCloudMeta({
+          referralCode: record.referralCode,
+          referredByCode: record.referredByCode || '',
+          syncedUid: activeUser.uid,
+        });
+
+        if (!isNew) {
+          const sentUsdt = walletRef.current.transactions
+            .filter((tx) => tx.type === 'send' && tx.assetId === 'usdt')
+            .reduce((sum, tx) => sum + tx.amount + (tx.fee || 0), 0);
+          const expectedCleanUsdt = Math.max(
+            0,
+            +(
+              record.welcomeBonusAmount +
+              (record.creditedInviteCount || 0) * 9 +
+              (record.referredByUid ? 9 : 0) -
+              sentUsdt
+            ).toFixed(2)
+          );
+          const cleanUsdt = Math.min(record.usdtBalance, expectedCleanUsdt);
+          const needsCloudCleanup =
+            Math.abs(record.usdtBalance - cleanUsdt) > 0.001 ||
+            record.gramBalance > 0 ||
+            record.btcBalance > 0 ||
+            record.ethBalance > 0;
+
+          const cleanedBalances: Record<AssetId, number> = {
+            usdt: cleanUsdt,
+            gram: 0,
+            btc: 0,
+            eth: 0,
+          };
+
+          const resolvedName =
+            tgProfile.isTelegram && tgProfile.displayName
+              ? tgProfile.displayName
+              : walletRef.current.username || record.username;
+          const resolvedHandle =
+            tgProfile.isTelegram && tgProfile.handle
+              ? tgProfile.handle
+              : walletRef.current.handle || record.handle;
+
+          setWallet((prev) => {
+            const joinedTxId = record.referredByCode
+              ? `tx_ref_joined_${record.referredByCode}`
+              : '';
+            const hasJoinedTx =
+              !joinedTxId || prev.transactions.some((tx) => tx.id === joinedTxId);
+            const joinedTx: WalletTransaction | null = hasJoinedTx
+              ? null
+              : {
+                  id: joinedTxId,
+                  type: 'referral',
+                  title: 'Invite bonus',
+                  assetId: 'usdt',
+                  amount: 9,
+                  fiatUsd: 9,
+                  timestamp: Date.now(),
+                  address: record.referredByCode,
+                  txHash: `ref_${record.referredByCode.slice(0, 16)}`,
+                  status: 'Confirmed',
+                };
+
+            return {
+              ...prev,
+              bonusClaimed: true,
+              username: resolvedName,
+              handle: resolvedHandle,
+              welcomeBonusAmount: record.welcomeBonusAmount,
+              balances: cleanedBalances,
+              transactions: joinedTx ? [joinedTx, ...prev.transactions] : prev.transactions,
+            };
+          });
+
+          if (needsCloudCleanup) {
+            void syncCloudBalances(activeUser.uid, cleanedBalances);
+          }
+          if (resolvedName !== record.username || resolvedHandle !== record.handle) {
+            void syncCloudProfile(activeUser.uid, resolvedName, resolvedHandle);
+          }
+        }
+
+        const pending = getPendingReferralCode();
+        if (pending && !record.referredByUid && pending !== record.referralCode) {
+          const res = await claimReferralCode({
+            user: activeUser,
+            referralCode: pending,
+            inviteeName: walletRef.current.username,
+            inviteeHandle: walletRef.current.handle,
+          });
+          if (cancelled) return;
+          setPendingReferralCode('');
+          if (res.claimed) {
+            triggerHaptic('success');
+            setCloudMeta((m) => ({ ...m, referredByCode: pending }));
+            const now = Date.now();
+            const joinedTxId = `tx_ref_joined_${pending}`;
+            setWallet((prev) => {
+              const hasTx = prev.transactions.some((tx) => tx.id === joinedTxId);
+              const joinedTx: WalletTransaction = {
+                id: joinedTxId,
+                type: 'referral',
+                title: `Invite bonus (${res.referrerName || 'Friend'})`,
+                assetId: 'usdt',
+                amount: 9,
+                fiatUsd: 9,
+                timestamp: now,
+                address: pending,
+                txHash: `ref_${pending.slice(0, 16)}`,
+                status: 'Confirmed',
+              };
+              return {
+                ...prev,
+                balances: {
+                  ...prev.balances,
+                  usdt: +(prev.balances.usdt + 9).toFixed(2),
+                },
+                transactions: hasTx ? prev.transactions : [joinedTx, ...prev.transactions],
+                notifications: [
+                  {
+                    id: `notif_invite_claim_${now}`,
+                    type: 'referral',
+                    title: `Joined via ${res.referrerName || 'friend'}`,
+                    amountText: '+9.00 USDT',
+                    timestamp: now,
+                    read: false,
+                    assetId: 'usdt',
+                  },
+                  ...prev.notifications,
+                ],
+              };
+            });
+            setClaimBanner(
+              `+9.00 USDT credited from ${res.referrerName || 'your friend'}'s invite!`
+            );
+          }
+        } else if (pending && (record.referredByUid || pending === record.referralCode)) {
+          setPendingReferralCode('');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.warn('Unable to sync wallet with cloud:', err);
+        }
+      }
+    };
+
+    void syncAccount();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, cloudUser, wallet.hasWallet, cloudMeta.syncedUid]);
+
+  useEffect(() => {
+    if (!authReady || !cloudUser || !wallet.hasWallet || cloudMeta.syncedUid !== cloudUser.uid) {
+      return;
+    }
+
+    const unsubscribe = subscribeToInvites(cloudUser.uid, (invites) => {
+      setWallet((prev) => {
+        const merged = new Map(prev.invitedFriends.map((f) => [f.id, f]));
+        for (const inv of invites) {
+          merged.set(inv.id, inv);
+        }
+        return {
+          ...prev,
+          invitedFriends: Array.from(merged.values()).sort((a, b) => b.joinedAt - a.joinedAt),
+        };
+      });
+    });
+
+    return () => unsubscribe();
+  }, [authReady, cloudUser, wallet.hasWallet, cloudMeta.syncedUid]);
+
+  useEffect(() => {
+    const initData = getTelegramInitData();
+    if (
+      !wallet.hasWallet ||
+      !tgProfile.isTelegram ||
+      !tgProfile.telegramId ||
+      !initData ||
+      !tgBotConfig.telegramServerAuthEnabled
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+
+    const runTelegramSync = async () => {
+      const inviteProof = detectInviteProofToken();
+      const welcomeBonus =
+        walletRef.current.bonusClaimed && walletRef.current.welcomeBonusAmount > 0
+          ? walletRef.current.welcomeBonusAmount
+          : undefined;
+      const res = await syncTelegramSession({
+        initData,
+        referralCode: getPendingReferralCode() || undefined,
+        inviteProof: inviteProof || undefined,
+        welcomeBonusAmount: welcomeBonus,
+      });
+      if (cancelled || !res.ok || !res.profile) return;
+
+      if (inviteProof) {
+        clearPendingInviteProof();
+      }
+
+      const syncedProfile = res.profile;
+      setTgSyncMeta({
+        synced: true,
+        referralCode: syncedProfile.referralCode,
+        referredByCode: syncedProfile.referredByCode || '',
+      });
+
+      if (syncedProfile.referredByCode) {
+        clearPendingReferralCode();
+        setPendingReferralCode('');
+      }
+
+      const incomingInvites = res.invitedFriends || [];
+      let newlyCreditedNames: string[] = [];
+      let newlyCreditedUsdt = 0;
+
+      setWallet((prev) => {
+        const mergedMap = new Map(prev.invitedFriends.map((f) => [f.id, f]));
+        for (const inv of incomingInvites) {
+          mergedMap.set(inv.id, inv);
+        }
+        const mergedInvites = Array.from(mergedMap.values()).sort(
+          (a, b) => b.joinedAt - a.joinedAt
+        );
+
+        let nextUsdt = prev.balances.usdt;
+        let nextTxs = prev.transactions;
+        let nextNotifs = prev.notifications;
+
+        if (syncedProfile.referredByCode) {
+          const joinedTxId = `tx_ref_joined_${syncedProfile.referredByCode}`;
+          if (!nextTxs.some((tx) => tx.id === joinedTxId)) {
+            const now = Date.now();
+            nextUsdt = +(nextUsdt + 9).toFixed(2);
+            nextTxs = [
+              {
+                id: joinedTxId,
+                type: 'referral',
+                title: `Invite bonus (${syncedProfile.referredByName || res.referrerName || 'Friend'})`,
+                assetId: 'usdt',
+                amount: 9,
+                fiatUsd: 9,
+                timestamp: now,
+                address: syncedProfile.referredByCode,
+                txHash: `ref_${syncedProfile.referredByCode.slice(0, 16)}`,
+                status: 'Confirmed',
+              },
+              ...nextTxs,
+            ];
+            if (res.newlyClaimed) {
+              nextNotifs = [
+                {
+                  id: `notif_invite_claim_${now}`,
+                  type: 'referral',
+                  title: `Joined via ${res.referrerName || syncedProfile.referredByName || 'friend'}`,
+                  amountText: '+9.00 USDT',
+                  timestamp: now,
+                  read: false,
+                  assetId: 'usdt',
+                },
+                ...nextNotifs,
+              ];
+            }
+          }
+        }
+
+        const existingTxIds = new Set(nextTxs.map((tx) => tx.id));
+        const rewardedInvites = [...mergedInvites]
+          .sort((a, b) => a.joinedAt - b.joinedAt)
+          .slice(0, 7);
+        const newFriendTxs: WalletTransaction[] = [];
+        let friendRewardTotal = 0;
+        const joinedNames: string[] = [];
+
+        for (const friend of rewardedInvites) {
+          const txId = `tx_ref_${friend.id}`;
+          if (existingTxIds.has(txId)) continue;
+          const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 9;
+          existingTxIds.add(txId);
+          friendRewardTotal = +(friendRewardTotal + reward).toFixed(2);
+          joinedNames.push(friend.name);
+          newFriendTxs.push({
+            id: txId,
+            type: 'referral',
+            title: `Referral bonus (${friend.name})`,
+            assetId: 'usdt',
+            amount: reward,
+            fiatUsd: reward,
+            timestamp: friend.joinedAt,
+            address: friend.username,
+            txHash: `ref_${friend.id.slice(0, 16)}`,
+            status: 'Confirmed',
+          });
+        }
+
+        if (newFriendTxs.length > 0) {
+          nextUsdt = +(nextUsdt + friendRewardTotal).toFixed(2);
+          nextTxs = [...newFriendTxs.reverse(), ...nextTxs];
+          if (friendRewardTotal > 0) {
+            const now = Date.now();
+            nextNotifs = [
+              {
+                id: `notif_tg_friend_joined_${now}`,
+                type: 'referral',
+                title:
+                  joinedNames.length === 1
+                    ? `${joinedNames[0]} joined your invite`
+                    : `${joinedNames.length} friends joined your invite`,
+                amountText: `+${friendRewardTotal.toFixed(2)} USDT`,
+                timestamp: now,
+                read: false,
+                assetId: 'usdt',
+              },
+              ...nextNotifs,
+            ];
+            newlyCreditedNames = joinedNames;
+            newlyCreditedUsdt = friendRewardTotal;
+          }
+        }
+
+        return {
+          ...prev,
+          balances: {
+            ...prev.balances,
+            usdt: nextUsdt,
+          },
+          invitedFriends: mergedInvites,
+          transactions: nextTxs,
+          notifications: nextNotifs,
+        };
+      });
+
+      if (newlyCreditedUsdt > 0) {
+        triggerHaptic('success');
+        setClaimBanner(
+          newlyCreditedNames.length === 1
+            ? `+${newlyCreditedUsdt.toFixed(2)} USDT added! ${newlyCreditedNames[0]} joined using your invite link.`
+            : `+${newlyCreditedUsdt.toFixed(2)} USDT added from ${newlyCreditedNames.length} friends who joined!`
+        );
+      } else if (res.newlyClaimed) {
+        triggerHaptic('success');
+        setClaimBanner(
+          `+9.00 USDT credited from ${res.referrerName || syncedProfile.referredByName || 'your friend'}'s Telegram invite!`
+        );
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void runTelegramSync();
+      }
+    };
+
+    telegramSyncFnRef.current = runTelegramSync;
+    void runTelegramSync();
+    const timer = window.setInterval(runTelegramSync, 15_000);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    return () => {
+      cancelled = true;
+      telegramSyncFnRef.current = null;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
+  }, [
+    wallet.hasWallet,
+    tgProfile.isTelegram,
+    tgProfile.telegramId,
+    tgBotConfig.telegramServerAuthEnabled,
+  ]);
+
+  useEffect(() => {
+    if ((activeTab === 'earn' || activeTab === 'wallet') && telegramSyncFnRef.current) {
+      void telegramSyncFnRef.current();
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (
+      !tgBotConfigLoaded ||
+      tgBotConfig.telegramServerAuthEnabled ||
+      !wallet.hasWallet ||
+      !pendingReferralCode ||
+      activeReferredByCode ||
+      pendingReferralCode === activeReferralCode
+    ) {
+      return;
+    }
+    void handleClaimManualCode(pendingReferralCode);
+  }, [
+    tgBotConfigLoaded,
+    tgBotConfig.telegramServerAuthEnabled,
+    wallet.hasWallet,
+    pendingReferralCode,
+  ]);
+
+  useEffect(() => {
+    const isCloudSynced = Boolean(authReady && cloudUser && cloudMeta.syncedUid === cloudUser.uid);
+    if (!wallet.hasWallet || (!isCloudSynced && !tgSyncMeta.synced)) {
+      return;
+    }
+
+    const rewardedInvites = [...wallet.invitedFriends]
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .slice(0, 7);
+    const cappedInvites = rewardedInvites.length;
+    const cloudDelta = isCloudSynced
+      ? Math.max(0, cappedInvites - creditedInviteCountRef.current)
+      : 0;
+
+    const existingTxIds = new Set(walletRef.current.transactions.map((tx) => tx.id));
+    const missingReferralTxs: WalletTransaction[] = rewardedInvites
+      .filter((friend) => !existingTxIds.has(`tx_ref_${friend.id}`))
+      .map((friend) => {
+        const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 9;
+        return {
+          id: `tx_ref_${friend.id}`,
+          type: 'referral',
+          title: `Referral bonus (${friend.name})`,
+          assetId: 'usdt',
+          amount: reward,
+          fiatUsd: reward,
+          timestamp: friend.joinedAt,
+          address: friend.username,
+          txHash: `ref_${friend.id.slice(0, 16)}`,
+          status: 'Confirmed',
+        };
+      });
+
+    if (cloudDelta > 0 && isCloudSynced && cloudUser) {
+      const rewardUsdt = cloudDelta * 9;
+      creditedInviteCountRef.current = cappedInvites;
+      const nextBalances = {
+        ...walletRef.current.balances,
+        usdt: +(walletRef.current.balances.usdt + rewardUsdt).toFixed(2),
+      };
+
+      setWallet((prev) => {
+        const prevTxIds = new Set(prev.transactions.map((tx) => tx.id));
+        const toAdd = missingReferralTxs.filter((tx) => !prevTxIds.has(tx.id));
+        if (toAdd.length === 0) return prev;
+        return {
+          ...prev,
+          balances: {
+            ...prev.balances,
+            usdt: +(prev.balances.usdt + rewardUsdt).toFixed(2),
+          },
+          transactions: [...toAdd.reverse(), ...prev.transactions],
+          notifications: [
+            {
+              id: `notif_friend_joined_${Date.now()}`,
+              type: 'referral',
+              title:
+                cloudDelta === 1
+                  ? 'Friend joined your invite'
+                  : `${cloudDelta} friends joined your invite`,
+              amountText: `+${rewardUsdt.toFixed(2)} USDT`,
+              timestamp: Date.now(),
+              read: false,
+              assetId: 'usdt',
+            },
+            ...prev.notifications,
+          ],
+        };
+      });
+
+      triggerHaptic('success');
+      void syncCloudBalances(cloudUser.uid, nextBalances, cappedInvites);
+    } else if (missingReferralTxs.length > 0) {
+      const shouldCreditTelegramInvites = tgSyncMeta.synced || !isCloudSynced;
+      const tgReward = shouldCreditTelegramInvites
+        ? missingReferralTxs.reduce((sum, tx) => sum + tx.amount, 0)
+        : 0;
+
+      setWallet((prev) => {
+        const prevTxIds = new Set(prev.transactions.map((tx) => tx.id));
+        const toAdd = missingReferralTxs.filter((tx) => !prevTxIds.has(tx.id));
+        if (toAdd.length === 0) return prev;
+        const actualReward = shouldCreditTelegramInvites
+          ? toAdd.reduce((sum, tx) => sum + tx.amount, 0)
+          : 0;
+        const now = Date.now();
+        return {
+          ...prev,
+          balances: {
+            ...prev.balances,
+            usdt: +(prev.balances.usdt + actualReward).toFixed(2),
+          },
+          transactions: [...toAdd.reverse(), ...prev.transactions],
+          notifications:
+            actualReward > 0
+              ? [
+                  {
+                    id: `notif_tg_friend_joined_${now}`,
+                    type: 'referral',
+                    title:
+                      toAdd.length === 1
+                        ? `${toAdd[0].title.replace('Referral bonus (', '').replace(')', '')} joined on Telegram`
+                        : `${toAdd.length} friends joined on Telegram`,
+                    amountText: `+${actualReward.toFixed(2)} USDT`,
+                    timestamp: now,
+                    read: false,
+                    assetId: 'usdt',
+                  },
+                  ...prev.notifications,
+                ]
+              : prev.notifications,
+        };
+      });
+
+      if (tgReward > 0) {
+        triggerHaptic('success');
+      }
+    }
+  }, [
+    authReady,
+    cloudUser,
+    cloudMeta.syncedUid,
+    tgSyncMeta.synced,
+    wallet.hasWallet,
+    wallet.invitedFriends,
+  ]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(wallet));
+    } catch {
+      // Ignore quota issues
+    }
+  }, [storageKey, wallet]);
+
+  useEffect(() => {
+    const tg = getTelegramWebApp();
+    if (!tg?.BackButton) return;
+
+    const shouldShowBack = wallet.hasWallet && (subView.type !== 'none' || activeTab !== 'wallet');
+    const handleNativeBack = () => {
+      triggerHaptic('light');
+      if (subView.type !== 'none') {
+        setSubView({ type: 'none' });
+      } else if (activeTab !== 'wallet') {
+        setActiveTab('wallet');
+      }
+    };
+
+    if (shouldShowBack) {
+      tg.BackButton.show();
+      tg.BackButton.onClick(handleNativeBack);
+    } else {
+      tg.BackButton.hide();
+    }
+
+    return () => {
+      tg.BackButton?.offClick(handleNativeBack);
+    };
+  }, [wallet.hasWallet, subView.type, activeTab]);
+
+  const handleChartLoaded = (
+    assetId: AssetId,
+    timeframe: ChartTimeframe,
+    data: LiveChartData
+  ) => {
+    setLiveAssets((prev) => {
+      const target = prev[assetId];
+      return {
+        ...prev,
+        [assetId]: {
+          ...target,
+          changes: {
+            ...target.changes,
+            [timeframe]: data.changePct,
+          },
+          charts: {
+            ...target.charts,
+            [timeframe]: data.points,
+          },
+        },
+      };
+    });
+  };
+
+  const totalUsdBalance = useMemo(() => {
+    return ASSET_ORDER.reduce((sum, id) => {
+      return sum + (wallet.balances[id] || 0) * liveAssets[id].priceUsd;
+    }, 0);
+  }, [wallet.balances, liveAssets]);
+
+  const portfolio24hChangeUsd = useMemo(() => {
+    return ASSET_ORDER.reduce((sum, id) => {
+      const val = (wallet.balances[id] || 0) * liveAssets[id].priceUsd;
+      const pct = liveAssets[id].changes['24H'] / 100;
+      return sum + val * pct;
+    }, 0);
+  }, [wallet.balances, liveAssets]);
+
+  const portfolio24hPct = totalUsdBalance > 0 ? (portfolio24hChangeUsd / totalUsdBalance) * 100 : 0;
+  const unreadNotifCount = wallet.notifications.filter((n) => !n.read).length;
+
+  const handleCreateWallet = (profile?: { username?: string; handle?: string }) => {
+    triggerHaptic('medium');
+    setActiveTab('wallet');
+    setSubView({ type: 'none' });
+    setIsSkeletonLoading(true);
+
+    const liveTg = getTelegramProfile();
+    const cloudFirstName = cloudUser?.displayName?.trim().split(/\s+/)[0] || '';
+    const cloudHandle = cloudUser?.email ? `@${cloudUser.email.split('@')[0]}` : '';
+
+    const resolvedName =
+      liveTg.displayName ||
+      profile?.username?.trim() ||
+      wallet.username ||
+      cloudFirstName ||
+      'Telegram User';
+    const resolvedHandle =
+      liveTg.handle ||
+      profile?.handle?.trim() ||
+      wallet.handle ||
+      cloudHandle ||
+      '@user';
+
+    if (wallet.bonusClaimed) {
+      setWallet((prev) => ({
+        ...prev,
+        hasWallet: true,
+        username: resolvedName,
+        handle: resolvedHandle,
+      }));
+      setTimeout(() => {
+        setIsSkeletonLoading(false);
+      }, 450);
+      return;
+    }
+
+    const fresh = createInitialWalletState(true);
+    fresh.username = resolvedName;
+    fresh.handle = resolvedHandle;
+    fresh.settings = wallet.settings;
+    setWallet(fresh);
+
+    setTimeout(() => {
+      setIsSkeletonLoading(false);
+      setShowWelcomeSheet(true);
+      triggerHaptic('success');
+    }, 650);
+  };
+
+  const handleRestoreWallet = (customUsername?: string) => {
+    setActiveTab('wallet');
+    setSubView({ type: 'none' });
+    setIsSkeletonLoading(true);
+
+    const liveTg = getTelegramProfile();
+    const cloudFirstName = cloudUser?.displayName?.trim().split(/\s+/)[0] || '';
+    const cloudHandle = cloudUser?.email ? `@${cloudUser.email.split('@')[0]}` : '';
+
+    const resolvedName =
+      liveTg.displayName ||
+      customUsername?.trim() ||
+      wallet.username ||
+      cloudFirstName ||
+      'Telegram User';
+    const resolvedHandle =
+      liveTg.handle ||
+      wallet.handle ||
+      cloudHandle ||
+      '@user';
+
+    if (wallet.bonusClaimed) {
+      setWallet((prev) => ({
+        ...prev,
+        hasWallet: true,
+        username: resolvedName,
+        handle: resolvedHandle,
+        welcomeSheetDismissed: true,
+      }));
+      setTimeout(() => {
+        setIsSkeletonLoading(false);
+      }, 450);
+      return;
+    }
+
+    const restored = createInitialWalletState(true);
+    restored.username = resolvedName;
+    restored.handle = resolvedHandle;
+    restored.welcomeSheetDismissed = true;
+    setWallet(restored);
+    setTimeout(() => {
+      setIsSkeletonLoading(false);
+    }, 550);
+  };
+
+  const handleUpdateProfile = (nextUsername: string, nextHandle: string) => {
+    setWallet((prev) => ({
+      ...prev,
+      username: nextUsername,
+      handle: nextHandle,
+    }));
+    if (cloudUser) {
+      void syncCloudProfile(cloudUser.uid, nextUsername, nextHandle);
+    }
+  };
+
+  const handleResetWallet = () => {
+    setShowWelcomeSheet(false);
+    setSubView({ type: 'none' });
+    setActiveTab('wallet');
+    setWallet((prev) =>
+      prev.bonusClaimed
+        ? { ...prev, hasWallet: false }
+        : createInitialWalletState(false)
+    );
+  };
+
+  const handleExecuteSend = ({
+    assetId,
+    toAddress,
+    amount,
+    fee,
+  }: {
+    assetId: AssetId;
+    toAddress: string;
+    amount: number;
+    fee: number;
+  }) => {
+    const asset = liveAssets[assetId];
+    const now = Date.now();
+    const txHash = `0x${Math.random().toString(16).slice(2, 18)}${now.toString(16)}`;
+    const newTx: WalletTransaction = {
+      id: `tx_send_${now}`,
+      type: 'send',
+      title: `Sent ${asset.symbol}`,
+      assetId,
+      amount,
+      fiatUsd: amount * asset.priceUsd,
+      timestamp: now,
+      address: toAddress,
+      fee,
+      txHash,
+      status: 'Confirmed',
+    };
+    const newNotif: WalletNotification = {
+      id: `notif_send_${now}`,
+      type: 'send',
+      title: `Sent ${asset.name}`,
+      amountText: `-${formatCryptoAmount(amount, assetId)} ${asset.symbol}`,
+      timestamp: now,
+      read: false,
+      assetId,
+    };
+
+    const nextBalances = {
+      ...walletRef.current.balances,
+      [assetId]: Math.max(0, +(walletRef.current.balances[assetId] - amount - fee).toFixed(8)),
+    };
+
+    setWallet((prev) => ({
+      ...prev,
+      balances: {
+        ...prev.balances,
+        [assetId]: Math.max(0, +(prev.balances[assetId] - amount - fee).toFixed(8)),
+      },
+      transactions: [newTx, ...prev.transactions],
+      notifications: [newNotif, ...prev.notifications],
+    }));
+
+    if (cloudUser) {
+      void syncCloudBalances(cloudUser.uid, nextBalances);
+    }
+  };
+
+  const handleClaimManualCode = async (code: string) => {
+    const cleanCode = code.trim();
+    if (!/^ref_[a-zA-Z0-9_-]{4,36}$/.test(cleanCode)) {
+      return { claimed: false, reason: 'Invalid referral code format.' };
+    }
+    if (cleanCode === activeReferralCode) {
+      return { claimed: false, reason: 'You cannot claim your own referral code.' };
+    }
+    if (activeReferredByCode) {
+      return { claimed: false, reason: 'A referral bonus has already been claimed.' };
+    }
+
+    const initData = getTelegramInitData();
+
+    let res: {
+      claimed: boolean;
+      reason?: string;
+      referrerName?: string;
+      invitedFriends?: WalletState['invitedFriends'];
+    } = {
+      claimed: false,
+      reason: 'Could not claim referral code.',
+    };
+
+    if ((isInsideTelegramClient() || Boolean(initData)) && initData && tgBotConfig.telegramServerAuthEnabled) {
+      res = await claimTelegramReferral({ initData, referralCode: cleanCode });
+      if (res.claimed) {
+        setTgSyncMeta((m) => ({ ...m, synced: true, referredByCode: cleanCode }));
+      }
+    } else if (cloudUser) {
+      res = await claimReferralCode({
+        user: cloudUser,
+        referralCode: cleanCode,
+        inviteeName: walletRef.current.username,
+        inviteeHandle: walletRef.current.handle,
+      });
+      if (res.claimed) {
+        setCloudMeta((m) => ({ ...m, referredByCode: cleanCode }));
+      }
+    } else {
+      saveLocalClaimedReferral(cleanCode);
+      setLocalReferredByCode(cleanCode);
+      res = { claimed: true, referrerName: 'your friend' };
+    }
+
+    if (res.claimed) {
+      const now = Date.now();
+      const joinedTxId = `tx_ref_joined_${cleanCode}`;
+      clearPendingReferralCode();
+      setPendingReferralCode('');
+      setWallet((prev) => {
+        const mergedMap = new Map(prev.invitedFriends.map((f) => [f.id, f]));
+        for (const inv of res.invitedFriends || []) {
+          mergedMap.set(inv.id, inv);
+        }
+        const mergedInvites = Array.from(mergedMap.values()).sort(
+          (a, b) => b.joinedAt - a.joinedAt
+        );
+        const hasTx = prev.transactions.some((tx) => tx.id === joinedTxId);
+        const joinedTx: WalletTransaction = {
+          id: joinedTxId,
+          type: 'referral',
+          title: `Invite bonus (${res.referrerName || 'Friend'})`,
+          assetId: 'usdt',
+          amount: 9,
+          fiatUsd: 9,
+          timestamp: now,
+          address: cleanCode,
+          txHash: `ref_${cleanCode.slice(0, 16)}`,
+          status: 'Confirmed',
+        };
+        return {
+          ...prev,
+          invitedFriends: mergedInvites,
+          balances: {
+            ...prev.balances,
+            usdt: hasTx ? prev.balances.usdt : +(prev.balances.usdt + 9).toFixed(2),
+          },
+          transactions: hasTx ? prev.transactions : [joinedTx, ...prev.transactions],
+          notifications: hasTx
+            ? prev.notifications
+            : [
+                {
+                  id: `notif_invite_claim_${now}`,
+                  type: 'referral',
+                  title: `Joined via ${res.referrerName || 'friend'}`,
+                  amountText: '+9.00 USDT',
+                  timestamp: now,
+                  read: false,
+                  assetId: 'usdt',
+                },
+                ...prev.notifications,
+              ],
+        };
+      });
+      setClaimBanner(`+9.00 USDT credited from ${res.referrerName || 'your friend'}'s invite!`);
+    }
+    return res;
+  };
+
+  const handleOpenNotifications = () => {
+    setSubView({ type: 'notifications' });
+    setWallet((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+    }));
+  };
+
+  const handleSelectAsset = (assetId: AssetId) => {
+    triggerHaptic('light');
+    setDesktopFocusAsset(assetId);
+    setSubView({ type: 'asset', assetId });
+  };
+
+  const handleOpenSend = (assetId: AssetId = desktopFocusAsset) => {
+    setDesktopFocusAsset(assetId);
+    setSubView({ type: 'send', assetId });
+  };
+
+  const handleOpenReceive = (assetId: AssetId = desktopFocusAsset) => {
+    setDesktopFocusAsset(assetId);
+    setSubView({ type: 'receive', assetId });
+  };
+
+  const handleDismissWelcomeSheet = () => {
+    setShowWelcomeSheet(false);
+    setWallet((prev) => ({ ...prev, welcomeSheetDismissed: true }));
+  };
+
+  if (!wallet.hasWallet) {
+    return (
+      <OnboardingScreen
+        bonusClaimed={wallet.bonusClaimed}
+        telegramName={tgProfile.displayName}
+        telegramHandle={tgProfile.handle}
+        isTelegramUser={Boolean(tgProfile.isTelegram && tgProfile.telegramId)}
+        onCreateWallet={handleCreateWallet}
+        onRestoreWallet={handleRestoreWallet}
+      />
+    );
+  }
+
+  const currency = wallet.settings.currency;
+  const hideBalances = wallet.settings.hideBalances;
+
+  const renderBalanceCard = () => (
+    <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-[#34A4FC] via-[#2291F3] to-[#1972D6] p-5 text-white shadow-[0_12px_28px_-10px_rgba(25,114,214,0.5)]">
+      {/* Subtle glossy highlight */}
+      <div
+        className="pointer-events-none absolute -top-12 -right-12 w-44 h-44 rounded-full bg-white/15 blur-2xl"
+        aria-hidden="true"
+      />
+
+      <div className="relative flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-[14.5px] font-medium text-white/85">Total balance</span>
+          <button
+            type="button"
+            onClick={() =>
+              setWallet((prev) => ({
+                ...prev,
+                settings: { ...prev.settings, hideBalances: !prev.settings.hideBalances },
+              }))
+            }
+            className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center text-white/85 transition-colors cursor-pointer"
+            aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+          >
+            {hideBalances ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+        </div>
+
+        {/* Currency Selector Pill */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowCurrencyDropdown((v) => !v)}
+            className="h-7 px-2.5 rounded-full bg-white/20 hover:bg-white/25 text-white text-[12.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <span>{currency}</span>
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+          {showCurrencyDropdown && (
+            <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-24 rounded-xl bg-white text-[#111827] shadow-lg border border-black/[0.06] overflow-hidden">
+              {(['USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => {
+                    setWallet((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, currency: code },
+                    }));
+                    setShowCurrencyDropdown(false);
+                  }}
+                  className={`w-full px-3 py-2 text-left text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer flex items-center justify-between ${
+                    currency === code ? 'text-[#2393F8]' : 'text-[#111827]'
+                  }`}
+                >
+                  <span>{code}</span>
+                  <span>{CURRENCY_RATES[code].symbol}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Main Balance Amount */}
+      <div className="relative mt-2.5 font-display text-[38px] font-bold tracking-tight leading-none tabular-nums">
+        {isSkeletonLoading ? '$0.00' : formatFiat(totalUsdBalance, currency, hideBalances)}
+      </div>
+
+      {/* 24h Change */}
+      <div className="relative mt-2 flex items-center gap-1.5 text-[13.5px] text-white/85 tabular-nums">
+        {isSkeletonLoading ? (
+          <span>↑ $0.00 · —%</span>
+        ) : hideBalances ? (
+          <span>••••</span>
+        ) : (
+          <>
+            <span>{portfolio24hChangeUsd >= 0 ? '↑' : '↓'}</span>
+            <span>
+              {formatFiat(portfolio24hChangeUsd, currency, false)} · {portfolio24hPct.toFixed(2)}%
+            </span>
+          </>
+        )}
+      </div>
+
+      {/* Quick Actions inside Balance Card */}
+      <div className="relative mt-5 grid grid-cols-3 gap-2.5">
+        <button
+          type="button"
+          onClick={() => handleOpenSend('usdt')}
+          className="h-11 rounded-[13px] bg-white/18 hover:bg-white/25 active:scale-[0.98] text-white text-[14.5px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+        >
+          <ArrowUp className="w-4 h-4" />
+          <span>Send</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleOpenReceive('gram')}
+          className="h-11 rounded-[13px] bg-white/18 hover:bg-white/25 active:scale-[0.98] text-white text-[14.5px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+        >
+          <ArrowDown className="w-4 h-4" />
+          <span>Receive</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('earn');
+            setSubView({ type: 'none' });
+          }}
+          className="h-11 rounded-[13px] bg-white/18 hover:bg-white/25 active:scale-[0.98] text-white text-[14.5px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+        >
+          <DollarSign className="w-4 h-4 rounded-full border border-white/75 p-[1px]" />
+          <span>Earn</span>
+        </button>
+      </div>
+    </section>
+  );
+
+  const activeReferralCode =
+    tgSyncMeta.referralCode ||
+    cloudMeta.referralCode ||
+    (tgProfile.telegramId ? buildTelegramReferralCode(tgProfile.telegramId) : '') ||
+    localReferralCode;
+  const activeReferredByCode =
+    tgSyncMeta.referredByCode || cloudMeta.referredByCode || localReferredByCode;
+  const inTelegram = Boolean(tgProfile.isTelegram && tgProfile.telegramId);
+
+  const renderPendingReferralBanner = () => {
+    if (claimBanner) {
+      return (
+        <div className="rounded-[16px] bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-emerald-800">
+          <div className="flex items-center gap-2 text-[13px] font-medium">
+            <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{claimBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setClaimBanner('')}
+            className="w-6 h-6 rounded-full hover:bg-emerald-100 flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="Dismiss"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      );
+    }
+
+    if (pendingReferralCode && !activeReferredByCode && pendingReferralCode !== activeReferralCode) {
+      return (
+        <div className="rounded-[18px] bg-white border border-[#2393F8]/25 p-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.04)] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-semibold text-[#111827] truncate">
+              Telegram invite ready · +9.00 USDT
+            </div>
+            <div className="text-[12px] text-[#6B7280] truncate">
+              Claim invite code {pendingReferralCode}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleClaimManualCode(pendingReferralCode)}
+            className="h-9 px-3.5 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+          >
+            Claim +9 USDT
+          </button>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const renderAssetsList = () => (
+    <section className="space-y-2.5">
+      <h2 className="px-1 text-[14.5px] font-medium text-[#6B7280]">Assets</h2>
+
+      <div className="bg-white rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] divide-y divide-black/[0.05] overflow-hidden">
+        {isSkeletonLoading
+          ? ASSET_ORDER.map((id) => (
+              <div key={id} className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full animate-shimmer" />
+                  <div className="space-y-1.5">
+                    <div className="w-24 h-3.5 rounded animate-shimmer" />
+                    <div className="w-14 h-3 rounded animate-shimmer" />
+                  </div>
+                </div>
+                <div className="space-y-1.5 flex flex-col items-end">
+                  <div className="w-16 h-3.5 rounded animate-shimmer" />
+                  <div className="w-10 h-3 rounded animate-shimmer" />
+                </div>
+              </div>
+            ))
+          : ASSET_ORDER.map((id) => {
+              const asset = liveAssets[id];
+              const bal = wallet.balances[id] || 0;
+              const fiatVal = bal * asset.priceUsd;
+              const isDesktopSelected =
+                subView.type === 'asset' && subView.assetId === id;
+
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleSelectAsset(id)}
+                  className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] active:bg-[#F1F5F9] transition-colors text-left cursor-pointer ${
+                    isDesktopSelected ? 'lg:bg-[#F4F8FD]' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <AssetIcon assetId={id} size={42} />
+                    <div className="min-w-0">
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-[16px] font-semibold text-[#111827] truncate">
+                          {asset.name}
+                        </span>
+                        <span className="text-[13.5px] font-normal text-[#9CA3AF] tabular-nums">
+                          {formatAssetPrice(asset.priceUsd, currency)}
+                        </span>
+                      </div>
+                      <div className="text-[13px] font-medium text-[#6B7280] mt-0.5">
+                        {asset.symbol}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0">
+                    <div className="text-[16px] font-semibold text-[#111827] tabular-nums">
+                      {formatFiat(fiatVal, currency, hideBalances)}
+                    </div>
+                    <div className="text-[13px] font-medium text-[#6B7280] tabular-nums mt-0.5">
+                      {formatCryptoAmount(bal, id, hideBalances)}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+      </div>
+    </section>
+  );
+
+  const renderUserTopRow = () => (
+    <div className="flex items-center justify-between pb-1">
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('profile');
+          setSubView({ type: 'none' });
+        }}
+        className="flex items-center gap-2.5 group cursor-pointer"
+      >
+        {tgProfile.photoUrl ? (
+          <img
+            src={tgProfile.photoUrl}
+            alt={wallet.username}
+            referrerPolicy="no-referrer"
+            className="w-9 h-9 rounded-full object-cover border border-black/[0.06]"
+          />
+        ) : (
+          <div className="w-9 h-9 rounded-full bg-[#2393F8] text-white font-semibold text-[16px] flex items-center justify-center uppercase">
+            {(wallet.username || 'U').charAt(0)}
+          </div>
+        )}
+        <span className="text-[17px] font-semibold text-[#111827] group-hover:text-[#2393F8] transition-colors">
+          {wallet.username || 'Telegram User'}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={handleOpenNotifications}
+        className="relative w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-black/[0.05] shadow-2xs flex items-center justify-center text-[#374151] transition-colors cursor-pointer"
+        aria-label="Notifications"
+      >
+        <Bell className="w-[18px] h-[18px]" />
+        {unreadNotifCount > 0 && (
+          <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#2393F8] ring-2 ring-white" />
+        )}
+      </button>
+    </div>
+  );
+
+  const renderSubViewContent = (showBack: boolean) => {
+    if (subView.type === 'asset') {
+      return (
+        <AssetDetailScreen
+          assetId={subView.assetId}
+          assetConfig={liveAssets[subView.assetId]}
+          balance={wallet.balances[subView.assetId] || 0}
+          currency={currency}
+          hideBalances={hideBalances}
+          transactions={wallet.transactions}
+          showBackButton={showBack}
+          onBack={() => setSubView({ type: 'none' })}
+          onSend={(id) => handleOpenSend(id)}
+          onReceive={(id) => handleOpenReceive(id)}
+          onChartLoaded={handleChartLoaded}
+        />
+      );
+    }
+    if (subView.type === 'send') {
+      return (
+        <SendScreen
+          initialAssetId={subView.assetId}
+          assetsMap={liveAssets}
+          balances={wallet.balances}
+          currency={currency}
+          invitedFriendsCount={wallet.invitedFriends.length}
+          transactionPinEnabled={wallet.settings.transactionPin}
+          savedPin={wallet.settings.pinCode}
+          showBackButton={showBack}
+          onBack={() => setSubView({ type: 'none' })}
+          onInviteFriends={() => {
+            setActiveTab('earn');
+            setSubView({ type: 'none' });
+          }}
+          onExecuteSend={handleExecuteSend}
+        />
+      );
+    }
+    if (subView.type === 'receive') {
+      return (
+        <ReceiveScreen
+          initialAssetId={subView.assetId}
+          showBackButton={showBack}
+          onBack={() => setSubView({ type: 'none' })}
+        />
+      );
+    }
+    if (subView.type === 'notifications') {
+      return (
+        <NotificationsScreen
+          notifications={wallet.notifications}
+          showBackButton={showBack}
+          onBack={() => setSubView({ type: 'none' })}
+        />
+      );
+    }
+    return null;
+  };
+
+  return (
+    <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#F3F4F6] text-[#111827] flex flex-col">
+      {/* Desktop Top Navigation Bar */}
+      <header className="hidden lg:block sticky top-0 z-30 bg-[#F3F4F6]/90 backdrop-blur-md">
+        <div className="w-full max-w-5xl mx-auto px-4 pt-3 pb-2.5 flex items-center justify-center">
+          <nav className="flex items-center gap-1 bg-black/[0.05] p-1 rounded-full">
+            {(
+              [
+                { id: 'wallet', label: 'Wallet' },
+                { id: 'activity', label: 'Activity' },
+                { id: 'earn', label: 'Earn' },
+                { id: 'profile', label: 'Profile' },
+              ] as { id: MainTab; label: string }[]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setSubView({ type: 'none' });
+                }}
+                className={`px-4 h-7 rounded-full text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  activeTab === tab.id && subView.type === 'none'
+                    ? 'bg-white text-[#111827] shadow-xs'
+                    : 'text-[#6B7280] hover:text-[#111827]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+      </header>
+
+      {/* Main Content Container */}
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 pt-4 lg:pt-2">
+        {/* Mobile & Tablet Single-Column View */}
+        <div className="lg:hidden max-w-md mx-auto">
+          {subView.type !== 'none' ? (
+            renderSubViewContent(true)
+          ) : activeTab === 'wallet' ? (
+            <div className="space-y-4 pb-24">
+              {renderUserTopRow()}
+              {renderBalanceCard()}
+              {renderPendingReferralBanner()}
+              {renderAssetsList()}
+            </div>
+          ) : activeTab === 'activity' ? (
+            <div className="space-y-4">
+              {renderUserTopRow()}
+              {renderBalanceCard()}
+              <ActivityList
+                transactions={wallet.transactions}
+                assetsMap={liveAssets}
+                currency={currency}
+                hideBalances={hideBalances}
+              />
+            </div>
+          ) : activeTab === 'earn' ? (
+            <EarnScreen
+              invitedFriends={wallet.invitedFriends}
+              referralCode={activeReferralCode}
+              referredByCode={activeReferredByCode}
+              pendingReferralCode={pendingReferralCode}
+              isInsideTelegram={inTelegram}
+              telegramId={tgProfile.telegramId}
+              telegramHandle={tgProfile.handle}
+              telegramBotUsername={tgBotConfig.botUsername}
+              telegramAppShortName={tgBotConfig.appShortName}
+              isTelegramSynced={tgSyncMeta.synced}
+              showBackButton={true}
+              onBack={() => setActiveTab('wallet')}
+              onClaimManualCode={handleClaimManualCode}
+              onRefreshInvites={async () => {
+                await telegramSyncFnRef.current?.();
+              }}
+            />
+          ) : (
+            <ProfileScreen
+              username={wallet.username}
+              handle={wallet.handle}
+              photoUrl={tgProfile.photoUrl}
+              isTelegramUser={inTelegram}
+              isTelegramSynced={tgSyncMeta.synced}
+              telegramBotUsername={tgBotConfig.botUsername}
+              referralCode={activeReferralCode}
+              settings={wallet.settings}
+              onUpdateSettings={(partial) =>
+                setWallet((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, ...partial },
+                }))
+              }
+              onUpdateProfile={handleUpdateProfile}
+              onResetWallet={handleResetWallet}
+            />
+          )}
+        </div>
+
+        {/* Desktop 2-Column Adaptive Workspace */}
+        <div className="hidden lg:grid lg:grid-cols-[400px_1fr] lg:gap-6 lg:items-start pb-12">
+          {/* Left Column: Primary Wallet Overview or Active Tab */}
+          <div className="space-y-4">
+            {renderUserTopRow()}
+            {renderBalanceCard()}
+            {renderPendingReferralBanner()}
+            {activeTab === 'wallet' && renderAssetsList()}
+            {activeTab === 'activity' && (
+              <ActivityList
+                transactions={wallet.transactions}
+                assetsMap={liveAssets}
+                currency={currency}
+                hideBalances={hideBalances}
+              />
+            )}
+            {activeTab === 'earn' && (
+              <EarnScreen
+                invitedFriends={wallet.invitedFriends}
+                referralCode={activeReferralCode}
+                referredByCode={activeReferredByCode}
+                pendingReferralCode={pendingReferralCode}
+                isInsideTelegram={inTelegram}
+                telegramId={tgProfile.telegramId}
+                telegramHandle={tgProfile.handle}
+                telegramBotUsername={tgBotConfig.botUsername}
+                telegramAppShortName={tgBotConfig.appShortName}
+                isTelegramSynced={tgSyncMeta.synced}
+                showBackButton={false}
+                onBack={() => setActiveTab('wallet')}
+                onClaimManualCode={handleClaimManualCode}
+                onRefreshInvites={async () => {
+                  await telegramSyncFnRef.current?.();
+                }}
+              />
+            )}
+            {activeTab === 'profile' && (
+              <ProfileScreen
+                username={wallet.username}
+                handle={wallet.handle}
+                photoUrl={tgProfile.photoUrl}
+                isTelegramUser={inTelegram}
+                isTelegramSynced={tgSyncMeta.synced}
+                telegramBotUsername={tgBotConfig.botUsername}
+                referralCode={activeReferralCode}
+                settings={wallet.settings}
+                onUpdateSettings={(partial) =>
+                  setWallet((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, ...partial },
+                  }))
+                }
+                onUpdateProfile={handleUpdateProfile}
+                onResetWallet={handleResetWallet}
+              />
+            )}
+          </div>
+
+          {/* Right Column: Live Interactive Asset Detail / Send / Receive / Notifications */}
+          <div className="min-w-0">
+            {subView.type !== 'none' ? (
+              renderSubViewContent(true)
+            ) : (
+              <AssetDetailScreen
+                assetId={desktopFocusAsset}
+                assetConfig={liveAssets[desktopFocusAsset]}
+                balance={wallet.balances[desktopFocusAsset] || 0}
+                currency={currency}
+                hideBalances={hideBalances}
+                transactions={wallet.transactions}
+                showBackButton={false}
+                onBack={() => setSubView({ type: 'none' })}
+                onSend={(id) => handleOpenSend(id)}
+                onReceive={(id) => handleOpenReceive(id)}
+                onChartLoaded={handleChartLoaded}
+              />
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* Mobile Fixed Bottom Navigation Bar (Only visible on mobile/tablet when not in a subview) */}
+      {subView.type === 'none' && (
+        <nav
+          aria-label="Primary navigation"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-black/[0.06] pb-safe"
+        >
+          <div className="max-w-md mx-auto grid grid-cols-4 h-[62px]">
+            {[
+              { id: 'wallet' as MainTab, label: 'Wallet', Icon: WalletIcon },
+              { id: 'activity' as MainTab, label: 'Activity', Icon: Clock },
+              { id: 'earn' as MainTab, label: 'Earn', Icon: DollarSign },
+              { id: 'profile' as MainTab, label: 'Profile', Icon: User },
+            ].map(({ id, label, Icon }) => {
+              const isActive = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(id);
+                    setSubView({ type: 'none' });
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                    isActive ? 'text-[#2393F8]' : 'text-[#9CA3AF] hover:text-[#6B7280]'
+                  }`}
+                >
+                  <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.3 : 1.9} />
+                  <span className="text-[11px] font-medium tracking-tight">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {/* Welcome Bonus Received Bottom Sheet (00:06 - 00:09) */}
+      <WelcomeBonusSheet
+        open={showWelcomeSheet}
+        amount={wallet.welcomeBonusAmount}
+        onInviteFriends={() => {
+          handleDismissWelcomeSheet();
+          setActiveTab('earn');
+          setSubView({ type: 'none' });
+        }}
+        onDismiss={handleDismissWelcomeSheet}
+      />
+    </div>
+  );
+}

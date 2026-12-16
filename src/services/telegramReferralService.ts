@@ -1,0 +1,176 @@
+import { InvitedFriend } from '../types/wallet';
+import {
+  getDefaultTelegramAppShortName,
+  getDefaultTelegramBotUsername,
+} from '../utils/telegram';
+
+export interface TelegramBotPublicConfig {
+  botUsername: string;
+  appShortName: string;
+  telegramServerAuthEnabled: boolean;
+  persistentStoreConfigured?: boolean;
+  appUrl?: string;
+}
+
+export interface TelegramSyncProfile {
+  telegramId: string;
+  referralCode: string;
+  displayName: string;
+  handle: string;
+  photoUrl?: string;
+  referredByCode: string;
+  referredByTelegramId: string;
+  referredByName: string;
+}
+
+export interface TelegramSyncResponse {
+  ok: boolean;
+  configured: boolean;
+  profile?: TelegramSyncProfile;
+  invitedFriends?: InvitedFriend[];
+  newlyClaimed?: boolean;
+  referrerName?: string;
+  reason?: string;
+  error?: string;
+}
+
+export interface TelegramClaimResponse {
+  claimed: boolean;
+  configured?: boolean;
+  reason?: string;
+  referrerName?: string;
+  profile?: TelegramSyncProfile;
+  invitedFriends?: InvitedFriend[];
+}
+
+function mapServerInvites(
+  rawList: Array<{
+    id: string;
+    inviteeName: string;
+    inviteeHandle: string;
+    rewardUsdt: number;
+    joinedAt: number;
+  }> = []
+): InvitedFriend[] {
+  return rawList.map((inv) => ({
+    id: inv.id,
+    name: inv.inviteeName,
+    username: inv.inviteeHandle,
+    joinedAt: inv.joinedAt || Date.now(),
+    rewardUsdt: inv.rewardUsdt ?? 9,
+  }));
+}
+
+export async function fetchTelegramBotConfig(): Promise<TelegramBotPublicConfig> {
+  const fallback: TelegramBotPublicConfig = {
+    botUsername: getDefaultTelegramBotUsername(),
+    appShortName: getDefaultTelegramAppShortName(),
+    telegramServerAuthEnabled: false,
+  };
+
+  try {
+    const res = await fetch('/api/telegram/config');
+    if (!res.ok) return fallback;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return fallback;
+    const data = (await res.json()) as Partial<TelegramBotPublicConfig>;
+    return {
+      botUsername: data.botUsername || fallback.botUsername,
+      appShortName:
+        typeof data.appShortName === 'string' ? data.appShortName : fallback.appShortName,
+      telegramServerAuthEnabled: Boolean(data.telegramServerAuthEnabled),
+      persistentStoreConfigured: Boolean(data.persistentStoreConfigured),
+      appUrl: data.appUrl,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function syncTelegramSession(params: {
+  initData: string;
+  referralCode?: string;
+  inviteProof?: string;
+  welcomeBonusAmount?: number;
+}): Promise<TelegramSyncResponse> {
+  try {
+    const res = await fetch('/api/telegram/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, configured: false, reason: 'Telegram sync endpoint unavailable.' };
+    }
+    const data = (await res.json()) as {
+      ok?: boolean;
+      configured?: boolean;
+      profile?: TelegramSyncProfile;
+      invitedFriends?: Array<{
+        id: string;
+        inviteeName: string;
+        inviteeHandle: string;
+        rewardUsdt: number;
+        joinedAt: number;
+      }>;
+      newlyClaimed?: boolean;
+      referrerName?: string;
+      reason?: string;
+      error?: string;
+    };
+    return {
+      ok: Boolean(data.ok),
+      configured: Boolean(data.configured),
+      profile: data.profile,
+      invitedFriends: mapServerInvites(data.invitedFriends),
+      newlyClaimed: Boolean(data.newlyClaimed),
+      referrerName: data.referrerName,
+      reason: data.reason,
+      error: data.error,
+    };
+  } catch {
+    return { ok: false, configured: false, reason: 'Could not reach Telegram sync server.' };
+  }
+}
+
+export async function claimTelegramReferral(params: {
+  initData: string;
+  referralCode: string;
+}): Promise<TelegramClaimResponse> {
+  try {
+    const res = await fetch('/api/telegram/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { claimed: false, configured: false, reason: 'Telegram claim endpoint unavailable.' };
+    }
+    const data = (await res.json()) as {
+      claimed?: boolean;
+      configured?: boolean;
+      reason?: string;
+      referrerName?: string;
+      profile?: TelegramSyncProfile;
+      invitedFriends?: Array<{
+        id: string;
+        inviteeName: string;
+        inviteeHandle: string;
+        rewardUsdt: number;
+        joinedAt: number;
+      }>;
+    };
+    return {
+      claimed: Boolean(data.claimed),
+      configured: data.configured,
+      reason: data.reason,
+      referrerName: data.referrerName,
+      profile: data.profile,
+      invitedFriends: mapServerInvites(data.invitedFriends),
+    };
+  } catch {
+    return { claimed: false, reason: 'Could not reach Telegram sync server.' };
+  }
+}

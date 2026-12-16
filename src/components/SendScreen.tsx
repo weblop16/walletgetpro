@@ -1,0 +1,541 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronUp, Gift, Lock, ScanLine } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import { ASSET_ORDER, ASSETS, formatCryptoAmount, formatFiat } from '../data/assets';
+import { AssetConfig, AssetId, CurrencyCode } from '../types/wallet';
+import { AssetIcon } from './AssetIcons';
+
+interface SendScreenProps {
+  initialAssetId: AssetId;
+  assetsMap?: Record<AssetId, AssetConfig>;
+  balances: Record<AssetId, number>;
+  currency: CurrencyCode;
+  invitedFriendsCount: number;
+  transactionPinEnabled: boolean;
+  savedPin: string;
+  showBackButton?: boolean;
+  onBack: () => void;
+  onInviteFriends: () => void;
+  onExecuteSend: (payload: {
+    assetId: AssetId;
+    toAddress: string;
+    amount: number;
+    fee: number;
+  }) => void;
+}
+
+const SAMPLE_DESTINATIONS: Record<AssetId, string> = {
+  usdt: 'EQBvW8Z5huBkMJYdnfAEM5JqTNkuWX3diqYENkWsIL0XggGG',
+  gram: 'UQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_oks',
+  btc: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh',
+  eth: '0x71C7656EC7ab88b098defB751B7401B5f6d8976F',
+};
+
+export const SendScreen: React.FC<SendScreenProps> = ({
+  initialAssetId,
+  assetsMap = ASSETS,
+  balances,
+  currency,
+  invitedFriendsCount,
+  transactionPinEnabled,
+  savedPin,
+  showBackButton = true,
+  onBack,
+  onInviteFriends,
+  onExecuteSend,
+}) => {
+  const [selectedAsset, setSelectedAsset] = useState<AssetId>(initialAssetId);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [toAddress, setToAddress] = useState('');
+  const [amountInput, setAmountInput] = useState('');
+  const [step, setStep] = useState<'form' | 'confirm' | 'success'>('form');
+  const [isSending, setIsSending] = useState(false);
+  const [showAlmostThereSheet, setShowAlmostThereSheet] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [statusNotice, setStatusNotice] = useState('');
+  const sendTimerRef = useRef<number | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  const addressInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (sendTimerRef.current) window.clearTimeout(sendTimerRef.current);
+      if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  const showNotice = (msg: string) => {
+    setStatusNotice(msg);
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setStatusNotice(''), 2500);
+  };
+
+  const asset = assetsMap[selectedAsset];
+  const balance = balances[selectedAsset] ?? 0;
+  const parsedAmount = parseFloat(amountInput);
+  const numericAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
+  const remainingFriends = Math.max(0, 7 - invitedFriendsCount);
+  const isUsdtBonusLocked = selectedAsset === 'usdt' && remainingFriends > 0;
+
+  const totalRequired = isUsdtBonusLocked ? numericAmount : numericAmount + asset.fee;
+  const hasInsufficient = numericAmount > 0 && totalRequired > balance + 1e-9;
+  const isAddressValid = toAddress.trim().length >= 8;
+  const canContinue = isAddressValid && numericAmount > 0 && !hasInsufficient && !isSending;
+
+  const handleSelectAsset = (id: AssetId) => {
+    setSelectedAsset(id);
+    setDropdownOpen(false);
+    setAmountInput('');
+    setStatusNotice('');
+  };
+
+  const handlePaste = async () => {
+    if (!navigator.clipboard?.readText) {
+      addressInputRef.current?.focus();
+      showNotice('Tap the address field and paste manually');
+      return;
+    }
+
+    try {
+      const clip = await navigator.clipboard.readText();
+      const trimmed = clip.trim();
+      if (!trimmed) {
+        addressInputRef.current?.focus();
+        showNotice('Your clipboard is empty');
+        return;
+      }
+      setToAddress(trimmed);
+      showNotice('Pasted from your clipboard');
+    } catch {
+      addressInputRef.current?.focus();
+      showNotice('Clipboard access blocked — paste directly into the address field');
+    }
+  };
+
+  const handleScanFill = () => {
+    setToAddress(SAMPLE_DESTINATIONS[selectedAsset]);
+    setStatusNotice(`Scanned ${asset.networkShort} recipient address`);
+    setTimeout(() => setStatusNotice(''), 2000);
+  };
+
+  const handleMax = () => {
+    if (isUsdtBonusLocked) {
+      const formatted = Number(balance.toFixed(asset.decimals)).toString();
+      setAmountInput(formatted);
+      setStatusNotice('');
+      return;
+    }
+    const maxSpendable = Math.max(0, balance - asset.fee);
+    if (maxSpendable <= 0) {
+      setAmountInput('0');
+      setStatusNotice(`Balance is below network fee (${asset.fee} ${asset.symbol})`);
+      return;
+    }
+    const formatted = Number(maxSpendable.toFixed(asset.decimals)).toString();
+    setAmountInput(formatted);
+    setStatusNotice('');
+  };
+
+  const handleContinueClick = () => {
+    if (!canContinue) return;
+    if (isUsdtBonusLocked) {
+      setIsSending(true);
+      sendTimerRef.current = window.setTimeout(() => {
+        setIsSending(false);
+        setShowAlmostThereSheet(true);
+      }, 1100);
+      return;
+    }
+    setStep('confirm');
+  };
+
+  const handleConfirmSend = () => {
+    if (transactionPinEnabled && pinInput !== savedPin) {
+      setPinError('Incorrect 4-digit PIN. Try again.');
+      return;
+    }
+    onExecuteSend({
+      assetId: selectedAsset,
+      toAddress: toAddress.trim(),
+      amount: numericAmount,
+      fee: asset.fee,
+    });
+    setStep('success');
+  };
+
+  if (step === 'success') {
+    return (
+      <div className="space-y-4 pb-8">
+        <div className="bg-white rounded-[24px] p-6 text-center shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
+          <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-8 h-8" />
+          </div>
+          <h2 className="mt-4 font-display text-[22px] font-bold text-[#111827]">
+            Transfer sent
+          </h2>
+          <div className="mt-2 text-[30px] font-bold text-[#111827] tabular-nums">
+            -{formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
+          </div>
+          <div className="text-sm text-[#6B7280] tabular-nums">
+            {formatFiat(numericAmount * asset.priceUsd, currency)}
+          </div>
+
+          <div className="mt-6 rounded-2xl bg-[#F8FAFC] p-4 text-left space-y-2.5 text-sm border border-black/[0.04]">
+            <div className="flex justify-between gap-3">
+              <span className="text-[#6B7280]">Network</span>
+              <span className="font-medium text-[#111827]">{asset.network}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[#6B7280]">Recipient</span>
+              <span className="font-mono text-xs text-[#111827] truncate max-w-[190px]">
+                {toAddress}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[#6B7280]">Network fee</span>
+              <span className="font-medium text-[#111827] tabular-nums">
+                {asset.fee} {asset.symbol}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onBack}
+            className="mt-6 w-full h-12 rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] text-white font-semibold text-[15px] transition-colors cursor-pointer"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 pb-8">
+      {showBackButton && (
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={step === 'confirm' ? () => setStep('form') : onBack}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] text-[#111827] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+        </div>
+      )}
+
+      {step === 'confirm' ? (
+        <div className="bg-white rounded-[20px] p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] space-y-5">
+          <div className="flex items-center gap-3">
+            <AssetIcon assetId={selectedAsset} size={40} />
+            <div>
+              <div className="text-xs font-medium text-[#6B7280]">Confirm transfer</div>
+              <div className="text-xl font-bold text-[#111827] tabular-nums">
+                {formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl bg-[#F8FAFC] p-4 space-y-3 text-sm border border-black/[0.04]">
+            <div className="flex justify-between gap-3">
+              <span className="text-[#6B7280]">To</span>
+              <span className="font-mono text-xs text-[#111827] break-all text-right max-w-[220px]">
+                {toAddress}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[#6B7280]">Network</span>
+              <span className="font-medium text-[#111827]">{asset.network}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[#6B7280]">Amount</span>
+              <span className="font-medium text-[#111827] tabular-nums">
+                {formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-[#6B7280]">Network fee</span>
+              <span className="font-medium text-[#111827] tabular-nums">
+                ~{asset.fee} {asset.symbol}
+              </span>
+            </div>
+            <div className="pt-2 border-t border-black/[0.06] flex justify-between gap-3 font-semibold">
+              <span className="text-[#111827]">Total deducted</span>
+              <span className="text-[#111827] tabular-nums">
+                {formatCryptoAmount(totalRequired, selectedAsset)} {asset.symbol}
+              </span>
+            </div>
+          </div>
+
+          {transactionPinEnabled && (
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-medium text-[#6B7280]">
+                <Lock className="w-3.5 h-3.5" />
+                Enter 4-digit transaction PIN
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value.replace(/\D/g, ''));
+                  setPinError('');
+                }}
+                placeholder="••••"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-center tracking-[0.5em] text-lg font-mono focus:outline-none focus:ring-2 focus:ring-[#2393F8]"
+              />
+              {pinError && <p className="text-xs text-red-600">{pinError}</p>}
+            </div>
+          )}
+
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setStep('form')}
+              className="flex-1 h-12 rounded-[14px] bg-slate-100 hover:bg-slate-200 text-[#111827] font-semibold text-[15px] transition-colors cursor-pointer"
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmSend}
+              className="flex-[2] h-12 rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] text-white font-semibold text-[15px] transition-colors cursor-pointer"
+            >
+              Confirm &amp; Send
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Asset Selector Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setDropdownOpen((o) => !o)}
+              className="w-full bg-white rounded-[20px] px-4 py-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#FAFAFB] transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <AssetIcon assetId={selectedAsset} size={38} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[16px] font-semibold text-[#111827]">{asset.name}</span>
+                    {dropdownOpen ? (
+                      <ChevronUp className="w-4 h-4 text-[#6B7280]" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-[#6B7280]" />
+                    )}
+                  </div>
+                  <div className="text-[13px] text-[#6B7280] tabular-nums">
+                    Balance: {formatCryptoAmount(balance, selectedAsset)} {asset.symbol}
+                  </div>
+                </div>
+              </div>
+            </button>
+
+            <AnimatePresence>
+              {dropdownOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                  transition={{ duration: 0.15 }}
+                  className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 bg-white rounded-[20px] shadow-xl border border-black/[0.06] overflow-hidden divide-y divide-black/[0.04]"
+                >
+                  {ASSET_ORDER.map((id) => {
+                    const item = assetsMap[id];
+                    const itemBal = balances[id] ?? 0;
+                    const isSelected = id === selectedAsset;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => handleSelectAsset(id)}
+                        className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] transition-colors cursor-pointer text-left"
+                      >
+                        <div className="flex items-center gap-3">
+                          <AssetIcon assetId={id} size={34} />
+                          <span className="text-[15px] font-medium text-[#111827]">
+                            {item.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-[14px] text-[#6B7280] tabular-nums">
+                            {formatCryptoAmount(itemBal, id)}
+                          </span>
+                          {isSelected && <Check className="w-4 h-4 text-[#2393F8]" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* To Address Input */}
+          <div className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
+            <label htmlFor="send-to-address" className="block text-[13px] font-medium text-[#6B7280]">
+              To
+            </label>
+            <div className="mt-1.5 flex items-center gap-2">
+              <input
+                ref={addressInputRef}
+                id="send-to-address"
+                type="text"
+                value={toAddress}
+                onChange={(e) => setToAddress(e.target.value)}
+                placeholder="Address"
+                className="flex-1 min-w-0 bg-transparent text-[15px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none font-mono"
+              />
+              <button
+                type="button"
+                onClick={handleScanFill}
+                className="w-9 h-9 rounded-full bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                aria-label="Scan QR code address"
+                title="Fill sample recipient QR address"
+              >
+                <ScanLine className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handlePaste}
+                className="h-9 px-3 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] text-[13px] font-semibold shrink-0 transition-colors cursor-pointer"
+              >
+                Paste
+              </button>
+            </div>
+            {statusNotice && (
+              <div className="mt-2 text-xs text-[#2393F8] font-medium">{statusNotice}</div>
+            )}
+          </div>
+
+          {/* Amount Card */}
+          <div className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
+            <label htmlFor="send-amount" className="block text-[13px] font-medium text-[#6B7280]">
+              Amount
+            </label>
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              <input
+                id="send-amount"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                placeholder="0.00"
+                className="flex-1 min-w-0 bg-transparent text-[28px] font-bold text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none tabular-nums"
+              />
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[14px] font-medium text-[#6B7280]">{asset.symbol}</span>
+                <button
+                  type="button"
+                  onClick={handleMax}
+                  className="h-8 px-2.5 rounded-lg bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] text-[12px] font-bold tracking-wide transition-colors cursor-pointer"
+                >
+                  MAX
+                </button>
+              </div>
+            </div>
+            <div className="mt-1 text-[13.5px] text-[#6B7280] tabular-nums">
+              ≈ {formatFiat(numericAmount * asset.priceUsd, currency)}
+            </div>
+            {hasInsufficient && (
+              <div className="mt-2 text-xs font-medium text-red-600">
+                Insufficient {asset.symbol} balance (including {asset.fee} {asset.symbol} fee).
+              </div>
+            )}
+          </div>
+
+          {/* Network Fee */}
+          <div className="px-1 flex items-center justify-between text-[13.5px] text-[#6B7280]">
+            <span>Network fee</span>
+            <span className="font-medium text-[#111827] tabular-nums">
+              ~{asset.fee} {asset.symbol}
+            </span>
+          </div>
+
+          {/* Continue / Sending Button */}
+          <button
+            type="button"
+            disabled={!canContinue}
+            onClick={handleContinueClick}
+            className={`w-full h-[52px] rounded-[14px] font-semibold text-[16px] transition-all flex items-center justify-center ${
+              isSending
+                ? 'bg-[#74BDFC] text-white cursor-wait'
+                : canContinue
+                ? 'bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white cursor-pointer shadow-sm'
+                : 'bg-[#E5E7EB] text-[#9CA3AF] cursor-not-allowed'
+            }`}
+          >
+            {isSending ? 'Sending...' : 'Continue'}
+          </button>
+
+          {/* Almost There Bottom Sheet (00:05 - 00:06) */}
+          <AnimatePresence>
+            {showAlmostThereSheet && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+                onClick={() => setShowAlmostThereSheet(false)}
+              >
+                <motion.div
+                  initial={{ y: '100%' }}
+                  animate={{ y: 0 }}
+                  exit={{ y: '100%' }}
+                  transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md bg-white rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 shadow-2xl text-center"
+                >
+                  <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-5" />
+
+                  <div className="w-14 h-14 rounded-full bg-[#EBF5FF] text-[#2393F8] flex items-center justify-center mx-auto">
+                    <Gift className="w-7 h-7" />
+                  </div>
+
+                  <h3 className="mt-4 font-display text-[22px] font-bold text-[#111827]">
+                    Almost there!
+                  </h3>
+
+                  <p className="mt-2.5 text-[15px] text-[#6B7280] leading-relaxed max-w-[320px] mx-auto">
+                    You&apos;re just {remainingFriends}{' '}
+                    {remainingFriends === 1 ? 'friend' : 'friends'} away from withdrawing your bonus
+                    funds. Each invite also earns you +9 USDT!
+                  </p>
+
+                  <div className="mt-6 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAlmostThereSheet(false);
+                        onInviteFriends();
+                      }}
+                      className="w-full h-[50px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all cursor-pointer"
+                    >
+                      Invite friends
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowAlmostThereSheet(false)}
+                      className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] hover:text-[#111827] hover:bg-slate-50 transition-colors cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
+      )}
+    </div>
+  );
+};

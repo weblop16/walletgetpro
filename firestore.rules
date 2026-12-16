@@ -1,0 +1,221 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidReferralCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 40 && code.matches('^ref_[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidWalletAccount(data, userId) {
+      return data.keys().hasAll([
+        'userId',
+        'username',
+        'handle',
+        'referralCode',
+        'referredByCode',
+        'referredByUid',
+        'welcomeBonusAmount',
+        'usdtBalance',
+        'gramBalance',
+        'btcBalance',
+        'ethBalance',
+        'creditedInviteCount',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId',
+        'username',
+        'handle',
+        'referralCode',
+        'referredByCode',
+        'referredByUid',
+        'welcomeBonusAmount',
+        'usdtBalance',
+        'gramBalance',
+        'btcBalance',
+        'ethBalance',
+        'creditedInviteCount',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.userId is string && data.userId == userId && isValidId(data.userId)
+      && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
+      && data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 64
+      && isValidReferralCode(data.referralCode)
+      && data.referredByCode is string && data.referredByCode.size() <= 40
+      && (data.referredByCode == '' || isValidReferralCode(data.referredByCode))
+      && data.referredByUid is string && data.referredByUid.size() <= 128
+      && (data.referredByUid == '' || isValidId(data.referredByUid))
+      && data.welcomeBonusAmount is number
+      && data.welcomeBonusAmount >= 500
+      && data.welcomeBonusAmount <= 1000
+      && data.usdtBalance is number && data.usdtBalance >= 0 && data.usdtBalance <= 10000000
+      && data.gramBalance is number && data.gramBalance >= 0 && data.gramBalance <= 10000000
+      && data.btcBalance is number && data.btcBalance >= 0 && data.btcBalance <= 100000
+      && data.ethBalance is number && data.ethBalance >= 0 && data.ethBalance <= 1000000
+      && data.creditedInviteCount is number
+      && data.creditedInviteCount >= 0
+      && data.creditedInviteCount <= 7
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCodeLookup(data, code) {
+      return data.keys().hasAll(['code', 'ownerUid', 'ownerName', 'createdAt'])
+      && data.keys().hasOnly(['code', 'ownerUid', 'ownerName', 'createdAt'])
+      && isValidReferralCode(data.code) && data.code == code
+      && data.ownerUid is string && isValidId(data.ownerUid)
+      && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 64
+      && data.createdAt is timestamp;
+    }
+
+    function isValidReferralInvite(data, referrerUid, inviteeUid) {
+      return data.keys().hasAll([
+        'referrerUid',
+        'inviteeUid',
+        'inviteeName',
+        'inviteeHandle',
+        'referralCode',
+        'rewardUsdt',
+        'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'referrerUid',
+        'inviteeUid',
+        'inviteeName',
+        'inviteeHandle',
+        'referralCode',
+        'rewardUsdt',
+        'createdAt'
+      ])
+      && data.referrerUid is string && data.referrerUid == referrerUid && isValidId(data.referrerUid)
+      && data.inviteeUid is string && data.inviteeUid == inviteeUid && isValidId(data.inviteeUid)
+      && data.inviteeName is string && data.inviteeName.size() >= 1 && data.inviteeName.size() <= 64
+      && data.inviteeHandle is string && data.inviteeHandle.size() >= 1 && data.inviteeHandle.size() <= 64
+      && isValidReferralCode(data.referralCode)
+      && data.rewardUsdt is number && data.rewardUsdt == 9
+      && data.createdAt is timestamp;
+    }
+
+    match /wallets/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidWalletAccount(incoming(), userId)
+        && incoming().referredByCode == ''
+        && incoming().referredByUid == ''
+        && incoming().creditedInviteCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidWalletAccount(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().referralCode == existing().referralCode
+        && incoming().welcomeBonusAmount == existing().welcomeBonusAmount
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().referredByCode == existing().referredByCode
+            && incoming().referredByUid == existing().referredByUid
+            && incoming().creditedInviteCount >= existing().creditedInviteCount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'username',
+              'handle',
+              'usdtBalance',
+              'gramBalance',
+              'btcBalance',
+              'ethBalance',
+              'creditedInviteCount',
+              'updatedAt'
+            ])
+          )
+          ||
+          (
+            existing().referredByUid == ''
+            && incoming().referredByUid != ''
+            && incoming().referredByUid != userId
+            && isValidReferralCode(incoming().referredByCode)
+            && incoming().creditedInviteCount == existing().creditedInviteCount
+            && incoming().usdtBalance == existing().usdtBalance + 9
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'referredByCode',
+              'referredByUid',
+              'usdtBalance',
+              'updatedAt'
+            ])
+            && exists(/databases/$(database)/documents/wallets/$(incoming().referredByUid))
+            && existsAfter(/databases/$(database)/documents/wallets/$(incoming().referredByUid)/invites/$(userId))
+          )
+        );
+
+      allow delete: if false;
+
+      match /invites/{inviteeUid} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(inviteeUid)
+          && (request.auth.uid == userId || request.auth.uid == inviteeUid);
+
+        allow list: if isSignedIn()
+          && isValidId(userId)
+          && request.auth.uid == userId;
+
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(inviteeUid)
+          && request.auth.uid == inviteeUid
+          && userId != inviteeUid
+          && isValidReferralInvite(incoming(), userId, inviteeUid)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/wallets/$(userId))
+          && exists(/databases/$(database)/documents/referralCodes/$(incoming().referralCode))
+          && get(/databases/$(database)/documents/referralCodes/$(incoming().referralCode)).data.ownerUid == userId
+          && getAfter(/databases/$(database)/documents/wallets/$(inviteeUid)).data.referredByUid == userId;
+
+        allow update, delete: if false;
+      }
+    }
+
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidReferralCode(code);
+      allow list, update, delete: if false;
+
+      allow create: if isSignedIn()
+        && isValidReferralCode(code)
+        && isValidReferralCodeLookup(incoming(), code)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/wallets/$(request.auth.uid));
+    }
+  }
+}

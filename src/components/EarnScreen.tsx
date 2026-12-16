@@ -1,0 +1,383 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  RefreshCw,
+  Send as SendIcon,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import { InvitedFriend } from '../types/wallet';
+import {
+  buildTelegramReferralCode,
+  buildTelegramShareUrl,
+  getInviteLink,
+  shareViaTelegramOrBrowser,
+  TelegramInviteLinkMode,
+  triggerHaptic,
+} from '../utils/telegram';
+
+interface EarnScreenProps {
+  invitedFriends: InvitedFriend[];
+  referralCode: string;
+  referredByCode: string;
+  pendingReferralCode: string;
+  isInsideTelegram: boolean;
+  telegramId: number | null;
+  telegramHandle: string;
+  telegramBotUsername: string;
+  telegramAppShortName: string;
+  isTelegramSynced: boolean;
+  showBackButton?: boolean;
+  onBack: () => void;
+  onClaimManualCode: (code: string) => Promise<{ claimed: boolean; reason?: string; referrerName?: string }>;
+  onRefreshInvites?: () => Promise<void>;
+}
+
+export const EarnScreen: React.FC<EarnScreenProps> = ({
+  invitedFriends,
+  referralCode,
+  referredByCode,
+  pendingReferralCode,
+  isInsideTelegram,
+  telegramId,
+  telegramHandle,
+  telegramBotUsername,
+  telegramAppShortName,
+  isTelegramSynced,
+  showBackButton = true,
+  onBack,
+  onClaimManualCode,
+  onRefreshInvites,
+}) => {
+  const [copied, setCopied] = useState(false);
+  const [linkMode, setLinkMode] = useState<TelegramInviteLinkMode>('bot_start');
+  const [sharedNotice, setSharedNotice] = useState('');
+  const [manualCode, setManualCode] = useState(pendingReferralCode || '');
+  const [claimStatus, setClaimStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isClaiming, setIsClaiming] = useState(false);
+  const [isRefreshingInvites, setIsRefreshingInvites] = useState(false);
+
+  const effectiveCode =
+    referralCode || (telegramId ? buildTelegramReferralCode(telegramId) : '');
+  const hasInviteLink = Boolean(effectiveCode);
+
+  const inviteLink = effectiveCode
+    ? getInviteLink(effectiveCode, {
+        botUsername: telegramBotUsername,
+        appShortName: telegramAppShortName,
+        mode: linkMode,
+      })
+    : '';
+
+  const shareMessage = 'Join me on Gram Wallet inside Telegram and we both get 9 USDT!';
+  const telegramShareHref = inviteLink ? buildTelegramShareUrl(inviteLink, shareMessage) : '';
+
+  const maxFriends = 7;
+  const count = Math.min(maxFriends, invitedFriends.length);
+  const remainingUsdt = Math.max(0, (maxFriends - count) * 9);
+  const progressPct = (count / maxFriends) * 100;
+
+  const handleCopy = async () => {
+    if (!hasInviteLink) return;
+    triggerHaptic('light');
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+    } catch {
+      // Clipboard fallback
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleInviteFriends = async () => {
+    if (!hasInviteLink) return;
+    triggerHaptic('medium');
+    const result = await shareViaTelegramOrBrowser(inviteLink, shareMessage);
+    if (result === 'copied') {
+      setSharedNotice('Invite link copied — send it to your friends on Telegram!');
+      setTimeout(() => setSharedNotice(''), 2500);
+    }
+  };
+
+  const handleManualClaim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualCode.trim() || isClaiming) return;
+    setIsClaiming(true);
+    setClaimStatus(null);
+    const res = await onClaimManualCode(manualCode.trim());
+    setIsClaiming(false);
+    if (res.claimed) {
+      triggerHaptic('success');
+      setClaimStatus({
+        ok: true,
+        text: `+9 USDT credited! Referred by ${res.referrerName || 'your friend'}.`,
+      });
+      setManualCode('');
+    } else {
+      triggerHaptic('error');
+      setClaimStatus({ ok: false, text: res.reason || 'Could not claim referral code.' });
+    }
+  };
+
+  return (
+    <div className="space-y-4 pb-24 lg:pb-8">
+      {showBackButton && (
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] text-[#111827] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+        </div>
+      )}
+
+      {/* Referral Program Hero Card */}
+      <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-[#2C9AF7] via-[#2189EC] to-[#1A73D6] p-5 text-white shadow-[0_10px_24px_-8px_rgba(33,137,236,0.45)]">
+        <div className="flex items-center justify-between">
+          <span className="text-[14px] text-white/85 font-medium">Telegram referral program</span>
+          <Users className="w-5 h-5 text-white/80" />
+        </div>
+
+        <div className="mt-2 font-display text-[34px] font-bold tracking-tight leading-none tabular-nums">
+          +9 USDT
+        </div>
+        <div className="mt-1.5 text-[14.5px] text-white/90">
+          for every friend who opens your Telegram link
+        </div>
+
+        <div className="mt-4 h-1.5 w-full rounded-full bg-white/25 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-white transition-all duration-300"
+            style={{ width: `${Math.max(4, progressPct)}%` }}
+          />
+        </div>
+
+        <div className="mt-2 flex items-center justify-between text-[13px] text-white/85 tabular-nums">
+          <span>
+            {count} of {maxFriends} friends
+          </span>
+          <span>+{remainingUsdt} USDT to go</span>
+        </div>
+      </section>
+
+      {/* Telegram Connection Status */}
+      {isInsideTelegram && isTelegramSynced && (
+        <section className="rounded-[18px] bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[13.5px] font-semibold text-emerald-900 truncate">
+              Connected to Telegram · {telegramHandle || `@id${telegramId}`}
+            </div>
+            <div className="text-[12px] text-emerald-700 truncate">
+              @{telegramBotUsername} live referral rewards &amp; history sync active
+            </div>
+          </div>
+          <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+        </section>
+      )}
+
+      {/* Invite Link Card */}
+      <section className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <span className="text-[13px] font-medium text-[#6B7280]">
+            Your Telegram invite link
+          </span>
+          {hasInviteLink && (
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-[#F3F4F6] text-[11.5px] font-semibold">
+              {(
+                [
+                  { id: 'bot_start', label: 'Bot /start' },
+                  { id: 'miniapp', label: 'Mini App' },
+                ] as { id: TelegramInviteLinkMode; label: string }[]
+              ).map((modeOption) => (
+                <button
+                  key={modeOption.id}
+                  type="button"
+                  onClick={() => setLinkMode(modeOption.id)}
+                  className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                    linkMode === modeOption.id
+                      ? 'bg-white text-[#111827] shadow-2xs'
+                      : 'text-[#6B7280]'
+                  }`}
+                >
+                  {modeOption.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-[13.5px] text-[#2393F8] font-medium break-all leading-snug">
+            {inviteLink}
+          </div>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="w-10 h-10 rounded-full bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            aria-label="Copy invite link"
+          >
+            {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+          </button>
+        </div>
+        <div className="text-[11.5px] text-[#6B7280]">
+          Connected bot: <span className="font-semibold text-[#111827]">@{telegramBotUsername}</span> · Code:{' '}
+          <span className="font-mono text-[#111827]">{effectiveCode}</span>
+        </div>
+      </section>
+
+      {/* Claim Friend's Code Box */}
+      {!referredByCode ? (
+        <section className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
+          <form onSubmit={handleManualClaim} className="space-y-2.5">
+            <label htmlFor="manual-ref-code" className="block text-[13px] font-medium text-[#6B7280]">
+              Have a friend&apos;s Telegram referral code?
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="manual-ref-code"
+                type="text"
+                value={manualCode}
+                onChange={(e) => setManualCode(e.target.value)}
+                placeholder="ref_tg_..."
+                className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-black/[0.08] bg-[#F8FAFC] text-sm font-mono text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2393F8]"
+              />
+              <button
+                type="submit"
+                disabled={!manualCode.trim() || isClaiming}
+                className="h-10 px-4 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] disabled:opacity-50 text-[#2393F8] text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                {isClaiming ? 'Claiming...' : 'Claim +9 USDT'}
+              </button>
+            </div>
+            {claimStatus && (
+              <p className={`text-xs font-medium ${claimStatus.ok ? 'text-emerald-600' : 'text-red-600'}`}>
+                {claimStatus.text}
+              </p>
+            )}
+          </form>
+        </section>
+      ) : (
+        <div className="px-1 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Joined with invite code {referredByCode} (+9 USDT claimed)</span>
+        </div>
+      )}
+
+      {/* Your Invites */}
+      <section className="space-y-2">
+        <div className="px-1 flex items-center justify-between">
+          <h3 className="text-[14px] font-semibold text-[#6B7280] tabular-nums">
+            Your invites · {invitedFriends.length}
+          </h3>
+          {onRefreshInvites && isInsideTelegram && (
+            <button
+              type="button"
+              disabled={isRefreshingInvites}
+              onClick={async () => {
+                if (isRefreshingInvites) return;
+                setIsRefreshingInvites(true);
+                try {
+                  await onRefreshInvites();
+                } finally {
+                  setIsRefreshingInvites(false);
+                }
+              }}
+              className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#2393F8] hover:text-[#1B84E3] disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingInvites ? 'animate-spin' : ''}`} />
+              <span>{isRefreshingInvites ? 'Checking...' : 'Refresh'}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="bg-white rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] overflow-hidden">
+          {invitedFriends.length === 0 ? (
+            <div className="py-6 px-4 text-center text-[14.5px] text-[#9CA3AF]">
+              No invites yet — share your Telegram link!
+            </div>
+          ) : (
+            <div className="divide-y divide-black/[0.05]">
+              {invitedFriends.map((friend) => (
+                <div key={friend.id} className="px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full bg-[#EBF5FF] text-[#2393F8] font-semibold text-sm flex items-center justify-center">
+                      {friend.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div>
+                      <div className="text-[14.5px] font-semibold text-[#111827]">{friend.name}</div>
+                      <div className="text-[12.5px] text-[#6B7280]">{friend.username}</div>
+                    </div>
+                  </div>
+                  <div className="text-[14.5px] font-semibold text-[#16A34A] tabular-nums">
+                    {(friend.rewardUsdt ?? 9) > 0
+                      ? `+${(friend.rewardUsdt ?? 9).toFixed(2)} USDT`
+                      : 'Joined'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* How it works */}
+      <section className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
+        <h3 className="text-[14px] font-semibold text-[#6B7280] mb-3.5">How it works</h3>
+        <div className="space-y-3.5">
+          {[
+            'Send your Telegram link to a friend',
+            `Friend opens @${telegramBotUsername} and creates a wallet`,
+            'Both wallets receive +9 USDT in balance & history',
+          ].map((stepText, idx) => (
+            <div key={stepText} className="flex items-center gap-3">
+              <span className="w-7 h-7 rounded-full bg-[#EBF5FF] text-[#2393F8] text-[13px] font-bold flex items-center justify-center shrink-0">
+                {idx + 1}
+              </span>
+              <span className="text-[15px] text-[#111827] font-medium">{stepText}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {sharedNotice && (
+        <div className="text-center text-xs font-medium text-[#2393F8]">{sharedNotice}</div>
+      )}
+
+      {isInsideTelegram ? (
+        <button
+          type="button"
+          onClick={handleInviteFriends}
+          className="w-full h-[52px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all cursor-pointer shadow-sm inline-flex items-center justify-center gap-2"
+        >
+          <SendIcon className="w-4 h-4" />
+          <span>Invite friends on Telegram</span>
+        </button>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5">
+          <a
+            href={telegramShareHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="h-[52px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[15px] transition-all shadow-sm inline-flex items-center justify-center gap-2"
+          >
+            <SendIcon className="w-4 h-4" />
+            <span>Send in Telegram</span>
+          </a>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="h-[52px] rounded-[14px] bg-white hover:bg-slate-50 border border-black/[0.08] text-[#111827] font-semibold text-[15px] transition-all cursor-pointer inline-flex items-center justify-center gap-2"
+          >
+            {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+            <span>{copied ? 'Copied' : 'Copy link'}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

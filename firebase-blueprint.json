@@ -1,0 +1,202 @@
+{
+  "entities": {
+    "WalletAccount": {
+      "title": "WalletAccount",
+      "description": "User wallet balances, welcome bonus state, and referral tracking.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the wallet owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Display name shown in the wallet header.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "handle": {
+          "type": "string",
+          "description": "Telegram handle or user identifier.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "referralCode": {
+          "type": "string",
+          "description": "Unique referral code owned by this user.",
+          "minLength": 6,
+          "maxLength": 40,
+          "pattern": "^ref_[a-zA-Z0-9_\\-]+$"
+        },
+        "referredByCode": {
+          "type": "string",
+          "description": "Referral code used when this user joined, or empty string.",
+          "maxLength": 40
+        },
+        "referredByUid": {
+          "type": "string",
+          "description": "UID of the user who referred this wallet, or empty string.",
+          "maxLength": 128
+        },
+        "welcomeBonusAmount": {
+          "type": "number",
+          "description": "Initial random USDT welcome bonus awarded between 500 and 1000."
+        },
+        "usdtBalance": {
+          "type": "number",
+          "description": "Current USDT balance."
+        },
+        "gramBalance": {
+          "type": "number",
+          "description": "Current GRAM balance."
+        },
+        "btcBalance": {
+          "type": "number",
+          "description": "Current BTC balance."
+        },
+        "ethBalance": {
+          "type": "number",
+          "description": "Current ETH balance."
+        },
+        "creditedInviteCount": {
+          "type": "number",
+          "description": "Number of referral invites already credited to this wallet."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the wallet was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the wallet was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "username",
+        "handle",
+        "referralCode",
+        "referredByCode",
+        "referredByUid",
+        "welcomeBonusAmount",
+        "usdtBalance",
+        "gramBalance",
+        "btcBalance",
+        "ethBalance",
+        "creditedInviteCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Public lookup mapping a referral code to its owner UID.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Referral code matching the document ID.",
+          "minLength": 6,
+          "maxLength": 40,
+          "pattern": "^ref_[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the referral code owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Display name of the referrer.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the referral code was registered."
+        }
+      },
+      "required": ["code", "ownerUid", "ownerName", "createdAt"]
+    },
+    "ReferralInvite": {
+      "title": "ReferralInvite",
+      "description": "Verified friend invitation record under the referrer's wallet.",
+      "type": "object",
+      "properties": {
+        "referrerUid": {
+          "type": "string",
+          "description": "UID of the referring wallet owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviteeUid": {
+          "type": "string",
+          "description": "UID of the invited friend matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviteeName": {
+          "type": "string",
+          "description": "Display name of the invited friend.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "inviteeHandle": {
+          "type": "string",
+          "description": "Telegram handle or short identifier of the invited friend.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "referralCode": {
+          "type": "string",
+          "description": "Referral code used to create this invite.",
+          "minLength": 6,
+          "maxLength": 40,
+          "pattern": "^ref_[a-zA-Z0-9_\\-]+$"
+        },
+        "rewardUsdt": {
+          "type": "number",
+          "description": "Fixed 9 USDT referral reward."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the referral was claimed."
+        }
+      },
+      "required": [
+        "referrerUid",
+        "inviteeUid",
+        "inviteeName",
+        "inviteeHandle",
+        "referralCode",
+        "rewardUsdt",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/WalletAccount" },
+      "description": "Stores each authenticated user's wallet balances, bonus state, and referral metadata."
+    },
+    "/wallets/{userId}/invites/{inviteeUid}": {
+      "schema": { "$ref": "#/entities/ReferralInvite" },
+      "description": "Subcollection storing verified friends who joined using the wallet owner's referral code."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Maps referral codes to their owner UID for invite resolution."
+    }
+  }
+}
