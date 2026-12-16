@@ -23,9 +23,17 @@ interface TelegramWebAppInstance {
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   setBottomBarColor?: (color: string) => void;
+  isVersionAtLeast?: (version: string) => boolean;
   openTelegramLink?: (url: string) => void;
   openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
   requestWriteAccess?: (callback?: (allowed: boolean) => void) => void;
+  showScanQrPopup?: (
+    params: { text?: string },
+    callback?: (text: string) => boolean | void
+  ) => void;
+  closeScanQrPopup?: () => void;
+  onEvent?: (eventType: string, callback: () => void) => void;
+  offEvent?: (eventType: string, callback: () => void) => void;
   CloudStorage?: {
     setItem: (
       key: string,
@@ -99,6 +107,64 @@ export function getTelegramInitData(): string {
 
 export function isInsideTelegramClient(): boolean {
   return Boolean(getTelegramInitData());
+}
+
+export function canUseTelegramNativeQrScanner(): boolean {
+  const tg = getTelegramWebApp();
+  if (!tg || !isInsideTelegramClient()) return false;
+  if (typeof tg.showScanQrPopup !== 'function') return false;
+  if (typeof tg.isVersionAtLeast === 'function' && !tg.isVersionAtLeast('6.4')) {
+    return false;
+  }
+  const platform = (tg.platform || '').toLowerCase();
+  return platform === 'ios' || platform === 'android';
+}
+
+export function scanQrWithTelegram(
+  promptText = 'Point your camera at a wallet QR code'
+): Promise<string | null> {
+  const tg = getTelegramWebApp();
+  const showScanQrPopup = tg?.showScanQrPopup;
+  if (!tg || !canUseTelegramNativeQrScanner() || typeof showScanQrPopup !== 'function') {
+    return Promise.resolve(null);
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const cleanup = () => {
+      try {
+        tg.offEvent?.('scanQrPopupClosed', handleClosed);
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+    const finish = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const handleClosed = () => {
+      finish(null);
+    };
+
+    try {
+      tg.onEvent?.('scanQrPopupClosed', handleClosed);
+      showScanQrPopup.call(tg, { text: promptText }, (scannedText: string) => {
+        const clean = (scannedText || '').trim();
+        if (!clean) return false;
+        try {
+          tg.closeScanQrPopup?.();
+        } catch {
+          // Ignore close errors
+        }
+        finish(clean);
+        return true;
+      });
+    } catch {
+      finish(null);
+    }
+  });
 }
 
 export function buildTelegramReferralCode(telegramId: number | string): string {

@@ -8,7 +8,6 @@ import {
   Copy,
   Share2,
 } from 'lucide-react';
-import { QRCodeSVG } from 'qrcode.react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ASSETS } from '../data/assets';
 import { AssetId } from '../types/wallet';
@@ -155,10 +154,18 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
 
       {/* QR Code Card with Centered Asset Icon */}
       <div className="bg-white rounded-[24px] p-6 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] flex flex-col items-center justify-center">
-        {selectedAsset === 'eth' ? (
+        {selectedAsset === 'btc' ? (
           <div className="inline-flex items-center justify-center p-1 bg-white rounded-2xl">
             <img
-              src="/assets/aistudio/photo_6127561843740971523_x_43d416c1.jpg"
+              src="/assets/aistudio/2b96f7bb-f77d-4771-965a-c973e16f140f_93c24b6f.jpg"
+              alt="Bitcoin receive QR code"
+              className="w-[228px] h-[228px] object-contain rounded-2xl"
+            />
+          </div>
+        ) : selectedAsset === 'eth' ? (
+          <div className="inline-flex items-center justify-center p-1 bg-white rounded-2xl">
+            <img
+              src="/assets/aistudio/2cda7397-7a54-4d27-aed8-695c24bcd16f_43d416c1.jpg"
               alt="Ethereum receive QR code"
               className="w-[228px] h-[228px] object-contain rounded-2xl"
             />
@@ -171,28 +178,13 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               className="w-[228px] h-[228px] object-contain rounded-2xl"
             />
           </div>
-        ) : selectedAsset === 'gram' ? (
+        ) : (
           <div className="inline-flex items-center justify-center p-1 bg-white rounded-2xl">
             <img
               src="/assets/aistudio/photo_6127561843740971517_x_9d1dd8a9.jpg"
               alt="Toncoin receive QR code"
               className="w-[228px] h-[228px] object-contain rounded-2xl"
             />
-          </div>
-        ) : (
-          <div className="relative inline-flex items-center justify-center p-2 bg-white rounded-2xl">
-            <QRCodeSVG
-              value={asset.address}
-              size={212}
-              bgColor="#FFFFFF"
-              fgColor="#0F172A"
-              level="H"
-            />
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div className="p-1.5 rounded-full bg-white shadow-sm">
-                <AssetIcon assetId={selectedAsset} size={38} showNetworkBadge={false} />
-              </div>
-            </div>
           </div>
         )}
       </div>

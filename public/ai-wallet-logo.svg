@@ -1,0 +1,64 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="rimGrad" x1="112" y1="96" x2="400" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F5FAFF" />
+      <stop offset="48%" stop-color="#D7E6F6" />
+      <stop offset="100%" stop-color="#A8C4E0" />
+    </linearGradient>
+    <linearGradient id="coreGrad" x1="128" y1="112" x2="376" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#48B3FF" />
+      <stop offset="52%" stop-color="#218FF8" />
+      <stop offset="100%" stop-color="#146BE0" />
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="64" y1="140" x2="448" y2="372" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9BD3FF" />
+      <stop offset="50%" stop-color="#3BA4FF" />
+      <stop offset="100%" stop-color="#68BEFF" />
+    </linearGradient>
+    <radialGradient id="floorShadow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 438) scale(136 22)">
+      <stop offset="0%" stop-color="#166FE5" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#2393F8" stop-opacity="0" />
+    </radialGradient>
+    <filter id="cardDrop" x="92" y="92" width="332" height="336" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="18" stdDeviation="16" flood-color="#166FE5" flood-opacity="0.22" />
+    </filter>
+  </defs>
+
+  <!-- Soft contact shadow -->
+  <ellipse cx="256" cy="438" rx="136" ry="22" fill="url(#floorShadow)" />
+
+  <!-- Back arc of orbital ring -->
+  <g transform="rotate(-24 256 256)">
+    <path d="M 52 256 A 204 72 0 0 1 460 256" stroke="url(#ringGrad)" stroke-width="9" stroke-linecap="round" opacity="0.6" />
+  </g>
+
+  <!-- 3D Beveled Squircle & Platinum Rim -->
+  <g filter="url(#cardDrop)">
+    <!-- Metallic side depth -->
+    <rect x="128" y="114" width="268" height="268" rx="74" fill="#B8CEE4" />
+    <!-- Outer platinum bezel -->
+    <rect x="116" y="110" width="268" height="268" rx="74" fill="url(#rimGrad)" />
+    <!-- Inner Telegram-blue glossy core -->
+    <rect x="132" y="126" width="236" height="236" rx="60" fill="url(#coreGrad)" />
+    <rect x="133.5" y="127.5" width="233" height="233" rx="58.5" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="3" />
+  </g>
+
+  <!-- Raised Main 4-Point AI Spark -->
+  <path
+    d="M238 172L254.5 225.5L308 242L254.5 258.5L238 312L221.5 258.5L168 242L221.5 225.5L238 172Z"
+    fill="#FFFFFF"
+  />
+
+  <!-- Secondary Top-Right Mini AI Spark -->
+  <path
+    d="M312 162L318.8 184.2L341 191L318.8 197.8L312 220L305.2 197.8L283 191L305.2 184.2L312 162Z"
+    fill="#B8E4FF"
+  />
+
+  <!-- Front arc of orbital ring + satellite nodes -->
+  <g transform="rotate(-24 256 256)">
+    <path d="M 460 256 A 204 72 0 0 1 52 256" stroke="url(#ringGrad)" stroke-width="10" stroke-linecap="round" />
+    <circle cx="52" cy="256" r="12" fill="#FFFFFF" stroke="#66BAFF" stroke-width="4" />
+    <circle cx="460" cy="256" r="12" fill="#FFFFFF" stroke="#66BAFF" stroke-width="4" />
+  </g>
+</svg>

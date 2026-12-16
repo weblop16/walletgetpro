@@ -4,6 +4,13 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ASSET_ORDER, ASSETS, formatCryptoAmount, formatFiat } from '../data/assets';
 import { AssetConfig, AssetId, CurrencyCode } from '../types/wallet';
 import { AssetIcon } from './AssetIcons';
+import { QrScannerModal } from './QrScannerModal';
+import { parseCryptoQrPayload } from '../utils/qrParser';
+import {
+  canUseTelegramNativeQrScanner,
+  scanQrWithTelegram,
+  triggerHaptic,
+} from '../utils/telegram';
 
 interface SendScreenProps {
   initialAssetId: AssetId;
@@ -23,13 +30,6 @@ interface SendScreenProps {
     fee: number;
   }) => void;
 }
-
-const SAMPLE_DESTINATIONS: Record<AssetId, string> = {
-  usdt: 'EQBvW8Z5huBkMJYdnfAEM5JqTNkuWX3diqYENkWsIL0XggGG',
-  gram: 'UQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_oks',
-  btc: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh',
-  eth: '0x71C7656EC7ab88b098defB751B7401B5f6d8976F',
-};
 
 export const SendScreen: React.FC<SendScreenProps> = ({
   initialAssetId,
@@ -55,6 +55,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [statusNotice, setStatusNotice] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
   const sendTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
@@ -116,10 +117,50 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     }
   };
 
-  const handleScanFill = () => {
-    setToAddress(SAMPLE_DESTINATIONS[selectedAsset]);
-    setStatusNotice(`Scanned ${asset.networkShort} recipient address`);
-    setTimeout(() => setStatusNotice(''), 2000);
+  const applyScannedQrPayload = (rawText: string): { accepted: boolean; error?: string } => {
+    const parsed = parseCryptoQrPayload(rawText, selectedAsset);
+    if (!parsed.ok) {
+      return { accepted: false, error: parsed.error };
+    }
+
+    const { address, detectedAsset, amount } = parsed.data;
+    const targetAssetId = detectedAsset ?? selectedAsset;
+    const targetAsset = assetsMap[targetAssetId];
+
+    if (detectedAsset && detectedAsset !== selectedAsset) {
+      setSelectedAsset(detectedAsset);
+      setDropdownOpen(false);
+    }
+
+    setToAddress(address);
+    if (amount) {
+      setAmountInput(amount);
+    }
+
+    showNotice(
+      detectedAsset && detectedAsset !== selectedAsset
+        ? `Scanned ${targetAsset.name} (${targetAsset.symbol}) address`
+        : `Scanned ${targetAsset.networkShort} recipient address`
+    );
+    return { accepted: true };
+  };
+
+  const handleScanClick = async () => {
+    triggerHaptic('light');
+    if (canUseTelegramNativeQrScanner()) {
+      const scannedText = await scanQrWithTelegram(`Scan ${asset.symbol} or wallet QR code`);
+      if (!scannedText) return;
+      const result = applyScannedQrPayload(scannedText);
+      if (!result.accepted) {
+        triggerHaptic('warning');
+        showNotice(result.error || 'Could not read wallet address from QR code');
+      } else {
+        triggerHaptic('success');
+      }
+      return;
+    }
+
+    setScannerOpen(true);
   };
 
   const handleMax = () => {
@@ -400,17 +441,17 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               />
               <button
                 type="button"
-                onClick={handleScanFill}
-                className="w-9 h-9 rounded-full bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                onClick={() => void handleScanClick()}
+                className="w-10 h-10 rounded-full bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                 aria-label="Scan QR code address"
-                title="Fill sample recipient QR address"
+                title="Scan QR code"
               >
                 <ScanLine className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={handlePaste}
-                className="h-9 px-3 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] text-[13px] font-semibold shrink-0 transition-colors cursor-pointer"
+                className="h-10 px-3.5 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] text-[13px] font-semibold shrink-0 transition-colors cursor-pointer"
               >
                 Paste
               </button>
@@ -614,6 +655,13 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               </motion.div>
             )}
           </AnimatePresence>
+
+          <QrScannerModal
+            open={scannerOpen}
+            assetLabel={asset.symbol}
+            onClose={() => setScannerOpen(false)}
+            onScanText={applyScannedQrPayload}
+          />
         </>
       )}
     </div>
