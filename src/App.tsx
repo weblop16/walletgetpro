@@ -3,13 +3,18 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  Check,
   ChevronDown,
   Clock,
+  Copy,
   DollarSign,
   Eye,
   EyeOff,
+  Gift,
+  QrCode,
   Sparkles,
   User,
+  Users,
   Wallet as WalletIcon,
   X,
 } from 'lucide-react';
@@ -43,6 +48,7 @@ import { EarnScreen } from './components/EarnScreen';
 import { ProfileScreen } from './components/ProfileScreen';
 import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
+import { MiniSparkline } from './components/MiniSparkline';
 import { auth } from './firebase';
 import {
   fetchLiveTickers,
@@ -70,6 +76,7 @@ import {
 import {
   buildTelegramReferralCode,
   clearPendingInviteProof,
+  copyTextToClipboard,
   detectInviteProofToken,
   detectReferralStartParam,
   getDefaultTelegramAppShortName,
@@ -271,6 +278,8 @@ export default function App() {
   const [isSkeletonLoading, setIsSkeletonLoading] = useState(false);
   const [showWelcomeSheet, setShowWelcomeSheet] = useState(false);
   const [showCurrencyDropdown, setShowCurrencyDropdown] = useState(false);
+  const [hideZeroAssets, setHideZeroAssets] = useState(false);
+  const [copiedHeaderAddress, setCopiedHeaderAddress] = useState(false);
   const [liveAssets, setLiveAssets] = useState<Record<AssetId, AssetConfig>>(ASSETS);
 
   const [authReady, setAuthReady] = useState(false);
@@ -1217,51 +1226,6 @@ export default function App() {
     }, 650);
   };
 
-  const handleRestoreWallet = (customUsername?: string) => {
-    setActiveTab('wallet');
-    setSubView({ type: 'none' });
-    setIsSkeletonLoading(true);
-
-    const liveTg = getTelegramProfile();
-    const cloudFirstName = cloudUser?.displayName?.trim().split(/\s+/)[0] || '';
-    const cloudHandle = cloudUser?.email ? `@${cloudUser.email.split('@')[0]}` : '';
-
-    const resolvedName =
-      liveTg.displayName ||
-      customUsername?.trim() ||
-      wallet.username ||
-      cloudFirstName ||
-      'Telegram User';
-    const resolvedHandle =
-      liveTg.handle ||
-      wallet.handle ||
-      cloudHandle ||
-      '@user';
-
-    if (wallet.bonusClaimed) {
-      setWallet((prev) => ({
-        ...prev,
-        hasWallet: true,
-        username: resolvedName,
-        handle: resolvedHandle,
-        welcomeSheetDismissed: true,
-      }));
-      setTimeout(() => {
-        setIsSkeletonLoading(false);
-      }, 450);
-      return;
-    }
-
-    const restored = createInitialWalletState(true);
-    restored.username = resolvedName;
-    restored.handle = resolvedHandle;
-    restored.welcomeSheetDismissed = true;
-    setWallet(restored);
-    setTimeout(() => {
-      setIsSkeletonLoading(false);
-    }, 550);
-  };
-
   const handleUpdateProfile = (nextUsername: string, nextHandle: string) => {
     setWallet((prev) => ({
       ...prev,
@@ -1614,6 +1578,16 @@ export default function App() {
     setSubView({ type: 'receive', assetId });
   };
 
+  const handleCopyHeaderAddress = async () => {
+    const tonAddress = liveAssets.gram.address;
+    const ok = await copyTextToClipboard(tonAddress);
+    if (ok) {
+      triggerHaptic('success');
+      setCopiedHeaderAddress(true);
+      window.setTimeout(() => setCopiedHeaderAddress(false), 1800);
+    }
+  };
+
   const handleDismissWelcomeSheet = () => {
     setShowWelcomeSheet(false);
     setWallet((prev) => ({ ...prev, welcomeSheetDismissed: true }));
@@ -1625,9 +1599,7 @@ export default function App() {
         bonusClaimed={wallet.bonusClaimed}
         telegramName={tgProfile.displayName}
         telegramHandle={tgProfile.handle}
-        isTelegramUser={Boolean(tgProfile.isTelegram && tgProfile.telegramId)}
         onCreateWallet={handleCreateWallet}
-        onRestoreWallet={handleRestoreWallet}
       />
     );
   }
@@ -1638,17 +1610,28 @@ export default function App() {
     tgSyncMeta.channelTaskClaimed ||
     wallet.transactions.some((tx) => tx.id === 'tx_channel_task_join');
 
+  const formattedTotalBalance = formatFiat(totalUsdBalance, currency, hideBalances);
+  const balanceDotIndex = !hideBalances ? formattedTotalBalance.lastIndexOf('.') : -1;
+  const balanceWholePart =
+    balanceDotIndex > 0 ? formattedTotalBalance.slice(0, balanceDotIndex) : formattedTotalBalance;
+  const balanceDecimalPart =
+    balanceDotIndex > 0 ? formattedTotalBalance.slice(balanceDotIndex) : '';
+
   const renderBalanceCard = () => (
-    <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-[#34A4FC] via-[#2291F3] to-[#1972D6] p-5 text-white shadow-[0_12px_28px_-10px_rgba(25,114,214,0.5)]">
-      {/* Subtle glossy highlight */}
+    <section className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#2096FC] via-[#1778E6] to-[#0D53B8] p-5 text-white ring-1 ring-inset ring-white/20 shadow-[0_18px_38px_-14px_rgba(18,104,214,0.52)]">
+      {/* Subtle layered glass sheen */}
       <div
-        className="pointer-events-none absolute -top-12 -right-12 w-44 h-44 rounded-full bg-white/15 blur-2xl"
+        className="pointer-events-none absolute -top-16 -right-12 w-52 h-52 rounded-full bg-white/14 blur-2xl"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -bottom-20 -left-10 w-44 h-44 rounded-full bg-[#38BDF8]/20 blur-2xl"
         aria-hidden="true"
       />
 
       <div className="relative flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-[14.5px] font-medium text-white/85">Total balance</span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[13.5px] font-medium text-white/85">Total balance</span>
           <button
             type="button"
             onClick={() =>
@@ -1657,19 +1640,19 @@ export default function App() {
                 settings: { ...prev.settings, hideBalances: !prev.settings.hideBalances },
               }))
             }
-            className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center text-white/85 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white/85 transition-colors cursor-pointer"
             aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
           >
             {hideBalances ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
         </div>
 
-        {/* Currency Selector Pill */}
+        {/* Currency Selector */}
         <div className="relative">
           <button
             type="button"
             onClick={() => setShowCurrencyDropdown((v) => !v)}
-            className="h-7 px-2.5 rounded-full bg-white/20 hover:bg-white/25 text-white text-[12.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-7 px-2.5 rounded-full bg-white/18 hover:bg-white/25 border border-white/15 text-white text-[12px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
           >
             <span>{currency}</span>
             <ChevronDown className="w-3.5 h-3.5" />
@@ -1700,55 +1683,93 @@ export default function App() {
         </div>
       </div>
 
-      {/* Main Balance Amount */}
-      <div className="relative mt-2.5 font-display text-[38px] font-bold tracking-tight leading-none tabular-nums">
-        {isSkeletonLoading ? '$0.00' : formatFiat(totalUsdBalance, currency, hideBalances)}
-      </div>
-
-      {/* 24h Change */}
-      <div className="relative mt-2 flex items-center gap-1.5 text-[13.5px] text-white/85 tabular-nums">
+      {/* Main Balance Amount with optical integer/decimal hierarchy */}
+      <div className="relative mt-2 font-display font-bold tracking-tight leading-none tabular-nums flex items-baseline">
         {isSkeletonLoading ? (
-          <span>↑ $0.00 · —%</span>
-        ) : hideBalances ? (
-          <span>••••</span>
+          <span className="text-[40px]">$0.00</span>
         ) : (
           <>
-            <span>{portfolio24hChangeUsd >= 0 ? '↑' : '↓'}</span>
-            <span>
-              {formatFiat(portfolio24hChangeUsd, currency, false)} · {portfolio24hPct.toFixed(2)}%
-            </span>
+            <span className="text-[40px]">{balanceWholePart}</span>
+            {balanceDecimalPart && (
+              <span className="text-[25px] font-semibold text-white/80">
+                {balanceDecimalPart}
+              </span>
+            )}
           </>
         )}
       </div>
 
-      {/* Quick Actions inside Balance Card */}
-      <div className="relative mt-5 grid grid-cols-3 gap-2.5">
+      {/* 24h Performance */}
+      <div className="relative mt-2 flex items-center gap-1.5 text-[13px] font-medium text-white/85 tabular-nums">
+        {isSkeletonLoading ? (
+          <span>+$0.00 (0.00%) today</span>
+        ) : hideBalances ? (
+          <span>••••</span>
+        ) : (
+          <>
+            <span>
+              {portfolio24hChangeUsd >= 0 ? '▲' : '▼'}{' '}
+              {formatFiat(Math.abs(portfolio24hChangeUsd), currency, false)} (
+              {portfolio24hPct >= 0 ? '+' : ''}
+              {portfolio24hPct.toFixed(2)}%)
+            </span>
+            <span className="text-white/65">today</span>
+          </>
+        )}
+      </div>
+
+      {/* 4-Column Tactile Fintech Action Grid */}
+      <div className="relative mt-5 grid grid-cols-4 gap-2">
         <button
           type="button"
           onClick={() => handleOpenSend('usdt')}
-          className="h-11 rounded-[13px] bg-white/18 hover:bg-white/25 active:scale-[0.98] text-white text-[14.5px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+          className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <ArrowUp className="w-4 h-4" />
-          <span>Send</span>
+          <span className="w-11 h-11 rounded-[15px] bg-white/18 group-hover:bg-white/26 group-active:scale-95 border border-white/15 flex items-center justify-center transition-all">
+            <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.2} />
+          </span>
+          <span className="text-[12px] font-medium text-white/95 whitespace-nowrap">Send</span>
         </button>
+
         <button
           type="button"
           onClick={() => handleOpenReceive('gram')}
-          className="h-11 rounded-[13px] bg-white/18 hover:bg-white/25 active:scale-[0.98] text-white text-[14.5px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+          className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <ArrowDown className="w-4 h-4" />
-          <span>Receive</span>
+          <span className="w-11 h-11 rounded-[15px] bg-white/18 group-hover:bg-white/26 group-active:scale-95 border border-white/15 flex items-center justify-center transition-all">
+            <ArrowDown className="w-[18px] h-[18px]" strokeWidth={2.2} />
+          </span>
+          <span className="text-[12px] font-medium text-white/95 whitespace-nowrap">Receive</span>
         </button>
+
         <button
           type="button"
           onClick={() => {
+            triggerHaptic('light');
+            setActiveTab('activity');
+            setSubView({ type: 'none' });
+          }}
+          className="group flex flex-col items-center gap-1.5 cursor-pointer"
+        >
+          <span className="w-11 h-11 rounded-[15px] bg-white/18 group-hover:bg-white/26 group-active:scale-95 border border-white/15 flex items-center justify-center transition-all">
+            <Clock className="w-[18px] h-[18px]" strokeWidth={2.1} />
+          </span>
+          <span className="text-[12px] font-medium text-white/95 whitespace-nowrap">History</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('light');
             setActiveTab('earn');
             setSubView({ type: 'none' });
           }}
-          className="h-11 rounded-[13px] bg-white/18 hover:bg-white/25 active:scale-[0.98] text-white text-[14.5px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+          className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <DollarSign className="w-4 h-4 rounded-full border border-white/75 p-[1px]" />
-          <span>Earn</span>
+          <span className="w-11 h-11 rounded-[15px] bg-white/18 group-hover:bg-white/26 group-active:scale-95 border border-white/15 flex items-center justify-center transition-all">
+            <DollarSign className="w-[18px] h-[18px]" strokeWidth={2.2} />
+          </span>
+          <span className="text-[12px] font-medium text-white/95 whitespace-nowrap">Earn</span>
         </button>
       </div>
     </section>
@@ -1816,9 +1837,23 @@ export default function App() {
     return null;
   };
 
+  const visibleAssets = hideZeroAssets
+    ? ASSET_ORDER.filter((id) => (wallet.balances[id] || 0) > 0)
+    : ASSET_ORDER;
+  const displayedAssets = visibleAssets.length > 0 ? visibleAssets : ASSET_ORDER;
+
   const renderAssetsList = () => (
     <section className="space-y-2.5">
-      <h2 className="px-1 text-[14.5px] font-medium text-[#6B7280]">Assets</h2>
+      <div className="px-1 flex items-center justify-between gap-2">
+        <h2 className="text-[15px] font-semibold text-[#111827]">Assets</h2>
+        <button
+          type="button"
+          onClick={() => setHideZeroAssets((prev) => !prev)}
+          className="text-[12.5px] font-medium text-[#2393F8] hover:text-[#166FE5] transition-colors cursor-pointer whitespace-nowrap"
+        >
+          {hideZeroAssets ? 'Show all' : 'Hide empty'}
+        </button>
+      </div>
 
       <div className="bg-white rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] divide-y divide-black/[0.05] overflow-hidden">
         {isSkeletonLoading
@@ -1837,10 +1872,12 @@ export default function App() {
                 </div>
               </div>
             ))
-          : ASSET_ORDER.map((id) => {
+          : displayedAssets.map((id) => {
               const asset = liveAssets[id];
               const bal = wallet.balances[id] || 0;
               const fiatVal = bal * asset.priceUsd;
+              const change24h = asset.changes['24H'] ?? 0;
+              const isPositive = change24h >= 0;
               const isDesktopSelected =
                 subView.type === 'asset' && subView.assetId === id;
 
@@ -1849,33 +1886,62 @@ export default function App() {
                   key={id}
                   type="button"
                   onClick={() => handleSelectAsset(id)}
-                  className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] active:bg-[#F1F5F9] transition-colors text-left cursor-pointer ${
+                  className={`w-full px-4 py-3.5 flex items-center justify-between gap-2.5 hover:bg-[#F8FAFC] active:bg-[#F1F5F9] transition-colors text-left cursor-pointer ${
                     isDesktopSelected ? 'lg:bg-[#F4F8FD]' : ''
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <AssetIcon assetId={id} size={42} />
                     <div className="min-w-0">
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-[16px] font-semibold text-[#111827] truncate">
+                      <div className="flex items-baseline gap-1.5 flex-wrap">
+                        <span className="text-[15.5px] font-semibold text-[#111827] truncate">
                           {asset.name}
                         </span>
-                        <span className="text-[13.5px] font-normal text-[#9CA3AF] tabular-nums">
-                          {formatAssetPrice(asset.priceUsd, currency)}
+                        <span className="text-[12.5px] font-medium text-[#6B7280]">
+                          {asset.symbol}
                         </span>
                       </div>
-                      <div className="text-[13px] font-medium text-[#6B7280] mt-0.5">
-                        {asset.symbol}
+                      <div className="flex items-center gap-1.5 text-[12.5px] tabular-nums mt-0.5">
+                        <span className="text-[#6B7280]">
+                          {formatAssetPrice(asset.priceUsd, currency)}
+                        </span>
+                        <span
+                          className={`font-medium ${
+                            isPositive ? 'text-[#16A34A]' : 'text-[#EF4444]'
+                          }`}
+                        >
+                          {isPositive ? '+' : ''}
+                          {change24h.toFixed(2)}%
+                        </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="text-right shrink-0">
-                    <div className="text-[16px] font-semibold text-[#111827] tabular-nums">
+                  <div className="hidden sm:block">
+                    <MiniSparkline
+                      id={id}
+                      points={asset.charts['24H']}
+                      positive={isPositive}
+                      width={48}
+                      height={20}
+                    />
+                  </div>
+                  <div className="sm:hidden">
+                    <MiniSparkline
+                      id={`${id}_sm`}
+                      points={asset.charts['24H']}
+                      positive={isPositive}
+                      width={40}
+                      height={18}
+                    />
+                  </div>
+
+                  <div className="text-right shrink-0 min-w-[74px]">
+                    <div className="text-[15.5px] font-semibold text-[#111827] tabular-nums">
                       {formatFiat(fiatVal, currency, hideBalances)}
                     </div>
-                    <div className="text-[13px] font-medium text-[#6B7280] tabular-nums mt-0.5">
-                      {formatCryptoAmount(bal, id, hideBalances)}
+                    <div className="text-[12.5px] font-medium text-[#6B7280] tabular-nums mt-0.5">
+                      {formatCryptoAmount(bal, id, hideBalances)} {asset.symbol}
                     </div>
                   </div>
                 </button>
@@ -1885,44 +1951,176 @@ export default function App() {
     </section>
   );
 
-  const renderUserTopRow = () => (
-    <div className="flex items-center justify-between pb-1">
-      <button
-        type="button"
-        onClick={() => {
-          setActiveTab('profile');
-          setSubView({ type: 'none' });
-        }}
-        className="flex items-center gap-2.5 group cursor-pointer"
-      >
-        {tgProfile.photoUrl ? (
-          <img
-            src={tgProfile.photoUrl}
-            alt={wallet.username}
-            referrerPolicy="no-referrer"
-            className="w-9 h-9 rounded-full object-cover border border-black/[0.06]"
-          />
-        ) : (
-          <div className="w-9 h-9 rounded-full bg-[#2393F8] text-white font-semibold text-[16px] flex items-center justify-center uppercase">
-            {(wallet.username || 'U').charAt(0)}
-          </div>
-        )}
-        <span className="text-[17px] font-semibold text-[#111827] group-hover:text-[#2393F8] transition-colors">
-          {wallet.username || 'Telegram User'}
-        </span>
-      </button>
+  const recentTransactions = [...wallet.transactions]
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 3);
 
-      <button
-        type="button"
-        onClick={handleOpenNotifications}
-        className="relative w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-black/[0.05] shadow-2xs flex items-center justify-center text-[#374151] transition-colors cursor-pointer"
-        aria-label="Notifications"
-      >
-        <Bell className="w-[18px] h-[18px]" />
-        {unreadNotifCount > 0 && (
-          <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#2393F8] ring-2 ring-white" />
-        )}
-      </button>
+  const renderRecentActivityPreview = () => {
+    if (isSkeletonLoading || recentTransactions.length === 0) return null;
+
+    return (
+      <section className="space-y-2.5">
+        <div className="px-1 flex items-center justify-between gap-2">
+          <h2 className="text-[15px] font-semibold text-[#111827]">Recent activity</h2>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('activity');
+              setSubView({ type: 'none' });
+            }}
+            className="text-[12.5px] font-medium text-[#2393F8] hover:text-[#166FE5] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            See all
+          </button>
+        </div>
+
+        <div className="bg-white rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] divide-y divide-black/[0.05] overflow-hidden">
+          {recentTransactions.map((tx) => {
+            const isCredit = tx.type !== 'send';
+            const asset = liveAssets[tx.assetId];
+            const d = new Date(tx.timestamp);
+            const dateLabel = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+            const timeLabel = d.toLocaleTimeString('en-US', {
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+            });
+
+            return (
+              <button
+                key={tx.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab('activity');
+                  setSubView({ type: 'none' });
+                }}
+                className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] transition-colors text-left cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                      tx.type === 'bonus' || tx.type === 'referral'
+                        ? 'bg-emerald-50 text-emerald-600'
+                        : tx.type === 'receive'
+                        ? 'bg-[#EBF5FF] text-[#2393F8]'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {tx.type === 'bonus' ? (
+                      <Gift className="w-4 h-4" />
+                    ) : tx.type === 'referral' ? (
+                      <Users className="w-4 h-4" />
+                    ) : tx.type === 'receive' ? (
+                      <ArrowDown className="w-4 h-4" />
+                    ) : (
+                      <ArrowUp className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[14.5px] font-semibold text-[#111827] truncate">
+                      {tx.title}
+                    </div>
+                    <div className="text-[12px] text-[#6B7280] tabular-nums">
+                      {dateLabel} · {timeLabel} · {tx.status}
+                    </div>
+                  </div>
+                </div>
+                <div
+                  className={`text-[14px] font-semibold tabular-nums whitespace-nowrap ${
+                    isCredit ? 'text-[#16A34A]' : 'text-[#111827]'
+                  }`}
+                >
+                  {hideBalances
+                    ? '••••'
+                    : `${isCredit ? '+' : '-'}${formatCryptoAmount(tx.amount, tx.assetId)} ${
+                        asset.symbol
+                      }`}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
+
+  const shortWalletAddress = `${liveAssets.gram.address.slice(0, 5)}…${liveAssets.gram.address.slice(-4)}`;
+
+  const renderUserTopRow = () => (
+    <div className="flex items-center justify-between gap-2 pb-0.5">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('profile');
+            setSubView({ type: 'none' });
+          }}
+          className="shrink-0 cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2393F8]"
+          aria-label="Open profile"
+        >
+          {tgProfile.photoUrl ? (
+            <img
+              src={tgProfile.photoUrl}
+              alt={wallet.username}
+              referrerPolicy="no-referrer"
+              className="w-10 h-10 rounded-full object-cover border border-black/[0.06]"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#34A4FC] to-[#1778E6] text-white font-semibold text-[16px] flex items-center justify-center uppercase shadow-xs">
+              {(wallet.username || 'U').charAt(0)}
+            </div>
+          )}
+        </button>
+
+        <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('profile');
+              setSubView({ type: 'none' });
+            }}
+            className="block text-[16.5px] font-semibold text-[#111827] hover:text-[#2393F8] transition-colors truncate cursor-pointer leading-tight"
+          >
+            {wallet.username || 'Telegram User'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyHeaderAddress()}
+            className="inline-flex items-center gap-1 text-[12px] font-mono text-[#6B7280] hover:text-[#111827] transition-colors cursor-pointer mt-0.5"
+            aria-label="Copy TON wallet address"
+          >
+            <span>{copiedHeaderAddress ? 'Address copied' : shortWalletAddress}</span>
+            {copiedHeaderAddress ? (
+              <Check className="w-3 h-3 text-[#16A34A]" />
+            ) : (
+              <Copy className="w-3 h-3" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => handleOpenReceive('gram')}
+          className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-black/[0.05] shadow-2xs flex items-center justify-center text-[#374151] transition-colors cursor-pointer"
+          aria-label="Deposit QR code"
+        >
+          <QrCode className="w-[18px] h-[18px]" />
+        </button>
+
+        <button
+          type="button"
+          onClick={handleOpenNotifications}
+          className="relative w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-black/[0.05] shadow-2xs flex items-center justify-center text-[#374151] transition-colors cursor-pointer"
+          aria-label="Notifications"
+        >
+          <Bell className="w-[18px] h-[18px]" />
+          {unreadNotifCount > 0 && (
+            <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#2393F8] ring-2 ring-white" />
+          )}
+        </button>
+      </div>
     </div>
   );
 
@@ -2026,11 +2224,12 @@ export default function App() {
           {subView.type !== 'none' ? (
             renderSubViewContent(true)
           ) : activeTab === 'wallet' ? (
-            <div className="space-y-4 pb-24">
+            <div className="space-y-4 pb-28">
               {renderUserTopRow()}
               {renderBalanceCard()}
               {renderPendingReferralBanner()}
               {renderAssetsList()}
+              {renderRecentActivityPreview()}
             </div>
           ) : activeTab === 'activity' ? (
             <div className="space-y-4">
@@ -2096,7 +2295,12 @@ export default function App() {
             {renderUserTopRow()}
             {renderBalanceCard()}
             {renderPendingReferralBanner()}
-            {activeTab === 'wallet' && renderAssetsList()}
+            {activeTab === 'wallet' && (
+              <>
+                {renderAssetsList()}
+                {renderRecentActivityPreview()}
+              </>
+            )}
             {activeTab === 'activity' && (
               <ActivityList
                 transactions={wallet.transactions}
