@@ -1,3 +1,11 @@
+import type {
+  CurrencyCode,
+  InvitedFriend,
+  WalletSettings,
+  WalletState,
+  WalletTransaction,
+} from '../types/wallet';
+
 export interface TelegramUser {
   id: number;
   first_name: string;
@@ -44,6 +52,10 @@ interface TelegramWebAppInstance {
       key: string,
       callback: (error: string | null, value?: string) => void
     ) => void;
+    getItems?: (
+      keys: string[],
+      callback: (error: string | null, values?: Record<string, string>) => void
+    ) => void;
   };
   BackButton?: {
     isVisible: boolean;
@@ -81,6 +93,8 @@ const REF_CODE_REGEX = /^ref_[a-zA-Z0-9_-]{4,36}$/;
 const PENDING_INVITE_PROOF_KEY = 'gram_pending_invite_proof_v1';
 const TG_SYNC_STATE_KEY_PREFIX = 'gram_tg_sync_state_v1_';
 const REFERRAL_CLICK_LOCK_PREFIX = 'gram_ref_click_lock_v1_';
+const TG_CLOUD_CORE_KEY_PREFIX = 'gw_core_v1_';
+const TG_CLOUD_TXS_KEY_PREFIX = 'gw_txs_v1_';
 
 export function getTelegramWebApp(): TelegramWebAppInstance | null {
   if (typeof window === 'undefined') return null;
@@ -525,6 +539,47 @@ export function getLockedReferralClick(telegramId?: number | string | null): str
   }
 }
 
+export async function loadLockedReferralClick(
+  telegramId?: number | string | null
+): Promise<string> {
+  const localVal = getLockedReferralClick(telegramId);
+  if (localVal) return localVal;
+
+  const cleanId = telegramId ? String(telegramId).replace(/[^0-9]/g, '') : '';
+  const tg = getTelegramWebApp();
+  if (!cleanId || !tg?.CloudStorage?.getItem) return '';
+
+  const key = `${REFERRAL_CLICK_LOCK_PREFIX}${cleanId}`;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: string) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(''), 2000);
+    try {
+      tg.CloudStorage?.getItem(key, (err, value) => {
+        window.clearTimeout(timer);
+        if (!err && typeof value === 'string' && REF_CODE_REGEX.test(value.trim())) {
+          const clean = value.trim();
+          try {
+            localStorage.setItem(key, clean);
+          } catch {
+            // Ignore
+          }
+          finish(clean);
+          return;
+        }
+        finish('');
+      });
+    } catch {
+      window.clearTimeout(timer);
+      finish('');
+    }
+  });
+}
+
 export function lockFirstReferralClick(
   telegramId: number | string | null | undefined,
   code: string | undefined
@@ -541,12 +596,425 @@ export function lockFirstReferralClick(
     // Ignore
   }
   const tg = getTelegramWebApp();
+  if (cleanId && tg?.CloudStorage) {
+    try {
+      // Only write to CloudStorage if no lock exists yet on another device
+      tg.CloudStorage.getItem(key, (err, cloudExisting) => {
+        if (!err && cloudExisting && REF_CODE_REGEX.test(cloudExisting.trim())) {
+          try {
+            localStorage.setItem(key, cloudExisting.trim());
+          } catch {
+            // Ignore
+          }
+          return;
+        }
+        try {
+          tg.CloudStorage?.setItem(key, cleanCode);
+        } catch {
+          // Ignore
+        }
+      });
+    } catch {
+      // Ignore
+    }
+  }
+  return cleanCode;
+}
+
+export function saveAuthoritativeReferralLock(
+  telegramId: number | string | null | undefined,
+  code: string | undefined
+): void {
+  if (!code || !REF_CODE_REGEX.test(code.trim())) return;
+  const cleanCode = code.trim();
+  const cleanId = telegramId ? String(telegramId).replace(/[^0-9]/g, '') : '';
+  const key = `${REFERRAL_CLICK_LOCK_PREFIX}${cleanId || 'local'}`;
   try {
-    tg?.CloudStorage?.setItem(key, cleanCode);
+    localStorage.setItem(key, cleanCode);
   } catch {
     // Ignore
   }
-  return cleanCode;
+  const tg = getTelegramWebApp();
+  if (cleanId && tg?.CloudStorage?.setItem) {
+    try {
+      tg.CloudStorage.setItem(key, cleanCode);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export interface TelegramCloudWalletResult {
+  wallet: WalletState;
+  referredByCode?: string;
+  referredByName?: string;
+  channelTaskClaimed?: boolean;
+  sentUsdt: number;
+  updatedAt: number;
+}
+
+type CompactCloudCoreV1 = {
+  v: 1;
+  hw: 1 | 0;
+  bc: 1 | 0;
+  wb: number;
+  ub: number;
+  su: number;
+  rb?: string;
+  rbn?: string;
+  ct?: 1 | 0;
+  wd?: 1 | 0;
+  u: [string, string];
+  s: {
+    c: CurrencyCode;
+    h: 1 | 0;
+    l: string;
+    t: 'd' | 'l';
+    f: 1 | 0;
+    tp: 1 | 0;
+    p: string;
+    pn: 1 | 0;
+  };
+  fr: Array<[string, string, string, number, number]>;
+  t: number;
+};
+
+type CompactCloudTxTuple = [
+  string, // id
+  WalletTransaction['type'],
+  string, // title
+  WalletTransaction['assetId'],
+  number, // amount
+  number, // timestamp
+  string, // address
+  number, // fee
+];
+
+export function computeSentUsdt(transactions: WalletTransaction[]): number {
+  return +transactions
+    .filter((tx) => tx.type === 'send' && tx.assetId === 'usdt')
+    .reduce((sum, tx) => sum + tx.amount + (tx.fee || 0), 0)
+    .toFixed(2);
+}
+
+function getCloudStorageKeys(telegramId: number | string): { coreKey: string; txsKey: string } {
+  const cleanId = String(telegramId).replace(/[^0-9]/g, '');
+  return {
+    coreKey: `${TG_CLOUD_CORE_KEY_PREFIX}${cleanId}`,
+    txsKey: `${TG_CLOUD_TXS_KEY_PREFIX}${cleanId}`,
+  };
+}
+
+function readCloudStorageValues(keys: string[]): Promise<Record<string, string>> {
+  const tg = getTelegramWebApp();
+  if (!tg?.CloudStorage || keys.length === 0) return Promise.resolve({});
+
+  if (typeof tg.CloudStorage.getItems === 'function') {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (vals: Record<string, string>) => {
+        if (settled) return;
+        settled = true;
+        resolve(vals);
+      };
+      const timer = window.setTimeout(() => finish({}), 2500);
+      try {
+        tg.CloudStorage?.getItems?.(keys, (err, values) => {
+          window.clearTimeout(timer);
+          if (!err && values && typeof values === 'object') {
+            finish(values);
+          } else {
+            finish({});
+          }
+        });
+      } catch {
+        window.clearTimeout(timer);
+        finish({});
+      }
+    });
+  }
+
+  return Promise.all(
+    keys.map(
+      (k) =>
+        new Promise<[string, string]>((resolve) => {
+          let settled = false;
+          const finish = (val: string) => {
+            if (settled) return;
+            settled = true;
+            resolve([k, val]);
+          };
+          const timer = window.setTimeout(() => finish(''), 2500);
+          try {
+            tg.CloudStorage?.getItem(k, (err, value) => {
+              window.clearTimeout(timer);
+              finish(!err && typeof value === 'string' ? value : '');
+            });
+          } catch {
+            window.clearTimeout(timer);
+            finish('');
+          }
+        })
+    )
+  ).then((entries) => Object.fromEntries(entries.filter(([, v]) => Boolean(v))));
+}
+
+export function saveTelegramCloudWallet(
+  telegramId: number | string | null | undefined,
+  wallet: WalletState,
+  meta?: {
+    referredByCode?: string;
+    referredByName?: string;
+    channelTaskClaimed?: boolean;
+  }
+): void {
+  const cleanId = telegramId ? String(telegramId).replace(/[^0-9]/g, '') : '';
+  const tg = getTelegramWebApp();
+  if (!cleanId || !tg?.CloudStorage?.setItem) return;
+  if (!wallet.hasWallet && !wallet.bonusClaimed) return;
+
+  const { coreKey, txsKey } = getCloudStorageKeys(cleanId);
+  const joinedRefTx = wallet.transactions.find((tx) => tx.id.startsWith('tx_ref_joined_'));
+  const referredByCode =
+    meta?.referredByCode ||
+    joinedRefTx?.address ||
+    (joinedRefTx ? joinedRefTx.id.replace(/^tx_ref_joined_/, '') : '') ||
+    '';
+  const referredByName = meta?.referredByName || '';
+  const channelTaskClaimed = Boolean(
+    meta?.channelTaskClaimed || wallet.transactions.some((tx) => tx.id === 'tx_channel_task_join')
+  );
+
+  let friends = wallet.invitedFriends
+    .filter((f) => f && f.id && !f.id.startsWith('sim_'))
+    .slice(0, 25);
+
+  const buildCoreJson = (frList: InvitedFriend[]): string => {
+    const core: CompactCloudCoreV1 = {
+      v: 1,
+      hw: wallet.hasWallet || wallet.bonusClaimed ? 1 : 0,
+      bc: wallet.bonusClaimed ? 1 : 0,
+      wb: +(wallet.welcomeBonusAmount || 0).toFixed(2),
+      ub: +Math.max(0, wallet.balances.usdt || 0).toFixed(2),
+      su: computeSentUsdt(wallet.transactions),
+      rb: referredByCode || undefined,
+      rbn: referredByName ? referredByName.slice(0, 48) : undefined,
+      ct: channelTaskClaimed ? 1 : 0,
+      wd: wallet.welcomeSheetDismissed ? 1 : 0,
+      u: [(wallet.username || '').slice(0, 64), (wallet.handle || '').slice(0, 64)],
+      s: {
+        c: wallet.settings.currency,
+        h: wallet.settings.hideBalances ? 1 : 0,
+        l: (wallet.settings.language || 'English').slice(0, 24),
+        t: wallet.settings.theme === 'dark' ? 'd' : 'l',
+        f: wallet.settings.faceId ? 1 : 0,
+        tp: wallet.settings.transactionPin ? 1 : 0,
+        p: (wallet.settings.pinCode || '1234').slice(0, 8),
+        pn: wallet.settings.pushNotifications ? 1 : 0,
+      },
+      fr: frList.map((f) => [
+        f.id.slice(0, 40),
+        (f.name || 'Friend').slice(0, 40),
+        (f.username || '').slice(0, 40),
+        f.joinedAt,
+        typeof f.rewardUsdt === 'number' ? f.rewardUsdt : 10,
+      ]),
+      t: Date.now(),
+    };
+    return JSON.stringify(core);
+  };
+
+  let coreJson = buildCoreJson(friends);
+  while (coreJson.length > 3800 && friends.length > 0) {
+    friends = friends.slice(0, friends.length - 1);
+    coreJson = buildCoreJson(friends);
+  }
+
+  // Prioritize preserving send transactions and newest transactions under 3800 chars
+  const sendTxs = wallet.transactions.filter((tx) => tx.type === 'send');
+  const otherTxs = wallet.transactions.filter((tx) => tx.type !== 'send');
+  let compactedTxs = [...sendTxs.slice(0, 20), ...otherTxs.slice(0, 15)].map(
+    (tx): CompactCloudTxTuple => [
+      tx.id.slice(0, 48),
+      tx.type,
+      (tx.title || '').slice(0, 48),
+      tx.assetId,
+      +tx.amount.toFixed(6),
+      tx.timestamp,
+      (tx.address || '').slice(0, 64),
+      typeof tx.fee === 'number' ? +tx.fee.toFixed(6) : 0,
+    ]
+  );
+
+  let txsJson = JSON.stringify(compactedTxs);
+  while (txsJson.length > 3800 && compactedTxs.length > 0) {
+    compactedTxs = compactedTxs.slice(0, compactedTxs.length - 1);
+    txsJson = JSON.stringify(compactedTxs);
+  }
+
+  try {
+    tg.CloudStorage.setItem(coreKey, coreJson);
+    tg.CloudStorage.setItem(txsKey, txsJson);
+  } catch {
+    // Ignore CloudStorage write errors
+  }
+}
+
+export async function loadTelegramCloudWallet(
+  telegramId?: number | string | null
+): Promise<TelegramCloudWalletResult | null> {
+  const cleanId = telegramId ? String(telegramId).replace(/[^0-9]/g, '') : '';
+  if (!cleanId) return null;
+
+  const { coreKey, txsKey } = getCloudStorageKeys(cleanId);
+  const values = await readCloudStorageValues([coreKey, txsKey]);
+  const rawCore = values[coreKey];
+  if (!rawCore) return null;
+
+  try {
+    const core = JSON.parse(rawCore) as Partial<CompactCloudCoreV1>;
+    if (!core || core.v !== 1 || (!core.hw && !core.bc && !(core.wb && core.wb > 0))) {
+      return null;
+    }
+
+    const validCurrencies: CurrencyCode[] = [
+      'USD',
+      'EUR',
+      'GBP',
+      'NGN',
+      'RUB',
+      'IDR',
+      'INR',
+      'PKR',
+      'CAD',
+      'PHP',
+      'ZAR',
+    ];
+    const currency: CurrencyCode =
+      core.s?.c && validCurrencies.includes(core.s.c) ? core.s.c : 'USD';
+
+    const settings: WalletSettings = {
+      currency,
+      hideBalances: Boolean(core.s?.h),
+      language: core.s?.l || 'English',
+      theme: core.s?.t === 'd' ? 'dark' : 'light',
+      faceId: Boolean(core.s?.f),
+      transactionPin: Boolean(core.s?.tp),
+      pinCode: core.s?.p || '1234',
+      pushNotifications: core.s?.pn !== 0,
+    };
+
+    const invitedFriends: InvitedFriend[] = Array.isArray(core.fr)
+      ? core.fr
+          .filter((item) => Array.isArray(item) && item.length >= 4 && typeof item[0] === 'string')
+          .map((item) => ({
+            id: item[0],
+            name: item[1] || 'Friend',
+            username: item[2] || '',
+            joinedAt: typeof item[3] === 'number' ? item[3] : Date.now(),
+            rewardUsdt: typeof item[4] === 'number' ? item[4] : 10,
+          }))
+      : [];
+
+    let transactions: WalletTransaction[] = [];
+    if (values[txsKey]) {
+      try {
+        const rawTxs = JSON.parse(values[txsKey]) as CompactCloudTxTuple[];
+        if (Array.isArray(rawTxs)) {
+          transactions = rawTxs
+            .filter((t) => Array.isArray(t) && t.length >= 6)
+            .map((t) => ({
+              id: t[0],
+              type: t[1],
+              title: t[2],
+              assetId: t[3],
+              amount: t[4],
+              fiatUsd: t[4],
+              timestamp: t[5],
+              address: t[6] || undefined,
+              fee: typeof t[7] === 'number' && t[7] > 0 ? t[7] : undefined,
+              txHash: t[0],
+              status: 'Confirmed',
+            }));
+        }
+      } catch {
+        // Ignore malformed tx list
+      }
+    }
+
+    const welcomeBonusAmount =
+      typeof core.wb === 'number' && Number.isFinite(core.wb) && core.wb > 0
+        ? +core.wb.toFixed(2)
+        : 0;
+    const savedTime = typeof core.t === 'number' ? core.t : Date.now();
+
+    if (welcomeBonusAmount > 0 && !transactions.some((tx) => tx.type === 'bonus' && tx.id.startsWith('tx_welcome_'))) {
+      transactions.push({
+        id: `tx_welcome_${savedTime}`,
+        type: 'bonus',
+        title: 'Welcome bonus',
+        assetId: 'usdt',
+        amount: welcomeBonusAmount,
+        fiatUsd: welcomeBonusAmount,
+        timestamp: savedTime,
+        txHash: '0x9f2a8c10e7d4b3a6541f92c8a3d5f01b4e8d29c7',
+        status: 'Confirmed',
+      });
+    }
+
+    const tgProfile = getTelegramProfile();
+    const resolvedName = tgProfile.displayName || core.u?.[0] || 'Telegram User';
+    const resolvedHandle = tgProfile.handle || core.u?.[1] || '@user';
+
+    const wallet: WalletState = {
+      hasWallet: true,
+      bonusClaimed: true,
+      username: resolvedName,
+      handle: resolvedHandle,
+      welcomeBonusAmount,
+      balances: {
+        usdt:
+          typeof core.ub === 'number' && Number.isFinite(core.ub)
+            ? Math.max(0, +core.ub.toFixed(2))
+            : welcomeBonusAmount,
+        gram: 0,
+        btc: 0,
+        eth: 0,
+      },
+      transactions: transactions.sort((a, b) => b.timestamp - a.timestamp),
+      notifications:
+        welcomeBonusAmount > 0
+          ? [
+              {
+                id: `notif_welcome_${savedTime}`,
+                type: 'bonus',
+                title: 'Welcome bonus credited',
+                amountText: `+${welcomeBonusAmount.toFixed(2)} USDT`,
+                timestamp: savedTime,
+                read: true,
+                assetId: 'usdt',
+              },
+            ]
+          : [],
+      invitedFriends,
+      welcomeSheetDismissed: core.wd !== 0,
+      settings,
+    };
+
+    return {
+      wallet,
+      referredByCode: core.rb || undefined,
+      referredByName: core.rbn || undefined,
+      channelTaskClaimed: Boolean(core.ct),
+      sentUsdt:
+        typeof core.su === 'number' && Number.isFinite(core.su)
+          ? Math.max(0, +core.su.toFixed(2))
+          : computeSentUsdt(transactions),
+      updatedAt: savedTime,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function getWebInviteLink(referralCode: string): string {

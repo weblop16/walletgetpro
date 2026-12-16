@@ -41,6 +41,7 @@ export default async function handler(
     inviteProof?: string;
     syncStateToken?: string;
     welcomeBonusAmount?: number;
+    sentUsdt?: number;
     totalMiniAppUsdt?: number;
     hasWallet?: boolean;
   }>(req);
@@ -70,6 +71,7 @@ export default async function handler(
     inviteProof: body.inviteProof,
     syncStateToken: body.syncStateToken,
     welcomeBonusAmount: body.welcomeBonusAmount,
+    sentUsdt: body.sentUsdt,
     hasWallet,
     botToken,
     requireExplicitClaim: false,

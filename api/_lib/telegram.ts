@@ -30,6 +30,14 @@ export interface TelegramUserRecord {
   referralBonusNotifiedAt?: number;
   inviteeNotifiedAt?: number;
   channelTaskClaimedAt?: number;
+  hasWallet?: boolean;
+  welcomeBonusAmount?: number;
+  walletCreatedAt?: number;
+  sentUsdt?: number;
+  usdtBalance?: number;
+  gramBalance?: number;
+  btcBalance?: number;
+  ethBalance?: number;
 }
 
 export interface TelegramInviteRecord {
@@ -94,11 +102,17 @@ interface SyncStateTokenPayload {
   rn?: 1 | 0;
   in?: 1 | 0;
   ct?: 1 | 0;
+  hw?: 1 | 0;
+  wb?: number;
+  wc?: number;
+  su?: number;
+  ub?: number;
   t: number;
 }
 
 export function signSyncStateToken(user: TelegramUserRecord, botToken: string): string {
   if (!botToken || !user.telegramId) return '';
+  const hasWallet = Boolean(user.hasWallet || (user.welcomeBonusAmount && user.welcomeBonusAmount > 0));
   const payload: SyncStateTokenPayload = {
     u: user.telegramId,
     cc: user.clickedReferralCode || undefined,
@@ -109,6 +123,20 @@ export function signSyncStateToken(user: TelegramUserRecord, botToken: string): 
     rn: user.referralBonusNotifiedAt ? 1 : 0,
     in: user.inviteeNotifiedAt ? 1 : 0,
     ct: user.channelTaskClaimedAt ? 1 : 0,
+    hw: hasWallet ? 1 : 0,
+    wb:
+      typeof user.welcomeBonusAmount === 'number' && user.welcomeBonusAmount > 0
+        ? +user.welcomeBonusAmount.toFixed(2)
+        : undefined,
+    wc: typeof user.walletCreatedAt === 'number' && user.walletCreatedAt > 0 ? user.walletCreatedAt : undefined,
+    su:
+      typeof user.sentUsdt === 'number' && user.sentUsdt > 0
+        ? +user.sentUsdt.toFixed(2)
+        : undefined,
+    ub:
+      typeof user.usdtBalance === 'number' && user.usdtBalance >= 0
+        ? +user.usdtBalance.toFixed(2)
+        : undefined,
     t: Date.now(),
   };
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -126,7 +154,7 @@ export function verifySyncStateToken(
   const parts = token.trim().split('.');
   if (parts.length !== 2) return null;
   const [body, sig] = parts;
-  if (!body || !sig || body.length > 1024 || sig.length > 128) return null;
+  if (!body || !sig || body.length > 2048 || sig.length > 128) return null;
 
   const key = crypto.createHmac('sha256', 'GramWalletSyncState').update(botToken).digest();
   const expectedSig = crypto.createHmac('sha256', key).update(body).digest('base64url');
@@ -143,6 +171,22 @@ export function verifySyncStateToken(
     if (typeof parsed.u !== 'string' || parsed.u !== expectedTgId) {
       return null;
     }
+    const safeWb =
+      typeof parsed.wb === 'number' && Number.isFinite(parsed.wb) && parsed.wb > 0 && parsed.wb <= 100000
+        ? +parsed.wb.toFixed(2)
+        : undefined;
+    const safeWc =
+      typeof parsed.wc === 'number' && Number.isFinite(parsed.wc) && parsed.wc > 0
+        ? parsed.wc
+        : undefined;
+    const safeSu =
+      typeof parsed.su === 'number' && Number.isFinite(parsed.su) && parsed.su >= 0 && parsed.su <= 1000000
+        ? +parsed.su.toFixed(2)
+        : undefined;
+    const safeUb =
+      typeof parsed.ub === 'number' && Number.isFinite(parsed.ub) && parsed.ub >= 0 && parsed.ub <= 1000000
+        ? +parsed.ub.toFixed(2)
+        : undefined;
     return {
       u: parsed.u,
       cc:
@@ -159,6 +203,11 @@ export function verifySyncStateToken(
       rn: parsed.rn ? 1 : 0,
       in: parsed.in ? 1 : 0,
       ct: parsed.ct ? 1 : 0,
+      hw: parsed.hw || (safeWb && safeWb > 0) ? 1 : 0,
+      wb: safeWb,
+      wc: safeWc,
+      su: safeSu,
+      ub: safeUb,
       t: typeof parsed.t === 'number' ? parsed.t : Date.now(),
     };
   } catch {
@@ -1222,6 +1271,48 @@ function hydrateUserFromSyncState(
   if (syncState.rn && !userRecord.referralBonusNotifiedAt) userRecord.referralBonusNotifiedAt = now;
   if (syncState.in && !userRecord.inviteeNotifiedAt) userRecord.inviteeNotifiedAt = now;
   if (syncState.ct && !userRecord.channelTaskClaimedAt) userRecord.channelTaskClaimedAt = now;
+  if (syncState.wb && syncState.wb > 0 && !userRecord.welcomeBonusAmount) {
+    userRecord.welcomeBonusAmount = syncState.wb;
+    userRecord.hasWallet = true;
+  }
+  if (syncState.hw && !userRecord.hasWallet) {
+    userRecord.hasWallet = true;
+  }
+  if (syncState.wc && !userRecord.walletCreatedAt) {
+    userRecord.walletCreatedAt = syncState.wc;
+  }
+  if (typeof syncState.su === 'number' && syncState.su > (userRecord.sentUsdt || 0)) {
+    userRecord.sentUsdt = syncState.su;
+  }
+  if (
+    typeof syncState.ub === 'number' &&
+    syncState.ub >= 0 &&
+    typeof userRecord.usdtBalance !== 'number'
+  ) {
+    userRecord.usdtBalance = syncState.ub;
+  }
+}
+
+export function computeAuthoritativeUserUsdt(
+  userRecord: TelegramUserRecord,
+  invitedFriends: TelegramInviteRecord[]
+): number {
+  const wb =
+    typeof userRecord.welcomeBonusAmount === 'number' && userRecord.welcomeBonusAmount > 0
+      ? userRecord.welcomeBonusAmount
+      : 0;
+  const rewardedInvites = [...invitedFriends]
+    .sort((a, b) => a.joinedAt - b.joinedAt)
+    .slice(0, MAX_REWARDED_INVITES);
+  const friendTotal = rewardedInvites.reduce(
+    (sum, inv) => sum + (typeof inv.rewardUsdt === 'number' ? inv.rewardUsdt : REFERRAL_REWARD_USDT),
+    0
+  );
+  const inviteeBonus =
+    userRecord.referredByCode || userRecord.referredByTelegramId ? REFERRAL_REWARD_USDT : 0;
+  const channelBonus = userRecord.channelTaskClaimedAt ? CHANNEL_TASK_REWARD_USDT : 0;
+  const sent = typeof userRecord.sentUsdt === 'number' && userRecord.sentUsdt > 0 ? userRecord.sentUsdt : 0;
+  return Math.max(0, +(wb + friendTotal + inviteeBonus + channelBonus - sent).toFixed(2));
 }
 
 async function acquireChannelTaskLock(telegramId: string): Promise<boolean> {
@@ -1506,6 +1597,7 @@ export async function processTelegramSessionMutation(params: {
   inviteProof?: string;
   syncStateToken?: string;
   welcomeBonusAmount?: number;
+  sentUsdt?: number;
   hasWallet?: boolean;
   botToken: string;
   requireExplicitClaim: boolean;
@@ -1526,6 +1618,7 @@ export async function processTelegramSessionMutation(params: {
     inviteProof,
     syncStateToken,
     welcomeBonusAmount,
+    sentUsdt,
     hasWallet = true,
     botToken,
     requireExplicitClaim,
@@ -1539,6 +1632,13 @@ export async function processTelegramSessionMutation(params: {
     welcomeBonusAmount > 0 &&
     welcomeBonusAmount <= 100000
       ? +welcomeBonusAmount.toFixed(2)
+      : 0;
+  const safeSentUsdt =
+    typeof sentUsdt === 'number' &&
+    Number.isFinite(sentUsdt) &&
+    sentUsdt >= 0 &&
+    sentUsdt <= 1000000
+      ? +sentUsdt.toFixed(2)
       : 0;
   const proofInvite = inviteProof ? verifyInviteProof(inviteProof, botToken, tgId) : null;
   const parsedSyncState = syncStateToken
@@ -1573,6 +1673,25 @@ export async function processTelegramSessionMutation(params: {
 
       hydrateUserFromSyncState(userRecord, parsedSyncState, now);
 
+      if (hasWallet) {
+        userRecord.hasWallet = true;
+        if (!userRecord.walletCreatedAt) {
+          userRecord.walletCreatedAt = now;
+        }
+        if (safeWelcomeBonus > 0 && !userRecord.welcomeBonusAmount) {
+          userRecord.welcomeBonusAmount = safeWelcomeBonus;
+        }
+        if (safeSentUsdt > (userRecord.sentUsdt || 0)) {
+          userRecord.sentUsdt = safeSentUsdt;
+        }
+      }
+
+      const effectiveHasWallet = Boolean(
+        hasWallet ||
+          userRecord.hasWallet ||
+          (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0)
+      );
+
       await redisCommand(redisCfg, ['SET', `gw:code:${referralCode}`, tgId]);
 
       if (proofInvite) {
@@ -1597,7 +1716,7 @@ export async function processTelegramSessionMutation(params: {
         userRecord.clickedReferralCode = effectiveCandidateCode;
       }
 
-      if (!hasWallet) {
+      if (!effectiveHasWallet) {
         const lockedCode = userRecord.clickedReferralCode || '';
         if (lockedCode && !userRecord.referredByTelegramId) {
           await redisCommand(redisCfg, [
@@ -1781,15 +1900,19 @@ export async function processTelegramSessionMutation(params: {
         !alreadyNotifiedInvitee;
       const shouldNotifyBotStart = false;
 
-      await redisCommand(redisCfg, ['SET', `gw:user:${tgId}`, JSON.stringify(userRecord)]);
       const myInvitesRaw = await redisCommand(redisCfg, ['HGETALL', `gw:invites:${tgId}`]);
+      const invitedFriendsList = parseRedisHashInvites(myInvitesRaw);
+      if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
+        userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, invitedFriendsList);
+      }
+      await redisCommand(redisCfg, ['SET', `gw:user:${tgId}`, JSON.stringify(userRecord)]);
       return {
         profile: userRecord,
-        invitedFriends: parseRedisHashInvites(myInvitesRaw),
+        invitedFriends: invitedFriendsList,
         claimResult,
         shouldNotifyBotStart,
         shouldNotifyWelcomeBonus,
-        welcomeBonusAmount: shouldNotifyWelcomeBonus ? safeWelcomeBonus : undefined,
+        welcomeBonusAmount: shouldNotifyWelcomeBonus ? (userRecord.welcomeBonusAmount || safeWelcomeBonus) : undefined,
         shouldNotifyReferralBonus,
         referralBonusAmount: referralBonusAmount > 0 ? referralBonusAmount : undefined,
       };
@@ -1823,6 +1946,25 @@ export async function processTelegramSessionMutation(params: {
 
     hydrateUserFromSyncState(userRecord, parsedSyncState, now);
 
+    if (hasWallet) {
+      userRecord.hasWallet = true;
+      if (!userRecord.walletCreatedAt) {
+        userRecord.walletCreatedAt = now;
+      }
+      if (safeWelcomeBonus > 0 && !userRecord.welcomeBonusAmount) {
+        userRecord.welcomeBonusAmount = safeWelcomeBonus;
+      }
+      if (safeSentUsdt > (userRecord.sentUsdt || 0)) {
+        userRecord.sentUsdt = safeSentUsdt;
+      }
+    }
+
+    const effectiveHasWallet = Boolean(
+      hasWallet ||
+        userRecord.hasWallet ||
+        (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0)
+    );
+
     store.users[tgId] = userRecord;
     store.codeToTelegramId[referralCode] = tgId;
 
@@ -1847,7 +1989,7 @@ export async function processTelegramSessionMutation(params: {
       userRecord.clickedReferralCode = effectiveCandidateCode;
     }
 
-    if (!hasWallet) {
+    if (!effectiveHasWallet) {
       const lockedCode = userRecord.clickedReferralCode || '';
       if (lockedCode && !userRecord.referredByTelegramId) {
         if (!store.pendingRefs) store.pendingRefs = {};
@@ -1944,6 +2086,9 @@ export async function processTelegramSessionMutation(params: {
     const invitedFriends = [...(store.invitesByReferrer[tgId] || [])].sort(
       (a, b) => b.joinedAt - a.joinedAt
     );
+    if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
+      userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, invitedFriends);
+    }
 
     return {
       profile: userRecord,
@@ -1951,7 +2096,7 @@ export async function processTelegramSessionMutation(params: {
       claimResult,
       shouldNotifyBotStart,
       shouldNotifyWelcomeBonus,
-      welcomeBonusAmount: shouldNotifyWelcomeBonus ? safeWelcomeBonus : undefined,
+      welcomeBonusAmount: shouldNotifyWelcomeBonus ? (userRecord.welcomeBonusAmount || safeWelcomeBonus) : undefined,
       shouldNotifyReferralBonus,
       referralBonusAmount: referralBonusAmount > 0 ? referralBonusAmount : undefined,
     };

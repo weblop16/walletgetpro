@@ -65,6 +65,7 @@ import {
   clearPendingReferralCode,
   consumeCloudAuthRedirect,
   ensureCloudWallet,
+  fetchCloudWallet,
   getPendingReferralCode,
   savePendingReferralCode,
   subscribeToInvites,
@@ -82,6 +83,7 @@ import {
   applyTelegramThemeColors,
   buildTelegramReferralCode,
   clearPendingInviteProof,
+  computeSentUsdt,
   copyTextToClipboard,
   detectInviteProofToken,
   detectReferralStartParam,
@@ -94,9 +96,13 @@ import {
   getTelegramWebApp,
   initTelegramWebApp,
   isInsideTelegramClient,
+  loadLockedReferralClick,
+  loadTelegramCloudWallet,
   loadTelegramSyncStateToken,
   lockFirstReferralClick,
   requestTelegramWriteAccess,
+  saveAuthoritativeReferralLock,
+  saveTelegramCloudWallet,
   saveTelegramSyncStateToken,
   triggerHaptic,
 } from './utils/telegram';
@@ -135,6 +141,29 @@ function saveLocalClaimedReferral(code: string): void {
 }
 
 const BASE_STORAGE_KEY = 'gram_wallet_state_v2';
+
+function computeCanonicalUsdtBalance(params: {
+  welcomeBonusAmount: number;
+  invitedFriends: WalletState['invitedFriends'];
+  hasJoinedReferral: boolean;
+  hasChannelTask: boolean;
+  sentUsdt: number;
+}): number {
+  const wb = Math.max(0, params.welcomeBonusAmount || 0);
+  const rewardedInvites = [...params.invitedFriends]
+    .sort((a, b) => a.joinedAt - b.joinedAt)
+    .slice(0, 15);
+  const friendsBonus = rewardedInvites.reduce(
+    (sum, inv) => sum + (typeof inv.rewardUsdt === 'number' ? inv.rewardUsdt : 10),
+    0
+  );
+  const inviteeBonus = params.hasJoinedReferral ? 10 : 0;
+  const channelBonus = params.hasChannelTask ? 10 : 0;
+  return Math.max(
+    0,
+    +(wb + friendsBonus + inviteeBonus + channelBonus - Math.max(0, params.sentUsdt || 0)).toFixed(2)
+  );
+}
 
 function generateRandomWelcomeBonus(): number {
   return +(500 + Math.random() * 500).toFixed(2);
@@ -344,6 +373,17 @@ export default function App() {
   const telegramSyncFnRef = useRef<(() => Promise<void>) | null>(null);
   const writeAccessPromptedRef = useRef(false);
   const isTelegramSyncInFlightRef = useRef(false);
+  const replayingOnboardingRef = useRef(false);
+  const hasHydratedCloudRef = useRef(
+    !(typeof window !== 'undefined' && (isInsideTelegramClient() || Boolean(getTelegramProfile().telegramId)))
+  );
+  const [isHydratingCrossDevice, setIsHydratingCrossDevice] = useState<boolean>(() => {
+    if (wallet.hasWallet || wallet.bonusClaimed) return false;
+    const tg = getTelegramProfile();
+    return Boolean(tg.isTelegram || tg.telegramId || isInsideTelegramClient());
+  });
+  const tgSyncMetaRef = useRef(tgSyncMeta);
+  tgSyncMetaRef.current = tgSyncMeta;
 
   const isDarkMode = wallet.settings.theme === 'dark';
 
@@ -361,6 +401,7 @@ export default function App() {
   }, [isDarkMode, setTonConnectOptions]);
 
   useEffect(() => {
+    let cancelled = false;
     initTelegramWebApp();
     applyTelegramThemeColors(walletRef.current.settings.theme === 'dark');
     void consumeCloudAuthRedirect();
@@ -381,28 +422,217 @@ export default function App() {
       });
     }
 
-    const detected = detectReferralStartParam();
-    if (detected) {
-      const alreadyJoined = walletRef.current.transactions.some((tx) =>
-        tx.id.startsWith('tx_ref_joined_')
-      );
-      if (alreadyJoined) {
-        clearPendingReferralCode();
-        setPendingReferralCode('');
-      } else {
-        const locked =
-          lockFirstReferralClick(freshTg.telegramId, detected) ||
-          getLockedReferralClick(freshTg.telegramId);
-        const effective = locked || detected;
-        savePendingReferralCode(effective);
-        setPendingReferralCode(effective);
-      }
-    }
+    const hydrateCrossDevice = async () => {
+      const failsafeTimer = window.setTimeout(() => {
+        if (!cancelled) {
+          hasHydratedCloudRef.current = true;
+          setIsHydratingCrossDevice(false);
+        }
+      }, 2800);
 
-    void fetchTelegramBotConfig().then((cfg) => {
+      try {
+        const [cloudSnapshot, cloudLockedRef] = await Promise.all([
+          freshTg.telegramId ? loadTelegramCloudWallet(freshTg.telegramId) : Promise.resolve(null),
+          freshTg.telegramId ? loadLockedReferralClick(freshTg.telegramId) : Promise.resolve(''),
+        ]);
+        if (cancelled) return;
+
+        if (cloudSnapshot && !replayingOnboardingRef.current) {
+          const snapWallet = cloudSnapshot.wallet;
+          const authoritativeRef = cloudSnapshot.referredByCode || cloudLockedRef || '';
+          if (authoritativeRef) {
+            saveAuthoritativeReferralLock(freshTg.telegramId, authoritativeRef);
+          }
+
+          setWallet((prev) => {
+            const mergedMap = new Map(prev.invitedFriends.map((f) => [f.id, f]));
+            for (const f of snapWallet.invitedFriends) {
+              mergedMap.set(f.id, f);
+            }
+            const mergedInvites = Array.from(mergedMap.values()).sort(
+              (a, b) => b.joinedAt - a.joinedAt
+            );
+
+            const txMap = new Map(prev.transactions.map((t) => [t.id, t]));
+            for (const t of snapWallet.transactions) {
+              if (!txMap.has(t.id)) txMap.set(t.id, t);
+            }
+            const mergedTxs = Array.from(txMap.values()).sort((a, b) => b.timestamp - a.timestamp);
+
+            const hasChannel = Boolean(
+              cloudSnapshot.channelTaskClaimed ||
+                mergedTxs.some((t) => t.id === 'tx_channel_task_join')
+            );
+            const joinedRefCode =
+              cloudSnapshot.referredByCode ||
+              mergedTxs.find((t) => t.id.startsWith('tx_ref_joined_'))?.address ||
+              '';
+            const hasJoined = Boolean(
+              joinedRefCode || mergedTxs.some((t) => t.id.startsWith('tx_ref_joined_'))
+            );
+            const effectiveWb =
+              prev.bonusClaimed && prev.welcomeBonusAmount > 0 && snapWallet.welcomeBonusAmount <= 0
+                ? prev.welcomeBonusAmount
+                : snapWallet.welcomeBonusAmount || prev.welcomeBonusAmount;
+            const maxSent = Math.max(
+              computeSentUsdt(mergedTxs),
+              cloudSnapshot.sentUsdt || 0
+            );
+            if (maxSent > computeSentUsdt(mergedTxs)) {
+              const delta = +(maxSent - computeSentUsdt(mergedTxs)).toFixed(2);
+              mergedTxs.unshift({
+                id: `tx_send_synced_${Math.round(maxSent * 100)}`,
+                type: 'send',
+                title: 'Sent USDT',
+                assetId: 'usdt',
+                amount: delta,
+                fiatUsd: delta,
+                timestamp: cloudSnapshot.updatedAt || Date.now(),
+                txHash: `sync_send_${Math.round(maxSent * 100)}`,
+                status: 'Confirmed',
+              });
+            }
+
+            if (hasChannel && !mergedTxs.some((t) => t.id === 'tx_channel_task_join')) {
+              mergedTxs.push({
+                id: 'tx_channel_task_join',
+                type: 'bonus',
+                title: 'Telegram channel task',
+                assetId: 'usdt',
+                amount: 10,
+                fiatUsd: 10,
+                timestamp: cloudSnapshot.updatedAt || Date.now(),
+                txHash: 'task_tg_channel_join',
+                status: 'Confirmed',
+              });
+            }
+
+            if (hasJoined && !mergedTxs.some((t) => t.id.startsWith('tx_ref_joined_'))) {
+              const code = joinedRefCode || 'referral';
+              mergedTxs.push({
+                id: `tx_ref_joined_${code}`,
+                type: 'referral',
+                title: cloudSnapshot.referredByName
+                  ? `Invite bonus (${cloudSnapshot.referredByName})`
+                  : 'Invite bonus',
+                assetId: 'usdt',
+                amount: 10,
+                fiatUsd: 10,
+                timestamp: cloudSnapshot.updatedAt || Date.now(),
+                address: joinedRefCode || undefined,
+                txHash: `ref_${code.slice(0, 16)}`,
+                status: 'Confirmed',
+              });
+            }
+
+            const existingIds = new Set(mergedTxs.map((t) => t.id));
+            for (const friend of [...mergedInvites].sort((a, b) => a.joinedAt - b.joinedAt).slice(0, 15)) {
+              const txId = `tx_ref_${friend.id}`;
+              if (existingIds.has(txId)) continue;
+              existingIds.add(txId);
+              const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 10;
+              mergedTxs.push({
+                id: txId,
+                type: 'referral',
+                title: `Referral bonus (${friend.name})`,
+                assetId: 'usdt',
+                amount: reward,
+                fiatUsd: reward,
+                timestamp: friend.joinedAt,
+                address: friend.username,
+                txHash: `ref_${friend.id.slice(0, 16)}`,
+                status: 'Confirmed',
+              });
+            }
+            mergedTxs.sort((a, b) => b.timestamp - a.timestamp);
+
+            const canonicalUsdt =
+              effectiveWb > 0
+                ? computeCanonicalUsdtBalance({
+                    welcomeBonusAmount: effectiveWb,
+                    invitedFriends: mergedInvites,
+                    hasJoinedReferral: hasJoined,
+                    hasChannelTask: hasChannel,
+                    sentUsdt: maxSent,
+                  })
+                : Math.max(prev.balances.usdt, snapWallet.balances.usdt);
+
+            return {
+              ...prev,
+              hasWallet: prev.hasWallet || snapWallet.hasWallet,
+              bonusClaimed: prev.bonusClaimed || snapWallet.bonusClaimed,
+              username: freshTg.displayName || snapWallet.username || prev.username,
+              handle: freshTg.handle || snapWallet.handle || prev.handle,
+              welcomeBonusAmount: effectiveWb,
+              balances: {
+                ...prev.balances,
+                usdt: canonicalUsdt,
+              },
+              transactions: mergedTxs,
+              notifications:
+                prev.notifications.length > 0 ? prev.notifications : snapWallet.notifications,
+              invitedFriends: mergedInvites,
+              welcomeSheetDismissed: prev.welcomeSheetDismissed || snapWallet.welcomeSheetDismissed,
+              settings: prev.hasWallet ? prev.settings : snapWallet.settings,
+            };
+          });
+
+          if (cloudSnapshot.referredByCode) {
+            clearPendingReferralCode();
+            setPendingReferralCode('');
+            setLocalReferredByCode(cloudSnapshot.referredByCode);
+          }
+          setTgSyncMeta((m) => ({
+            ...m,
+            referredByCode: cloudSnapshot.referredByCode || m.referredByCode,
+            channelTaskClaimed: Boolean(cloudSnapshot.channelTaskClaimed || m.channelTaskClaimed),
+          }));
+          hasHydratedCloudRef.current = true;
+          setIsHydratingCrossDevice(false);
+        } else if (cloudLockedRef) {
+          savePendingReferralCode(cloudLockedRef);
+          setPendingReferralCode(cloudLockedRef);
+        } else {
+          const detected = detectReferralStartParam();
+          if (detected) {
+            const alreadyJoined = walletRef.current.transactions.some((tx) =>
+              tx.id.startsWith('tx_ref_joined_')
+            );
+            if (alreadyJoined) {
+              clearPendingReferralCode();
+              setPendingReferralCode('');
+            } else {
+              const locked =
+                lockFirstReferralClick(freshTg.telegramId, detected) ||
+                getLockedReferralClick(freshTg.telegramId);
+              const effective = locked || detected;
+              savePendingReferralCode(effective);
+              setPendingReferralCode(effective);
+            }
+          }
+        }
+      } finally {
+        window.clearTimeout(failsafeTimer);
+        if (!cancelled) {
+          hasHydratedCloudRef.current = true;
+        }
+      }
+
+      const cfg = await fetchTelegramBotConfig();
+      if (cancelled) return;
       setTgBotConfig(cfg);
       setTgBotConfigLoaded(true);
-    });
+
+      // If no Telegram server auth or not inside Telegram, finish hydration screen now
+      if (!cfg.telegramServerAuthEnabled || !freshTg.telegramId || !getTelegramInitData()) {
+        setIsHydratingCrossDevice(false);
+      }
+    };
+
+    void hydrateCrossDevice();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -502,14 +732,95 @@ export default function App() {
   }, [tgProfile.displayName, tgProfile.handle]);
 
   useEffect(() => {
-    if (!authReady || !cloudUser || !wallet.hasWallet) return;
-    if (cloudMeta.syncedUid === cloudUser.uid) return;
+    if (!authReady || !cloudUser) return;
+    if (cloudMeta.syncedUid === cloudUser.uid && wallet.hasWallet) return;
 
     let cancelled = false;
     const activeUser = cloudUser;
 
     const syncAccount = async () => {
       try {
+        if (!walletRef.current.hasWallet) {
+          if (replayingOnboardingRef.current) return;
+          const existingRecord = await fetchCloudWallet(activeUser.uid);
+          if (cancelled || !existingRecord) return;
+
+          creditedInviteCountRef.current = existingRecord.creditedInviteCount || 0;
+          setCloudMeta({
+            referralCode: existingRecord.referralCode,
+            referredByCode: existingRecord.referredByCode || '',
+            syncedUid: activeUser.uid,
+          });
+          if (existingRecord.referredByCode) {
+            saveAuthoritativeReferralLock(tgProfile.telegramId, existingRecord.referredByCode);
+            clearPendingReferralCode();
+            setPendingReferralCode('');
+            setLocalReferredByCode(existingRecord.referredByCode);
+          }
+
+          setWallet((prev) => {
+            const now = Date.now();
+            const nextTxs = [...prev.transactions];
+            if (
+              existingRecord.welcomeBonusAmount > 0 &&
+              !nextTxs.some((tx) => tx.type === 'bonus' && tx.id.startsWith('tx_welcome_'))
+            ) {
+              nextTxs.push({
+                id: `tx_welcome_${now}`,
+                type: 'bonus',
+                title: 'Welcome bonus',
+                assetId: 'usdt',
+                amount: existingRecord.welcomeBonusAmount,
+                fiatUsd: existingRecord.welcomeBonusAmount,
+                timestamp: now,
+                txHash: '0x9f2a8c10e7d4b3a6541f92c8a3d5f01b4e8d29c7',
+                status: 'Confirmed',
+              });
+            }
+            if (
+              existingRecord.referredByCode &&
+              !nextTxs.some((tx) => tx.id.startsWith('tx_ref_joined_'))
+            ) {
+              nextTxs.unshift({
+                id: `tx_ref_joined_${existingRecord.referredByCode}`,
+                type: 'referral',
+                title: 'Invite bonus',
+                assetId: 'usdt',
+                amount: 10,
+                fiatUsd: 10,
+                timestamp: now,
+                address: existingRecord.referredByCode,
+                txHash: `ref_${existingRecord.referredByCode.slice(0, 16)}`,
+                status: 'Confirmed',
+              });
+            }
+            return {
+              ...prev,
+              hasWallet: true,
+              bonusClaimed: true,
+              username:
+                tgProfile.isTelegram && tgProfile.displayName
+                  ? tgProfile.displayName
+                  : existingRecord.username || prev.username,
+              handle:
+                tgProfile.isTelegram && tgProfile.handle
+                  ? tgProfile.handle
+                  : existingRecord.handle || prev.handle,
+              welcomeBonusAmount: existingRecord.welcomeBonusAmount,
+              balances: {
+                usdt: Math.max(0, +(existingRecord.usdtBalance || 0).toFixed(2)),
+                gram: Math.max(0, existingRecord.gramBalance || 0),
+                btc: Math.max(0, existingRecord.btcBalance || 0),
+                eth: Math.max(0, existingRecord.ethBalance || 0),
+              },
+              transactions: nextTxs.sort((a, b) => b.timestamp - a.timestamp),
+              welcomeSheetDismissed: true,
+            };
+          });
+          setIsHydratingCrossDevice(false);
+          return;
+        }
+
         const effectiveUsername =
           tgProfile.displayName ||
           walletRef.current.username ||
@@ -538,34 +849,12 @@ export default function App() {
         });
 
         if (!isNew) {
-          const sentUsdt = walletRef.current.transactions
-            .filter((tx) => tx.type === 'send' && tx.assetId === 'usdt')
-            .reduce((sum, tx) => sum + tx.amount + (tx.fee || 0), 0);
-          const hasChannelTaskTx = walletRef.current.transactions.some(
-            (tx) => tx.id === 'tx_channel_task_join'
-          );
-          const expectedCleanUsdt = Math.max(
-            0,
-            +(
-              record.welcomeBonusAmount +
-              (record.creditedInviteCount || 0) * 10 +
-              (record.referredByUid ? 10 : 0) +
-              (hasChannelTaskTx ? 10 : 0) -
-              sentUsdt
-            ).toFixed(2)
-          );
-          const cleanUsdt = Math.min(record.usdtBalance, expectedCleanUsdt);
-          const needsCloudCleanup =
-            Math.abs(record.usdtBalance - cleanUsdt) > 0.001 ||
-            record.gramBalance > 0 ||
-            record.btcBalance > 0 ||
-            record.ethBalance > 0;
-
-          const cleanedBalances: Record<AssetId, number> = {
-            usdt: cleanUsdt,
-            gram: 0,
-            btc: 0,
-            eth: 0,
+          const authoritativeUsdt = Math.max(0, +(record.usdtBalance ?? 0).toFixed(2));
+          const authoritativeBalances: Record<AssetId, number> = {
+            usdt: authoritativeUsdt,
+            gram: Math.max(0, record.gramBalance || 0),
+            btc: Math.max(0, record.btcBalance || 0),
+            eth: Math.max(0, record.ethBalance || 0),
           };
 
           const resolvedName =
@@ -578,7 +867,8 @@ export default function App() {
               : walletRef.current.handle || record.handle;
 
           if (record.referredByCode) {
-            lockFirstReferralClick(tgProfile.telegramId, record.referredByCode);
+            saveAuthoritativeReferralLock(tgProfile.telegramId, record.referredByCode);
+            setLocalReferredByCode(record.referredByCode);
           }
 
           setWallet((prev) => {
@@ -608,14 +898,11 @@ export default function App() {
               username: resolvedName,
               handle: resolvedHandle,
               welcomeBonusAmount: record.welcomeBonusAmount,
-              balances: cleanedBalances,
+              balances: authoritativeBalances,
               transactions: joinedTx ? [joinedTx, ...prev.transactions] : prev.transactions,
             };
           });
 
-          if (needsCloudCleanup) {
-            void syncCloudBalances(activeUser.uid, cleanedBalances);
-          }
           if (resolvedName !== record.username || resolvedHandle !== record.handle) {
             void syncCloudProfile(activeUser.uid, resolvedName, resolvedHandle);
           }
@@ -741,7 +1028,7 @@ export default function App() {
       if (isTelegramSyncInFlightRef.current) return;
       isTelegramSyncInFlightRef.current = true;
       try {
-        const hasWallet = walletRef.current.hasWallet;
+        const hasWallet = Boolean(walletRef.current.hasWallet || walletRef.current.bonusClaimed);
         const inviteProof = detectInviteProofToken();
         const storedSyncToken = await loadTelegramSyncStateToken(tgProfile.telegramId);
         if (cancelled) return;
@@ -749,7 +1036,9 @@ export default function App() {
         const alreadyClaimedLocally = walletRef.current.transactions.some((tx) =>
           tx.id.startsWith('tx_ref_joined_')
         );
-        const lockedCode = getLockedReferralClick(tgProfile.telegramId);
+        const lockedCode =
+          (await loadLockedReferralClick(tgProfile.telegramId)) ||
+          getLockedReferralClick(tgProfile.telegramId);
         const candidatePending = alreadyClaimedLocally
           ? undefined
           : lockedCode || getPendingReferralCode() || undefined;
@@ -760,6 +1049,7 @@ export default function App() {
           walletRef.current.welcomeBonusAmount > 0
             ? walletRef.current.welcomeBonusAmount
             : undefined;
+        const sentUsdt = hasWallet ? computeSentUsdt(walletRef.current.transactions) : 0;
         const totalMiniAppUsdt =
           hasWallet && walletRef.current.balances.usdt > 0
             ? walletRef.current.balances.usdt
@@ -771,6 +1061,7 @@ export default function App() {
           inviteProof: inviteProof || undefined,
           syncStateToken: storedSyncToken || undefined,
           welcomeBonusAmount: welcomeBonus,
+          sentUsdt,
           totalMiniAppUsdt,
           hasWallet,
         });
@@ -783,16 +1074,30 @@ export default function App() {
         const serverLockedCode =
           res.profile.referredByCode || res.profile.clickedReferralCode || '';
         if (serverLockedCode) {
-          lockFirstReferralClick(tgProfile.telegramId, serverLockedCode);
+          saveAuthoritativeReferralLock(tgProfile.telegramId, serverLockedCode);
+          if (!res.profile.referredByCode && !hasWallet) {
+            savePendingReferralCode(serverLockedCode);
+            setPendingReferralCode(serverLockedCode);
+          }
         }
 
+        const syncedProfile = res.profile;
+        const serverHasWallet = Boolean(
+          syncedProfile.hasWallet ||
+            (typeof syncedProfile.welcomeBonusAmount === 'number' &&
+              syncedProfile.welcomeBonusAmount > 0)
+        );
+        const effectiveWalletExists = hasWallet || (serverHasWallet && !replayingOnboardingRef.current);
+
         const isInvitee = Boolean(
-          res.newlyClaimed || res.profile.referredByCode || res.profile.referredByTelegramId
+          res.newlyClaimed || syncedProfile.referredByCode || syncedProfile.referredByTelegramId
         );
         const needsBotDelivery =
-          hasWallet &&
-          ((Boolean(welcomeBonus) && !res.welcomeNotified && !(isInvitee && res.inviteeNotified)) ||
-            ((Boolean(res.newlyClaimed) || Boolean(res.profile.referredByCode)) &&
+          effectiveWalletExists &&
+          ((Boolean(welcomeBonus || syncedProfile.welcomeBonusAmount) &&
+            !res.welcomeNotified &&
+            !(isInvitee && res.inviteeNotified)) ||
+            ((Boolean(res.newlyClaimed) || Boolean(syncedProfile.referredByCode)) &&
               !res.inviteeNotified));
         if (needsBotDelivery && !writeAccessPromptedRef.current) {
           writeAccessPromptedRef.current = true;
@@ -807,24 +1112,24 @@ export default function App() {
           clearPendingInviteProof();
         }
 
-        if (!hasWallet) {
-          return;
-        }
-
-        const syncedProfile = res.profile;
         const serverChannelClaimed = Boolean(
           res.channelTaskClaimed || syncedProfile.channelTaskClaimedAt
         );
         setTgSyncMeta((prev) => ({
           synced: true,
           referralCode: syncedProfile.referralCode,
-          referredByCode: syncedProfile.referredByCode || '',
+          referredByCode: syncedProfile.referredByCode || prev.referredByCode,
           channelTaskClaimed: prev.channelTaskClaimed || serverChannelClaimed,
         }));
 
         if (syncedProfile.referredByCode) {
           clearPendingReferralCode();
           setPendingReferralCode('');
+          setLocalReferredByCode(syncedProfile.referredByCode);
+        }
+
+        if (!effectiveWalletExists) {
+          return;
         }
 
         const incomingInvites = res.invitedFriends || [];
@@ -840,12 +1145,66 @@ export default function App() {
             (a, b) => b.joinedAt - a.joinedAt
           );
 
-          let nextUsdt = prev.balances.usdt;
-          let nextTxs = prev.transactions;
-          let nextNotifs = prev.notifications;
+          const serverWb =
+            typeof syncedProfile.welcomeBonusAmount === 'number' &&
+            syncedProfile.welcomeBonusAmount > 0
+              ? +syncedProfile.welcomeBonusAmount.toFixed(2)
+              : 0;
+          const authoritativeWb = serverWb > 0 ? serverWb : prev.welcomeBonusAmount;
+          const welcomeTs = syncedProfile.walletCreatedAt || Date.now();
+
+          let nextTxs = [...prev.transactions];
+          let nextNotifs = [...prev.notifications];
+
+          if (authoritativeWb > 0) {
+            const existingWelcomeIdx = nextTxs.findIndex(
+              (tx) => tx.type === 'bonus' && tx.id.startsWith('tx_welcome_')
+            );
+            if (existingWelcomeIdx === -1) {
+              nextTxs.push({
+                id: `tx_welcome_${welcomeTs}`,
+                type: 'bonus',
+                title: 'Welcome bonus',
+                assetId: 'usdt',
+                amount: authoritativeWb,
+                fiatUsd: authoritativeWb,
+                timestamp: welcomeTs,
+                txHash: '0x9f2a8c10e7d4b3a6541f92c8a3d5f01b4e8d29c7',
+                status: 'Confirmed',
+              });
+            } else if (Math.abs(nextTxs[existingWelcomeIdx].amount - authoritativeWb) > 0.001) {
+              nextTxs[existingWelcomeIdx] = {
+                ...nextTxs[existingWelcomeIdx],
+                amount: authoritativeWb,
+                fiatUsd: authoritativeWb,
+              };
+            }
+          }
+
+          const localSentUsdt = computeSentUsdt(nextTxs);
+          const serverSentUsdt =
+            typeof syncedProfile.sentUsdt === 'number' && syncedProfile.sentUsdt > 0
+              ? +syncedProfile.sentUsdt.toFixed(2)
+              : 0;
+          if (serverSentUsdt > localSentUsdt + 0.005) {
+            const diff = +(serverSentUsdt - localSentUsdt).toFixed(2);
+            nextTxs = [
+              {
+                id: `tx_send_synced_${Math.round(serverSentUsdt * 100)}`,
+                type: 'send',
+                title: 'Sent USDT',
+                assetId: 'usdt',
+                amount: diff,
+                fiatUsd: diff,
+                timestamp: Date.now(),
+                txHash: `sync_send_${Math.round(serverSentUsdt * 100)}`,
+                status: 'Confirmed',
+              },
+              ...nextTxs,
+            ];
+          }
 
           if (serverChannelClaimed && !nextTxs.some((tx) => tx.id === 'tx_channel_task_join')) {
-            nextUsdt = +(nextUsdt + 10).toFixed(2);
             nextTxs = [
               {
                 id: 'tx_channel_task_join',
@@ -869,7 +1228,6 @@ export default function App() {
             const joinedTxId = `tx_ref_joined_${syncedProfile.referredByCode}`;
             if (!nextTxs.some((tx) => tx.id.startsWith('tx_ref_joined_'))) {
               const now = Date.now();
-              nextUsdt = +(nextUsdt + 10).toFixed(2);
               nextTxs = [
                 {
                   id: joinedTxId,
@@ -932,9 +1290,8 @@ export default function App() {
           }
 
           if (newFriendTxs.length > 0) {
-            nextUsdt = +(nextUsdt + friendRewardTotal).toFixed(2);
             nextTxs = [...newFriendTxs.reverse(), ...nextTxs];
-            if (friendRewardTotal > 0) {
+            if (friendRewardTotal > 0 && prev.hasWallet) {
               const now = Date.now();
               nextNotifs = [
                 {
@@ -956,14 +1313,41 @@ export default function App() {
             }
           }
 
+          const hasJoinedReferral = Boolean(
+            syncedProfile.referredByCode || nextTxs.some((tx) => tx.id.startsWith('tx_ref_joined_'))
+          );
+          const hasChannelTask = Boolean(
+            serverChannelClaimed || nextTxs.some((tx) => tx.id === 'tx_channel_task_join')
+          );
+          const effectiveSentUsdt = Math.max(computeSentUsdt(nextTxs), serverSentUsdt);
+          const canonicalUsdt =
+            authoritativeWb > 0
+              ? computeCanonicalUsdtBalance({
+                  welcomeBonusAmount: authoritativeWb,
+                  invitedFriends: mergedInvites,
+                  hasJoinedReferral,
+                  hasChannelTask,
+                  sentUsdt: effectiveSentUsdt,
+                })
+              : prev.balances.usdt;
+
+          const restoredName = prev.username || syncedProfile.displayName || 'Telegram User';
+          const restoredHandle = prev.handle || syncedProfile.handle || '@user';
+
           return {
             ...prev,
+            hasWallet: replayingOnboardingRef.current ? prev.hasWallet : true,
+            bonusClaimed: true,
+            username: restoredName,
+            handle: restoredHandle,
+            welcomeBonusAmount: authoritativeWb,
+            welcomeSheetDismissed: prev.welcomeSheetDismissed || (!prev.hasWallet && serverHasWallet),
             balances: {
               ...prev.balances,
-              usdt: nextUsdt,
+              usdt: canonicalUsdt,
             },
             invitedFriends: mergedInvites,
-            transactions: nextTxs,
+            transactions: nextTxs.sort((a, b) => b.timestamp - a.timestamp),
             notifications: nextNotifs,
           };
         });
@@ -983,6 +1367,10 @@ export default function App() {
         }
       } finally {
         isTelegramSyncInFlightRef.current = false;
+        if (!cancelled) {
+          hasHydratedCloudRef.current = true;
+          setIsHydratingCrossDevice(false);
+        }
       }
     };
 
@@ -1121,14 +1509,33 @@ export default function App() {
         const actualReward = shouldCreditTelegramInvites
           ? toAdd.reduce((sum, tx) => sum + tx.amount, 0)
           : 0;
+        const nextTxs = [...toAdd.reverse(), ...prev.transactions];
+        const nextUsdt =
+          prev.welcomeBonusAmount > 0 && shouldCreditTelegramInvites
+            ? computeCanonicalUsdtBalance({
+                welcomeBonusAmount: prev.welcomeBonusAmount,
+                invitedFriends: prev.invitedFriends,
+                hasJoinedReferral: Boolean(
+                  tgSyncMeta.referredByCode ||
+                    cloudMeta.referredByCode ||
+                    localReferredByCode ||
+                    nextTxs.some((tx) => tx.id.startsWith('tx_ref_joined_'))
+                ),
+                hasChannelTask: Boolean(
+                  tgSyncMeta.channelTaskClaimed ||
+                    nextTxs.some((tx) => tx.id === 'tx_channel_task_join')
+                ),
+                sentUsdt: computeSentUsdt(nextTxs),
+              })
+            : +(prev.balances.usdt + actualReward).toFixed(2);
         const now = Date.now();
         return {
           ...prev,
           balances: {
             ...prev.balances,
-            usdt: +(prev.balances.usdt + actualReward).toFixed(2),
+            usdt: nextUsdt,
           },
-          transactions: [...toAdd.reverse(), ...prev.transactions],
+          transactions: nextTxs,
           notifications:
             actualReward > 0
               ? [
@@ -1169,7 +1576,49 @@ export default function App() {
     } catch {
       // Ignore quota issues
     }
-  }, [storageKey, wallet]);
+
+    if (
+      !hasHydratedCloudRef.current ||
+      !tgProfile.telegramId ||
+      (!wallet.hasWallet && !wallet.bonusClaimed)
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      saveTelegramCloudWallet(tgProfile.telegramId, walletRef.current, {
+        referredByCode: tgSyncMetaRef.current.referredByCode || localReferredByCode || undefined,
+        channelTaskClaimed: tgSyncMetaRef.current.channelTaskClaimed,
+      });
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    storageKey,
+    wallet,
+    tgProfile.telegramId,
+    tgSyncMeta.referredByCode,
+    tgSyncMeta.channelTaskClaimed,
+    localReferredByCode,
+  ]);
+
+  const sentUsdtTotal = useMemo(() => computeSentUsdt(wallet.transactions), [wallet.transactions]);
+  const prevSentUsdtRef = useRef(sentUsdtTotal);
+  useEffect(() => {
+    if (sentUsdtTotal > prevSentUsdtRef.current) {
+      prevSentUsdtRef.current = sentUsdtTotal;
+      if (tgProfile.telegramId && (wallet.hasWallet || wallet.bonusClaimed)) {
+        hasHydratedCloudRef.current = true;
+        saveTelegramCloudWallet(tgProfile.telegramId, walletRef.current, {
+          referredByCode: tgSyncMetaRef.current.referredByCode || localReferredByCode || undefined,
+          channelTaskClaimed: tgSyncMetaRef.current.channelTaskClaimed,
+        });
+      }
+      void telegramSyncFnRef.current?.();
+    } else {
+      prevSentUsdtRef.current = sentUsdtTotal;
+    }
+  }, [sentUsdtTotal, tgProfile.telegramId, wallet.hasWallet, wallet.bonusClaimed, localReferredByCode]);
 
   useEffect(() => {
     const tg = getTelegramWebApp();
@@ -1240,6 +1689,8 @@ export default function App() {
 
   const handleCreateWallet = (profile?: { username?: string; handle?: string }) => {
     triggerHaptic('medium');
+    replayingOnboardingRef.current = false;
+    hasHydratedCloudRef.current = true;
     setActiveTab('wallet');
     setSubView({ type: 'none' });
     setIsSkeletonLoading(true);
@@ -1279,6 +1730,12 @@ export default function App() {
     fresh.handle = resolvedHandle;
     fresh.settings = wallet.settings;
     setWallet(fresh);
+    if (liveTg.telegramId) {
+      saveTelegramCloudWallet(liveTg.telegramId, fresh, {
+        referredByCode: tgSyncMetaRef.current.referredByCode || localReferredByCode || undefined,
+        channelTaskClaimed: tgSyncMetaRef.current.channelTaskClaimed,
+      });
+    }
 
     setTimeout(() => {
       setIsSkeletonLoading(false);
@@ -1299,6 +1756,7 @@ export default function App() {
   };
 
   const handleResetWallet = () => {
+    replayingOnboardingRef.current = true;
     setShowWelcomeSheet(false);
     setSubView({ type: 'none' });
     setActiveTab('wallet');
@@ -1414,10 +1872,12 @@ export default function App() {
         saveTelegramSyncStateToken(tgProfile.telegramId, res.syncStateToken);
       }
       if (res.claimed) {
-        lockFirstReferralClick(tgProfile.telegramId, cleanCode);
+        saveAuthoritativeReferralLock(tgProfile.telegramId, cleanCode);
+        setLocalReferredByCode(cleanCode);
         setTgSyncMeta((m) => ({ ...m, synced: true, referredByCode: cleanCode }));
       } else if (res.profile?.referredByCode) {
-        lockFirstReferralClick(tgProfile.telegramId, res.profile.referredByCode);
+        saveAuthoritativeReferralLock(tgProfile.telegramId, res.profile.referredByCode);
+        setLocalReferredByCode(res.profile.referredByCode);
         setTgSyncMeta((m) => ({
           ...m,
           synced: true,
@@ -1436,11 +1896,12 @@ export default function App() {
         inviteeHandle: walletRef.current.handle,
       });
       if (res.claimed) {
-        lockFirstReferralClick(tgProfile.telegramId, cleanCode);
+        saveAuthoritativeReferralLock(tgProfile.telegramId, cleanCode);
+        setLocalReferredByCode(cleanCode);
         setCloudMeta((m) => ({ ...m, referredByCode: cleanCode }));
       }
     } else {
-      lockFirstReferralClick(tgProfile.telegramId, cleanCode);
+      saveAuthoritativeReferralLock(tgProfile.telegramId, cleanCode);
       saveLocalClaimedReferral(cleanCode);
       setLocalReferredByCode(cleanCode);
       res = { claimed: true, referrerName: 'your friend' };
@@ -1659,6 +2120,19 @@ export default function App() {
   };
 
   if (!wallet.hasWallet) {
+    if (isHydratingCrossDevice && !replayingOnboardingRef.current) {
+      return (
+        <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#F3F4F6] dark:bg-[#0B0F17] flex flex-col items-center justify-center p-6 transition-colors duration-200">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#34A4FC] to-[#1778E6] flex items-center justify-center shadow-lg shadow-[#2393F8]/25 animate-pulse">
+            <WalletIcon className="w-6 h-6 text-white" />
+          </div>
+          <p className="mt-4 text-[14px] font-medium text-[#6B7280] dark:text-slate-400">
+            Restoring your AI Wallet…
+          </p>
+        </div>
+      );
+    }
+
     return (
       <OnboardingScreen
         bonusClaimed={wallet.bonusClaimed}

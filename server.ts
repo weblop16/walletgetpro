@@ -8,6 +8,7 @@ import {
   buildStartBotMessage,
   CHANNEL_TASK_REWARD_USDT,
   claimTelegramChannelTask,
+  computeAuthoritativeUserUsdt,
   getChannelConfig,
   getRedisConfig,
   getTelegramWebhookInfo,
@@ -51,6 +52,14 @@ interface TelegramUserRecord {
   referralBonusNotifiedAt?: number;
   inviteeNotifiedAt?: number;
   channelTaskClaimedAt?: number;
+  hasWallet?: boolean;
+  welcomeBonusAmount?: number;
+  walletCreatedAt?: number;
+  sentUsdt?: number;
+  usdtBalance?: number;
+  gramBalance?: number;
+  btcBalance?: number;
+  ethBalance?: number;
 }
 
 interface TelegramInviteRecord {
@@ -593,6 +602,7 @@ async function startServer() {
       inviteProof?: string;
       syncStateToken?: string;
       welcomeBonusAmount?: number;
+      sentUsdt?: number;
       totalMiniAppUsdt?: number;
       hasWallet?: boolean;
     };
@@ -617,6 +627,13 @@ async function startServer() {
       body.welcomeBonusAmount <= 100000
         ? +body.welcomeBonusAmount.toFixed(2)
         : 0;
+    const safeSentUsdt =
+      typeof body.sentUsdt === 'number' &&
+      Number.isFinite(body.sentUsdt) &&
+      body.sentUsdt >= 0 &&
+      body.sentUsdt <= 1000000
+        ? +body.sentUsdt.toFixed(2)
+        : 0;
     const safeTotalUsdt =
       typeof body.totalMiniAppUsdt === 'number' &&
       Number.isFinite(body.totalMiniAppUsdt) &&
@@ -637,6 +654,7 @@ async function startServer() {
           inviteProof: body.inviteProof,
           syncStateToken: body.syncStateToken,
           welcomeBonusAmount: safeWelcomeBonus || undefined,
+          sentUsdt: safeSentUsdt,
           hasWallet,
           botToken,
           requireExplicitClaim: false,
@@ -691,7 +709,46 @@ async function startServer() {
             if (parsedSyncState.ct && !userRecord.channelTaskClaimedAt) {
               userRecord.channelTaskClaimedAt = now;
             }
+            if (parsedSyncState.wb && parsedSyncState.wb > 0 && !userRecord.welcomeBonusAmount) {
+              userRecord.welcomeBonusAmount = parsedSyncState.wb;
+              userRecord.hasWallet = true;
+            }
+            if (parsedSyncState.hw && !userRecord.hasWallet) {
+              userRecord.hasWallet = true;
+            }
+            if (parsedSyncState.wc && !userRecord.walletCreatedAt) {
+              userRecord.walletCreatedAt = parsedSyncState.wc;
+            }
+            if (typeof parsedSyncState.su === 'number' && parsedSyncState.su > (userRecord.sentUsdt || 0)) {
+              userRecord.sentUsdt = parsedSyncState.su;
+            }
+            if (
+              typeof parsedSyncState.ub === 'number' &&
+              parsedSyncState.ub >= 0 &&
+              typeof userRecord.usdtBalance !== 'number'
+            ) {
+              userRecord.usdtBalance = parsedSyncState.ub;
+            }
           }
+
+          if (hasWallet) {
+            userRecord.hasWallet = true;
+            if (!userRecord.walletCreatedAt) {
+              userRecord.walletCreatedAt = now;
+            }
+            if (safeWelcomeBonus > 0 && !userRecord.welcomeBonusAmount) {
+              userRecord.welcomeBonusAmount = safeWelcomeBonus;
+            }
+            if (safeSentUsdt > (userRecord.sentUsdt || 0)) {
+              userRecord.sentUsdt = safeSentUsdt;
+            }
+          }
+
+          const effectiveHasWallet = Boolean(
+            hasWallet ||
+              userRecord.hasWallet ||
+              (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0)
+          );
 
           store.users[tgId] = userRecord;
           store.codeToTelegramId[referralCode] = tgId;
@@ -717,7 +774,7 @@ async function startServer() {
             userRecord.clickedReferralCode = effectiveCandidateCode;
           }
 
-          if (!hasWallet) {
+          if (!effectiveHasWallet) {
             const lockedCode = userRecord.clickedReferralCode || '';
             if (lockedCode && !userRecord.referredByTelegramId) {
               if (!store.pendingRefs) store.pendingRefs = {};
@@ -814,14 +871,21 @@ async function startServer() {
             !userRecord.referralBonusNotifiedAt &&
             !alreadyNotifiedInvitee;
 
+          const myInvites = store.invitesByReferrer[tgId] || [];
+          if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
+            userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, myInvites);
+          }
+
           return {
             profile: userRecord,
-            invitedFriends: store.invitesByReferrer[tgId] || [],
+            invitedFriends: myInvites,
             claimResult,
             shouldNotifyBotStart: false,
             pendingReferralCode: undefined as string | undefined,
             shouldNotifyWelcomeBonus,
-            welcomeBonusAmount: shouldNotifyWelcomeBonus ? safeWelcomeBonus : undefined,
+            welcomeBonusAmount: shouldNotifyWelcomeBonus
+              ? userRecord.welcomeBonusAmount || safeWelcomeBonus
+              : undefined,
             shouldNotifyReferralBonus,
             referralBonusAmount: referralBonusAmount > 0 ? referralBonusAmount : undefined,
           };
@@ -1001,12 +1065,19 @@ async function startServer() {
 
     if (result.claimed && result.profile && !getRedisConfig()) {
       await enqueueStoreMutation((store) => {
-        const existing = store.users[result.profile!.telegramId];
+        const tgId = result.profile!.telegramId;
+        const existing = store.users[tgId];
         if (existing) {
           existing.channelTaskClaimedAt = result.profile!.channelTaskClaimedAt || Date.now();
           existing.updatedAt = Date.now();
+          if (existing.welcomeBonusAmount && existing.welcomeBonusAmount > 0) {
+            existing.usdtBalance = computeAuthoritativeUserUsdt(
+              existing,
+              store.invitesByReferrer[tgId] || []
+            );
+          }
         } else {
-          store.users[result.profile!.telegramId] = result.profile!;
+          store.users[tgId] = result.profile!;
         }
       });
     }
@@ -1097,7 +1168,28 @@ async function startServer() {
                 userRecord.clickedReferralCode = parsedSyncState.rb;
               }
             }
+            if (parsedSyncState.bs && !userRecord.botStartedAt) userRecord.botStartedAt = now;
+            if (parsedSyncState.wn && !userRecord.welcomeNotifiedAt) userRecord.welcomeNotifiedAt = now;
+            if (parsedSyncState.rn && !userRecord.referralBonusNotifiedAt) {
+              userRecord.referralBonusNotifiedAt = now;
+            }
             if (parsedSyncState.in && !userRecord.inviteeNotifiedAt) userRecord.inviteeNotifiedAt = now;
+            if (parsedSyncState.ct && !userRecord.channelTaskClaimedAt) {
+              userRecord.channelTaskClaimedAt = now;
+            }
+            if (parsedSyncState.wb && parsedSyncState.wb > 0 && !userRecord.welcomeBonusAmount) {
+              userRecord.welcomeBonusAmount = parsedSyncState.wb;
+              userRecord.hasWallet = true;
+            }
+            if (parsedSyncState.hw && !userRecord.hasWallet) {
+              userRecord.hasWallet = true;
+            }
+            if (parsedSyncState.wc && !userRecord.walletCreatedAt) {
+              userRecord.walletCreatedAt = parsedSyncState.wc;
+            }
+            if (typeof parsedSyncState.su === 'number' && parsedSyncState.su > (userRecord.sentUsdt || 0)) {
+              userRecord.sentUsdt = parsedSyncState.su;
+            }
           }
 
           store.users[tgId] = userRecord;
@@ -1136,9 +1228,14 @@ async function startServer() {
             }
           }
 
+          const myInvites = store.invitesByReferrer[tgId] || [];
+          if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
+            userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, myInvites);
+          }
+
           return {
             profile: userRecord,
-            invitedFriends: store.invitesByReferrer[tgId] || [],
+            invitedFriends: myInvites,
             claimResult,
           };
         });

@@ -99,6 +99,18 @@ export async function signOutFromCloud(): Promise<void> {
   await signOut(auth);
 }
 
+export async function fetchCloudWallet(uid: string): Promise<CloudWalletRecord | null> {
+  const walletRef = doc(db, 'wallets', uid);
+  const walletPath = `wallets/${uid}`;
+  try {
+    const snap = await getDoc(walletRef);
+    return snap.exists() ? (snap.data() as CloudWalletRecord) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, walletPath);
+    return null;
+  }
+}
+
 export async function ensureCloudWallet(params: {
   user: User;
   username: string;

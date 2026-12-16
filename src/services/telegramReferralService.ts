@@ -26,6 +26,14 @@ export interface TelegramSyncProfile {
   referredByName: string;
   clickedReferralCode?: string;
   channelTaskClaimedAt?: number;
+  hasWallet?: boolean;
+  welcomeBonusAmount?: number;
+  walletCreatedAt?: number;
+  sentUsdt?: number;
+  usdtBalance?: number;
+  gramBalance?: number;
+  btcBalance?: number;
+  ethBalance?: number;
 }
 
 export interface TelegramSyncResponse {
@@ -137,6 +145,7 @@ export async function syncTelegramSession(params: {
   inviteProof?: string;
   syncStateToken?: string;
   welcomeBonusAmount?: number;
+  sentUsdt?: number;
   totalMiniAppUsdt?: number;
   hasWallet?: boolean;
 }): Promise<TelegramSyncResponse> {
