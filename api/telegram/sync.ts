@@ -1,16 +1,18 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  acquireNotifyLock,
   getBotToken,
   getSafeAppUrl,
   markBotNotificationsDelivered,
   processTelegramSessionMutation,
   readJsonBody,
   REFERRAL_REWARD_USDT,
-  sendBotStartNotification,
+  releaseNotifyLock,
   sendFriendJoinedNotification,
   sendInviteeReferralBonusNotification,
   sendJson,
   sendWelcomeBonusNotification,
+  signSyncStateToken,
   verifyTelegramInitData,
 } from '../_lib/telegram.js';
 
@@ -37,6 +39,7 @@ export default async function handler(
     initData?: string;
     referralCode?: string;
     inviteProof?: string;
+    syncStateToken?: string;
     welcomeBonusAmount?: number;
     totalMiniAppUsdt?: number;
     hasWallet?: boolean;
@@ -65,6 +68,7 @@ export default async function handler(
     verifiedUser: verified.user,
     candidateCode,
     inviteProof: body.inviteProof,
+    syncStateToken: body.syncStateToken,
     welcomeBonusAmount: body.welcomeBonusAmount,
     hasWallet,
     botToken,
@@ -72,60 +76,78 @@ export default async function handler(
   });
 
   const appBase = getSafeAppUrl(req);
-  let botStartedDelivered = Boolean(outcome.profile.botStartedAt);
-  let welcomeDelivered = Boolean(outcome.profile.welcomeNotifiedAt);
-  let referralBonusDelivered = Boolean(outcome.profile.referralBonusNotifiedAt);
+  let latestProfile = outcome.profile;
+  let botStartedDelivered = Boolean(latestProfile.botStartedAt);
+  let welcomeDelivered = Boolean(latestProfile.welcomeNotifiedAt);
+  let referralBonusDelivered = Boolean(latestProfile.referralBonusNotifiedAt);
+  let inviteeNotifiedDelivered = Boolean(latestProfile.inviteeNotifiedAt);
 
-  if (outcome.shouldNotifyBotStart) {
-    const sent = await sendBotStartNotification({
-      botToken,
-      telegramId: outcome.profile.telegramId,
-      appBase,
-      pendingReferralCode: outcome.pendingReferralCode,
-    });
-    if (sent) {
-      botStartedDelivered = true;
-    }
-  }
+  const isInvitee = Boolean(
+    outcome.claimResult.claimed ||
+      latestProfile.referredByTelegramId ||
+      latestProfile.referredByCode
+  );
+  const needsWelcome = Boolean(outcome.shouldNotifyWelcomeBonus && outcome.welcomeBonusAmount);
+  const needsReferral = Boolean(
+    !needsWelcome && outcome.shouldNotifyReferralBonus && outcome.referralBonusAmount
+  );
 
-  if (outcome.shouldNotifyWelcomeBonus && outcome.welcomeBonusAmount) {
-    const sent = await sendWelcomeBonusNotification({
-      botToken,
-      telegramId: outcome.profile.telegramId,
-      amountUsdt: outcome.welcomeBonusAmount,
-      referralBonusUsdt: outcome.referralBonusAmount ?? 0,
-      referrerName: outcome.claimResult.referrerName || outcome.profile.referredByName,
-      totalMiniAppUsdt: safeTotalUsdt,
-      appBase,
-    });
-    if (sent) {
-      welcomeDelivered = true;
-      botStartedDelivered = true;
-      if ((outcome.referralBonusAmount ?? 0) > 0) {
-        referralBonusDelivered = true;
+  if (needsWelcome || needsReferral) {
+    const locked = await acquireNotifyLock(latestProfile.telegramId);
+    if (locked) {
+      let sent = false;
+      try {
+        if (needsWelcome && outcome.welcomeBonusAmount) {
+          sent = await sendWelcomeBonusNotification({
+            botToken,
+            telegramId: latestProfile.telegramId,
+            amountUsdt: outcome.welcomeBonusAmount,
+            referralBonusUsdt: outcome.referralBonusAmount ?? 0,
+            referrerName: outcome.claimResult.referrerName || latestProfile.referredByName,
+            totalMiniAppUsdt: safeTotalUsdt,
+            appBase,
+          });
+          if (sent) {
+            welcomeDelivered = true;
+            botStartedDelivered = true;
+            if ((outcome.referralBonusAmount ?? 0) > 0 || isInvitee) {
+              referralBonusDelivered = true;
+              inviteeNotifiedDelivered = true;
+            }
+          }
+        } else if (needsReferral && outcome.referralBonusAmount) {
+          sent = await sendInviteeReferralBonusNotification({
+            botToken,
+            telegramId: latestProfile.telegramId,
+            rewardUsdt: outcome.referralBonusAmount,
+            referrerName: outcome.claimResult.referrerName || latestProfile.referredByName,
+            totalMiniAppUsdt: safeTotalUsdt,
+            appBase,
+          });
+          if (sent) {
+            referralBonusDelivered = true;
+            inviteeNotifiedDelivered = true;
+            botStartedDelivered = true;
+          }
+        }
+      } finally {
+        if (!sent) {
+          await releaseNotifyLock(latestProfile.telegramId);
+        }
       }
     }
-  } else if (outcome.shouldNotifyReferralBonus && outcome.referralBonusAmount) {
-    const sent = await sendInviteeReferralBonusNotification({
-      botToken,
-      telegramId: outcome.profile.telegramId,
-      rewardUsdt: outcome.referralBonusAmount,
-      referrerName: outcome.claimResult.referrerName || outcome.profile.referredByName,
-      totalMiniAppUsdt: safeTotalUsdt,
-      appBase,
-    });
-    if (sent) {
-      referralBonusDelivered = true;
-      botStartedDelivered = true;
-    }
   }
 
-  await markBotNotificationsDelivered({
-    telegramId: outcome.profile.telegramId,
-    botStarted: botStartedDelivered && !outcome.profile.botStartedAt,
-    welcomeNotified: welcomeDelivered && !outcome.profile.welcomeNotifiedAt,
-    referralBonusNotified: referralBonusDelivered && !outcome.profile.referralBonusNotifiedAt,
+  const updatedProfile = await markBotNotificationsDelivered({
+    telegramId: latestProfile.telegramId,
+    botStarted: botStartedDelivered && !latestProfile.botStartedAt,
+    welcomeNotified: welcomeDelivered && !latestProfile.welcomeNotifiedAt,
+    referralBonusNotified: referralBonusDelivered && !latestProfile.referralBonusNotifiedAt,
+    inviteeNotified: inviteeNotifiedDelivered && !latestProfile.inviteeNotifiedAt,
   });
+  if (updatedProfile) {
+    latestProfile = updatedProfile;
+  }
 
   if (
     outcome.claimResult.claimed &&
@@ -135,7 +157,7 @@ export default async function handler(
     await sendFriendJoinedNotification({
       botToken,
       referrerTelegramId: outcome.claimResult.referrerTelegramId,
-      invitee: outcome.profile,
+      invitee: latestProfile,
       rewardUsdt: outcome.claimResult.rewardUsdt ?? REFERRAL_REWARD_USDT,
       inviteRecord: outcome.claimResult.inviteRecord,
       appBase,
@@ -145,12 +167,14 @@ export default async function handler(
   sendJson(res, 200, {
     ok: true,
     configured: true,
-    profile: outcome.profile,
+    profile: latestProfile,
     invitedFriends: outcome.invitedFriends,
     newlyClaimed: outcome.claimResult.claimed,
     referrerName: outcome.claimResult.referrerName,
     botStarted: botStartedDelivered,
     welcomeNotified: welcomeDelivered,
     referralBonusNotified: referralBonusDelivered,
+    inviteeNotified: inviteeNotifiedDelivered,
+    syncStateToken: signSyncStateToken(latestProfile, botToken),
   });
 }

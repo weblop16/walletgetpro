@@ -21,6 +21,7 @@ export interface TelegramSyncProfile {
   referredByCode: string;
   referredByTelegramId: string;
   referredByName: string;
+  clickedReferralCode?: string;
 }
 
 export interface TelegramSyncResponse {
@@ -33,6 +34,8 @@ export interface TelegramSyncResponse {
   botStarted?: boolean;
   welcomeNotified?: boolean;
   referralBonusNotified?: boolean;
+  inviteeNotified?: boolean;
+  syncStateToken?: string;
   reason?: string;
   error?: string;
 }
@@ -44,6 +47,7 @@ export interface TelegramClaimResponse {
   referrerName?: string;
   profile?: TelegramSyncProfile;
   invitedFriends?: InvitedFriend[];
+  syncStateToken?: string;
 }
 
 function mapServerInvites(
@@ -94,6 +98,7 @@ export async function syncTelegramSession(params: {
   initData: string;
   referralCode?: string;
   inviteProof?: string;
+  syncStateToken?: string;
   welcomeBonusAmount?: number;
   totalMiniAppUsdt?: number;
   hasWallet?: boolean;
@@ -124,6 +129,8 @@ export async function syncTelegramSession(params: {
       botStarted?: boolean;
       welcomeNotified?: boolean;
       referralBonusNotified?: boolean;
+      inviteeNotified?: boolean;
+      syncStateToken?: string;
       reason?: string;
       error?: string;
     };
@@ -137,6 +144,8 @@ export async function syncTelegramSession(params: {
       botStarted: Boolean(data.botStarted),
       welcomeNotified: Boolean(data.welcomeNotified),
       referralBonusNotified: Boolean(data.referralBonusNotified),
+      inviteeNotified: Boolean(data.inviteeNotified),
+      syncStateToken: data.syncStateToken,
       reason: data.reason,
       error: data.error,
     };
@@ -148,6 +157,7 @@ export async function syncTelegramSession(params: {
 export async function claimTelegramReferral(params: {
   initData: string;
   referralCode: string;
+  syncStateToken?: string;
   totalMiniAppUsdt?: number;
 }): Promise<TelegramClaimResponse> {
   try {
@@ -173,6 +183,7 @@ export async function claimTelegramReferral(params: {
         rewardUsdt: number;
         joinedAt: number;
       }>;
+      syncStateToken?: string;
     };
     return {
       claimed: Boolean(data.claimed),
@@ -181,6 +192,7 @@ export async function claimTelegramReferral(params: {
       referrerName: data.referrerName,
       profile: data.profile,
       invitedFriends: mapServerInvites(data.invitedFriends),
+      syncStateToken: data.syncStateToken,
     };
   } catch {
     return { claimed: false, reason: 'Could not reach Telegram sync server.' };

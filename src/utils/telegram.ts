@@ -26,6 +26,17 @@ interface TelegramWebAppInstance {
   openTelegramLink?: (url: string) => void;
   openLink?: (url: string, options?: { try_instant_view?: boolean }) => void;
   requestWriteAccess?: (callback?: (allowed: boolean) => void) => void;
+  CloudStorage?: {
+    setItem: (
+      key: string,
+      value: string,
+      callback?: (error: string | null, success?: boolean) => void
+    ) => void;
+    getItem: (
+      key: string,
+      callback: (error: string | null, value?: string) => void
+    ) => void;
+  };
   BackButton?: {
     isVisible: boolean;
     show: () => void;
@@ -60,6 +71,8 @@ export interface ResolvedTelegramProfile {
 const REF_CODE_REGEX = /^ref_[a-zA-Z0-9_-]{4,36}$/;
 
 const PENDING_INVITE_PROOF_KEY = 'gram_pending_invite_proof_v1';
+const TG_SYNC_STATE_KEY_PREFIX = 'gram_tg_sync_state_v1_';
+const REFERRAL_CLICK_LOCK_PREFIX = 'gram_ref_click_lock_v1_';
 
 export function getTelegramWebApp(): TelegramWebAppInstance | null {
   if (typeof window === 'undefined') return null;
@@ -352,6 +365,112 @@ export function requestTelegramWriteAccess(): Promise<boolean> {
       finish(false);
     }
   });
+}
+
+function getSyncStateStorageKey(telegramId?: number | string | null): string {
+  const cleanId = telegramId ? String(telegramId).replace(/[^0-9]/g, '') : '';
+  return `${TG_SYNC_STATE_KEY_PREFIX}${cleanId || 'anon'}`;
+}
+
+export async function loadTelegramSyncStateToken(
+  telegramId?: number | string | null
+): Promise<string> {
+  const key = getSyncStateStorageKey(telegramId);
+  let localVal = '';
+  try {
+    localVal = localStorage.getItem(key) || '';
+  } catch {
+    // Ignore storage read errors
+  }
+  if (localVal) return localVal;
+
+  const tg = getTelegramWebApp();
+  if (!tg?.CloudStorage?.getItem) return '';
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: string) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(''), 2500);
+    try {
+      tg.CloudStorage?.getItem(key, (err, value) => {
+        window.clearTimeout(timer);
+        if (!err && typeof value === 'string' && value.trim()) {
+          const clean = value.trim();
+          try {
+            localStorage.setItem(key, clean);
+          } catch {
+            // Ignore
+          }
+          finish(clean);
+          return;
+        }
+        finish('');
+      });
+    } catch {
+      window.clearTimeout(timer);
+      finish('');
+    }
+  });
+}
+
+export function saveTelegramSyncStateToken(
+  telegramId: number | string | null | undefined,
+  token: string | undefined
+): void {
+  if (!token || typeof token !== 'string') return;
+  const clean = token.trim();
+  if (!clean) return;
+  const key = getSyncStateStorageKey(telegramId);
+  try {
+    localStorage.setItem(key, clean);
+  } catch {
+    // Ignore
+  }
+  const tg = getTelegramWebApp();
+  try {
+    tg?.CloudStorage?.setItem(key, clean);
+  } catch {
+    // Ignore
+  }
+}
+
+export function getLockedReferralClick(telegramId?: number | string | null): string {
+  const cleanId = telegramId ? String(telegramId).replace(/[^0-9]/g, '') : '';
+  const key = `${REFERRAL_CLICK_LOCK_PREFIX}${cleanId || 'local'}`;
+  try {
+    const val = localStorage.getItem(key) || '';
+    return REF_CODE_REGEX.test(val) ? val : '';
+  } catch {
+    return '';
+  }
+}
+
+export function lockFirstReferralClick(
+  telegramId: number | string | null | undefined,
+  code: string | undefined
+): string {
+  const existing = getLockedReferralClick(telegramId);
+  if (existing) return existing;
+  if (!code || !REF_CODE_REGEX.test(code.trim())) return '';
+  const cleanCode = code.trim();
+  const cleanId = telegramId ? String(telegramId).replace(/[^0-9]/g, '') : '';
+  const key = `${REFERRAL_CLICK_LOCK_PREFIX}${cleanId || 'local'}`;
+  try {
+    localStorage.setItem(key, cleanCode);
+  } catch {
+    // Ignore
+  }
+  const tg = getTelegramWebApp();
+  try {
+    tg?.CloudStorage?.setItem(key, cleanCode);
+  } catch {
+    // Ignore
+  }
+  return cleanCode;
 }
 
 export function getWebInviteLink(referralCode: string): string {
