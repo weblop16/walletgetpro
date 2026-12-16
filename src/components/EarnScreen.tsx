@@ -161,8 +161,14 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
     }
   };
 
+  const cleanChannelUsername = (channelUsername || '').replace(/^@/, '').trim();
+  const resolvedChannelUrl =
+    channelUrl ||
+    (cleanChannelUsername ? `https://t.me/${encodeURIComponent(cleanChannelUsername)}` : '');
+  const displayInviteLink = inviteLink.replace(/^https?:\/\//, '');
+
   const handleOpenChannel = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!channelUrl) {
+    if (!resolvedChannelUrl) {
       e.preventDefault();
       return;
     }
@@ -172,7 +178,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
     const tg = getTelegramWebApp();
     if (tg?.openTelegramLink && tg.initData) {
       e.preventDefault();
-      tg.openTelegramLink(channelUrl);
+      tg.openTelegramLink(resolvedChannelUrl);
     }
   };
 
@@ -211,7 +217,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
@@ -269,65 +275,86 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       )}
 
       {/* Earn Task: Join Telegram Channel */}
-      <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[13px] font-semibold text-[#6B7280] dark:text-slate-400">Task</span>
+      <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] space-y-3.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                channelTaskClaimed
+                  ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400'
+                  : 'bg-[#EBF5FF] text-[#2393F8] dark:bg-[#2393F8]/15 dark:text-[#60B4FF]'
+              }`}
+            >
+              {channelTaskClaimed ? (
+                <Check className="w-5 h-5" />
+              ) : (
+                <Megaphone className="w-5 h-5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold text-[#111827] dark:text-slate-100">
+                {channelTaskClaimed ? 'Telegram channel' : 'Join Telegram channel'}
+              </div>
+              <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5 leading-relaxed">
+                {channelTaskClaimed
+                  ? cleanChannelUsername
+                    ? `10 USDT claimed · Stay updated in @${cleanChannelUsername}.`
+                    : '10 USDT claimed · Stay updated in our Telegram channel.'
+                  : cleanChannelUsername
+                    ? `Join @${cleanChannelUsername} and verify membership to receive 10 USDT in your wallet.`
+                    : 'Join our official Telegram channel and verify membership to receive 10 USDT.'}
+              </div>
+            </div>
+          </div>
           <span
-            className={`text-[12px] font-semibold px-2.5 py-0.5 rounded-full ${
+            className={`text-[12.5px] font-semibold tabular-nums whitespace-nowrap shrink-0 pt-0.5 ${
               channelTaskClaimed
-                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400'
-                : 'bg-[#EBF5FF] text-[#2393F8] dark:bg-[#2393F8]/15 dark:text-[#60B4FF]'
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-[#2393F8] dark:text-[#60B4FF]'
             }`}
           >
-            {channelTaskClaimed ? 'Completed · +10 USDT' : '+10.00 USDT'}
+            {channelTaskClaimed ? 'Claimed · +10 USDT' : '+10.00 USDT'}
           </span>
         </div>
 
-        <div className="flex items-start gap-3">
-          <div
-            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-              channelTaskClaimed
-                ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400'
-                : 'bg-[#EBF5FF] text-[#2393F8] dark:bg-[#2393F8]/15 dark:text-[#60B4FF]'
-            }`}
-          >
-            {channelTaskClaimed ? (
-              <Check className="w-5 h-5" />
-            ) : (
-              <Megaphone className="w-5 h-5" />
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-semibold text-[#111827] dark:text-slate-100">
-              Join Telegram channel
+        {channelTaskClaimed ? (
+          resolvedChannelUrl ? (
+            <a
+              href={resolvedChannelUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleOpenChannel}
+              className="w-full min-h-[44px] px-4 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap"
+            >
+              <SendIcon className="w-4 h-4 shrink-0" />
+              <span>{cleanChannelUsername ? `Join @${cleanChannelUsername}` : 'Join Telegram Channel'}</span>
+              <ExternalLink className="w-3.5 h-3.5 opacity-85 shrink-0" />
+            </a>
+          ) : (
+            <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 px-3.5 py-2.5 text-[12.5px] font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>10 USDT channel reward credited</span>
             </div>
-            <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5">
-              {channelUsername
-                ? `Join @${channelUsername} and verify membership to receive 10 USDT in your wallet.`
-                : 'Join our official Telegram channel and verify membership to receive 10 USDT.'}
-            </div>
-          </div>
-        </div>
-
-        {!channelTaskClaimed && (
+          )
+        ) : (
           <>
-            {channelUrl ? (
-              <div className="grid grid-cols-2 gap-2">
+            {resolvedChannelUrl ? (
+              <div className="grid grid-cols-2 gap-2.5">
                 <a
-                  href={channelUrl}
+                  href={resolvedChannelUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={handleOpenChannel}
-                  className="h-10 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                  className="min-h-[44px] px-4 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <span>Join Channel</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                 </a>
                 <button
                   type="button"
                   disabled={isVerifyingChannel}
                   onClick={() => void handleVerifyChannelTask()}
-                  className={`h-10 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${
+                  className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
                     hasOpenedChannel
                       ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                       : 'bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] dark:bg-[#2393F8]/15 dark:hover:bg-[#2393F8]/25 dark:text-[#60B4FF]'
@@ -343,7 +370,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
               </div>
             )}
 
-            {channelUrl && !channelVerificationEnabled && (
+            {resolvedChannelUrl && !channelVerificationEnabled && (
               <p className="text-[11.5px] text-[#6B7280] dark:text-slate-400">
                 Verification requires the Mini App inside Telegram with{' '}
                 <span className="font-semibold text-[#111827] dark:text-slate-200">@{telegramBotUsername}</span> as channel admin.
@@ -364,36 +391,60 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       </section>
 
       {/* Invite Link Card */}
-      <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] space-y-2.5">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-            Your Mini App invite link
+      <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[13.5px] font-semibold text-[#111827] dark:text-slate-100">
+            Your referral link
+          </span>
+          <span className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate">
+            @{telegramBotUsername}
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-h-[48px] pl-3.5 pr-1.5 py-1.5 rounded-xl bg-[#F4F6F9] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.08]">
           <div
             ref={linkTextRef}
             onClick={() => void handleCopy()}
-            className="text-[13.5px] text-[#2393F8] font-medium break-all leading-snug select-all cursor-pointer"
+            title={inviteLink}
+            className="flex-1 min-w-0 truncate text-[13px] font-mono text-[#111827] dark:text-slate-100 cursor-pointer select-all"
           >
-            {inviteLink}
+            {displayInviteLink || 'Generating invite link...'}
           </div>
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="w-10 h-10 rounded-full bg-[#EBF5FF] hover:bg-[#DBEAFE] dark:bg-[#2393F8]/15 dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            disabled={!hasInviteLink}
+            className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+              copied
+                ? 'bg-emerald-600 text-white'
+                : 'bg-[#2393F8] hover:bg-[#1B84E3] text-white'
+            }`}
             aria-label="Copy invite link"
           >
-            {copied ? <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-4 h-4" />}
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 shrink-0" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+                <span>Copy</span>
+              </>
+            )}
           </button>
         </div>
-        {copied && (
-          <div className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Referral link copied</div>
-        )}
-        <div className="text-[11.5px] text-[#6B7280] dark:text-slate-400">
-          Connected bot: <span className="font-semibold text-[#111827] dark:text-slate-200">@{telegramBotUsername}</span> · Code:{' '}
-          <span className="font-mono text-[#111827] dark:text-slate-200">{effectiveCode}</span>
+
+        <div className="flex items-center justify-between gap-2 text-[12px] text-[#6B7280] dark:text-slate-400">
+          <span className="truncate">
+            Invite code <span aria-hidden="true">·</span>{' '}
+            <span className="font-mono text-[#111827] dark:text-slate-200">{effectiveCode || '—'}</span>
+          </span>
+          {copied && (
+            <span className="font-medium text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0">
+              Ready to share
+            </span>
+          )}
         </div>
       </section>
 
