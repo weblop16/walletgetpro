@@ -1,4 +1,5 @@
-import { AssetConfig, AssetId, ChartTimeframe, PricePoint } from '../types/wallet';
+import { CURRENCY_ORDER } from '../data/assets';
+import { AssetConfig, AssetId, ChartTimeframe, CurrencyCode, PricePoint } from '../types/wallet';
 
 const KRAKEN_BASE = 'https://api.kraken.com/0/public';
 
@@ -214,6 +215,63 @@ export async function fetchLiveTickers(): Promise<Partial<Record<AssetId, LiveTi
   }
 
   return updates;
+}
+
+export async function fetchLiveCurrencyRates(): Promise<Partial<Record<CurrencyCode, number>>> {
+  const rates: Partial<Record<CurrencyCode, number>> = { USD: 1 };
+
+  // Primary: Coinbase live exchange rates (CORS-enabled, real-time)
+  try {
+    const response = await fetch('https://api.coinbase.com/v2/exchange-rates?currency=USD', {
+      cache: 'no-store',
+    });
+    if (response.ok) {
+      const payload = (await response.json()) as {
+        data?: { rates?: Record<string, string> };
+      };
+      const rawRates = payload.data?.rates;
+      if (rawRates) {
+        for (const code of CURRENCY_ORDER) {
+          if (code === 'USD') continue;
+          const val = Number(rawRates[code]);
+          if (Number.isFinite(val) && val > 0) {
+            rates[code] = val;
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall through to secondary FX feed
+  }
+
+  // Fallback for any missing currency codes via jsDelivr currency-api
+  const missingCodes = CURRENCY_ORDER.filter((code) => code !== 'USD' && !rates[code]);
+  if (missingCodes.length > 0) {
+    try {
+      const response = await fetch(
+        'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json',
+        { cache: 'no-store' }
+      );
+      if (response.ok) {
+        const payload = (await response.json()) as {
+          usd?: Record<string, number>;
+        };
+        const usdMap = payload.usd;
+        if (usdMap) {
+          for (const code of missingCodes) {
+            const val = Number(usdMap[code.toLowerCase()]);
+            if (Number.isFinite(val) && val > 0) {
+              rates[code] = val;
+            }
+          }
+        }
+      }
+    } catch {
+      // Keep cached/default rates if offline
+    }
+  }
+
+  return rates;
 }
 
 export async function fetchLiveAssetChart(

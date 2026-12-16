@@ -21,8 +21,10 @@ import {
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { THEME, useTonAddress, useTonConnectModal, useTonConnectUI } from '@tonconnect/ui-react';
 import {
+  applyLiveCurrencyRates,
   ASSET_ORDER,
   ASSETS,
+  CURRENCY_ORDER,
   CURRENCY_RATES,
   formatAssetPrice,
   formatCryptoAmount,
@@ -53,6 +55,7 @@ import { MiniSparkline } from './components/MiniSparkline';
 import { PlatinumWavePattern, SilverWavePattern } from './components/SilverWavePattern';
 import { auth } from './firebase';
 import {
+  fetchLiveCurrencyRates,
   fetchLiveTickers,
   LiveChartData,
   mergeLiveTickersIntoAssets,
@@ -285,6 +288,8 @@ export default function App() {
   const [hideZeroAssets, setHideZeroAssets] = useState(false);
   const [copiedHeaderAddress, setCopiedHeaderAddress] = useState(false);
   const [liveAssets, setLiveAssets] = useState<Record<AssetId, AssetConfig>>(ASSETS);
+  const [, setFxRatesTick] = useState(0);
+  const lastFxFetchAtRef = useRef(0);
   const connectedTonAddress = useTonAddress(true);
   const { open: openTonConnectModal } = useTonConnectModal();
   const [, setTonConnectOptions] = useTonConnectUI();
@@ -413,23 +418,56 @@ export default function App() {
       }
     };
 
+    const refreshFxRates = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastFxFetchAtRef.current < 55_000) return;
+      lastFxFetchAtRef.current = now;
+      try {
+        const fx = await fetchLiveCurrencyRates();
+        if (!cancelled && applyLiveCurrencyRates(fx)) {
+          setFxRatesTick((t) => t + 1);
+        }
+      } catch {
+        // Keep cached/default rates if offline
+      }
+    };
+
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
         void refreshTickers();
+        void refreshFxRates();
       }
     };
 
     void refreshTickers();
-    const timer = window.setInterval(refreshTickers, 15_000);
+    void refreshFxRates(true);
+    const tickerTimer = window.setInterval(refreshTickers, 15_000);
+    const fxTimer = window.setInterval(() => void refreshFxRates(true), 60_000);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     window.addEventListener('focus', handleVisibilityOrFocus);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      window.clearInterval(tickerTimer);
+      window.clearInterval(fxTimer);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('focus', handleVisibilityOrFocus);
     };
   }, []);
+
+  useEffect(() => {
+    const now = Date.now();
+    if (now - lastFxFetchAtRef.current < 30_000) return;
+    lastFxFetchAtRef.current = now;
+    let cancelled = false;
+    void fetchLiveCurrencyRates().then((fx) => {
+      if (!cancelled && applyLiveCurrencyRates(fx)) {
+        setFxRatesTick((t) => t + 1);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [wallet.settings.currency]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -1644,11 +1682,15 @@ export default function App() {
   const balanceDecimalPart =
     balanceDotIndex > 0 ? formattedTotalBalance.slice(balanceDotIndex) : '';
 
+  const isLongBalance = !hideBalances && formattedTotalBalance.length > 11;
+
   const renderBalanceCard = () => (
-    <section className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#D0D4DC] via-[#E5E7EC] to-[#C8CCD4] dark:from-[#2F323A] dark:via-[#252A36] dark:to-[#171920] p-5 text-[#181C24] dark:text-white border border-[#9DA4B2]/55 dark:border-white/[0.16] ring-1 ring-inset ring-white/75 dark:ring-white/[0.08] shadow-[0_14px_32px_-12px_rgba(17,24,39,0.20)] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]">
-      {/* Flowing metallic silver guilloché waves in light mode, Platinum obsidian ribbon in dark mode */}
-      <SilverWavePattern />
-      <PlatinumWavePattern />
+    <section className="relative rounded-[24px] bg-gradient-to-br from-[#D0D4DC] via-[#E5E7EC] to-[#C8CCD4] dark:from-[#2F323A] dark:via-[#252A36] dark:to-[#171920] p-5 text-[#181C24] dark:text-white border border-[#9DA4B2]/55 dark:border-white/[0.16] ring-1 ring-inset ring-white/75 dark:ring-white/[0.08] shadow-[0_14px_32px_-12px_rgba(17,24,39,0.20)] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]">
+      {/* Clipped inner background layer so the currency dropdown can overflow cleanly */}
+      <div className="pointer-events-none absolute inset-0 rounded-[24px] overflow-hidden" aria-hidden="true">
+        <SilverWavePattern />
+        <PlatinumWavePattern />
+      </div>
 
       <div className="relative flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
@@ -1669,7 +1711,7 @@ export default function App() {
         </div>
 
         {/* Currency Selector */}
-        <div className="relative">
+        <div className="relative z-20">
           <button
             type="button"
             onClick={() => setShowCurrencyDropdown((v) => !v)}
@@ -1679,8 +1721,8 @@ export default function App() {
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
           {showCurrencyDropdown && (
-            <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-24 rounded-xl bg-white dark:bg-[#1B2230] text-[#111827] dark:text-slate-100 shadow-lg border border-black/[0.06] dark:border-white/[0.1] overflow-hidden">
-              {(['USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => (
+            <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-32 max-h-64 overflow-y-auto rounded-xl bg-white dark:bg-[#1B2230] text-[#111827] dark:text-slate-100 shadow-lg border border-black/[0.06] dark:border-white/[0.1] divide-y divide-black/[0.04] dark:divide-white/[0.05]">
+              {CURRENCY_ORDER.map((code) => (
                 <button
                   key={code}
                   type="button"
@@ -1696,7 +1738,7 @@ export default function App() {
                   }`}
                 >
                   <span>{code}</span>
-                  <span>{CURRENCY_RATES[code].symbol}</span>
+                  <span className="text-[#6B7280] dark:text-slate-400">{CURRENCY_RATES[code].symbol}</span>
                 </button>
               ))}
             </div>
@@ -1705,14 +1747,24 @@ export default function App() {
       </div>
 
       {/* Main Balance Amount with optical integer/decimal hierarchy */}
-      <div className="relative mt-2 font-display font-bold tracking-tight leading-none tabular-nums flex items-baseline">
+      <div className="relative mt-2 font-display font-bold tracking-tight leading-none tabular-nums flex items-baseline flex-wrap">
         {isSkeletonLoading ? (
           <span className="text-[40px] text-[#181C24] dark:text-white">$0.00</span>
         ) : (
           <>
-            <span className="text-[40px] text-[#181C24] dark:text-white">{balanceWholePart}</span>
+            <span
+              className={`${
+                isLongBalance ? 'text-[30px] sm:text-[36px]' : 'text-[40px]'
+              } text-[#181C24] dark:text-white`}
+            >
+              {balanceWholePart}
+            </span>
             {balanceDecimalPart && (
-              <span className="text-[25px] font-semibold text-[#5B6370] dark:text-[#9CA3AF]">
+              <span
+                className={`${
+                  isLongBalance ? 'text-[20px] sm:text-[23px]' : 'text-[25px]'
+                } font-semibold text-[#5B6370] dark:text-[#9CA3AF]`}
+              >
                 {balanceDecimalPart}
               </span>
             )}
@@ -1922,7 +1974,7 @@ export default function App() {
                           {asset.symbol}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5 text-[12.5px] tabular-nums mt-0.5">
+                      <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[12.5px] tabular-nums mt-0.5">
                         <span className="text-[#6B7280] dark:text-slate-400">
                           {formatAssetPrice(asset.priceUsd, currency)}
                         </span>

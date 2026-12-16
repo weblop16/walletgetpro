@@ -2,11 +2,98 @@ import { AssetConfig, AssetId, ChartTimeframe, CurrencyCode, PricePoint } from '
 
 export const ASSET_ORDER: AssetId[] = ['usdt', 'gram', 'btc', 'eth'];
 
+export const CURRENCY_ORDER: CurrencyCode[] = [
+  'USD',
+  'EUR',
+  'GBP',
+  'NGN',
+  'RUB',
+  'IDR',
+  'INR',
+  'PKR',
+  'CAD',
+  'PHP',
+  'ZAR',
+];
+
 export const CURRENCY_RATES: Record<CurrencyCode, { rate: number; symbol: string }> = {
   USD: { rate: 1, symbol: '$' },
-  EUR: { rate: 0.92, symbol: '€' },
-  GBP: { rate: 0.79, symbol: '£' },
+  EUR: { rate: 0.9343, symbol: '€' },
+  GBP: { rate: 0.7831, symbol: '£' },
+  NGN: { rate: 1381.38, symbol: '₦' },
+  RUB: { rate: 83.8, symbol: '₽' },
+  IDR: { rate: 18406.86, symbol: 'Rp' },
+  INR: { rate: 92.14, symbol: '₹' },
+  PKR: { rate: 276.34, symbol: '₨' },
+  CAD: { rate: 1.4447, symbol: 'CA$' },
+  PHP: { rate: 64.06, symbol: '₱' },
+  ZAR: { rate: 17.69, symbol: 'R' },
 };
+
+const FX_CACHE_KEY = 'gram_wallet_fx_rates_v1';
+const FX_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function hydrateCachedCurrencyRates(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = window.localStorage.getItem(FX_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as {
+      updatedAt?: number;
+      rates?: Partial<Record<CurrencyCode, number>>;
+    };
+    if (
+      !parsed ||
+      typeof parsed.updatedAt !== 'number' ||
+      Date.now() - parsed.updatedAt > FX_CACHE_MAX_AGE_MS ||
+      !parsed.rates
+    ) {
+      return;
+    }
+    for (const code of CURRENCY_ORDER) {
+      if (code === 'USD') continue;
+      const val = Number(parsed.rates[code]);
+      if (Number.isFinite(val) && val > 0) {
+        CURRENCY_RATES[code] = { ...CURRENCY_RATES[code], rate: val };
+      }
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+}
+
+hydrateCachedCurrencyRates();
+
+export function applyLiveCurrencyRates(nextRates: Partial<Record<CurrencyCode, number>>): boolean {
+  let changed = false;
+  for (const code of CURRENCY_ORDER) {
+    if (code === 'USD') {
+      CURRENCY_RATES.USD.rate = 1;
+      continue;
+    }
+    const val = Number(nextRates[code]);
+    if (Number.isFinite(val) && val > 0 && CURRENCY_RATES[code].rate !== val) {
+      CURRENCY_RATES[code] = { ...CURRENCY_RATES[code], rate: val };
+      changed = true;
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const snapshot = Object.fromEntries(
+        CURRENCY_ORDER.map((code) => [code, CURRENCY_RATES[code].rate])
+      );
+      window.localStorage.setItem(
+        FX_CACHE_KEY,
+        JSON.stringify({ updatedAt: Date.now(), rates: snapshot })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  return changed;
+}
 
 function buildSeries(
   basePrice: number,
@@ -175,7 +262,7 @@ export function formatFiat(
   hideBalances = false
 ): string {
   if (hideBalances) return '••••';
-  const { rate, symbol } = CURRENCY_RATES[currency];
+  const { rate, symbol } = CURRENCY_RATES[currency] || CURRENCY_RATES.USD;
   const converted = usdAmount * rate;
   const absVal = Math.abs(converted);
   const formatted = new Intl.NumberFormat('en-US', {
@@ -186,7 +273,7 @@ export function formatFiat(
 }
 
 export function formatAssetPrice(usdPrice: number, currency: CurrencyCode): string {
-  const { rate, symbol } = CURRENCY_RATES[currency];
+  const { rate, symbol } = CURRENCY_RATES[currency] || CURRENCY_RATES.USD;
   const converted = usdPrice * rate;
   const fractionDigits = converted < 0.99 ? 3 : 2;
   const formatted = new Intl.NumberFormat('en-US', {

@@ -23,7 +23,8 @@ import {
   useTonConnectUI,
   useTonWallet,
 } from '@tonconnect/ui-react';
-import { CurrencyCode, WalletSettings } from '../types/wallet';
+import { CURRENCY_ORDER, CURRENCY_RATES } from '../data/assets';
+import { WalletSettings } from '../types/wallet';
 import { copyTextToClipboard, triggerHaptic } from '../utils/telegram';
 
 interface ProfileScreenProps {
@@ -41,7 +42,7 @@ interface ProfileScreenProps {
 }
 
 const LANGUAGES = ['English', 'Spanish', 'Russian', 'Portuguese'];
-const CURRENCIES: CurrencyCode[] = ['USD', 'EUR', 'GBP'];
+const CURRENCIES = CURRENCY_ORDER;
 
 const ToggleSwitch: React.FC<{
   checked: boolean;
@@ -450,24 +451,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </div>
             </button>
             {showCurrencyMenu && (
-              <div className="px-4 pb-3 pt-1 flex gap-2 bg-[#F8FAFC] dark:bg-[#10151F] border-t border-black/[0.04] dark:border-white/[0.06]">
-                {CURRENCIES.map((cur) => (
-                  <button
-                    key={cur}
-                    type="button"
-                    onClick={() => {
-                      onUpdateSettings({ currency: cur });
-                      setShowCurrencyMenu(false);
-                    }}
-                    className={`flex-1 h-9 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
-                      settings.currency === cur
-                        ? 'bg-[#2393F8] text-white'
-                        : 'bg-white dark:bg-[#1B2230] text-[#111827] dark:text-slate-200 border border-black/[0.06] dark:border-white/[0.08]'
-                    }`}
-                  >
-                    {cur}
-                  </button>
-                ))}
+              <div className="px-4 py-3 grid grid-cols-3 sm:grid-cols-4 gap-2 bg-[#F8FAFC] dark:bg-[#10151F] border-t border-black/[0.04] dark:border-white/[0.06]">
+                {CURRENCIES.map((cur) => {
+                  const isActive = settings.currency === cur;
+                  return (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => {
+                        onUpdateSettings({ currency: cur });
+                        setShowCurrencyMenu(false);
+                      }}
+                      className={`h-9 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-between gap-1 ${
+                        isActive
+                          ? 'bg-[#2393F8] text-white'
+                          : 'bg-white dark:bg-[#1B2230] text-[#111827] dark:text-slate-200 border border-black/[0.06] dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-[#242E42]'
+                      }`}
+                    >
+                      <span>{cur}</span>
+                      <span className={isActive ? 'text-white/85' : 'text-[#6B7280] dark:text-slate-400'}>
+                        {CURRENCY_RATES[cur].symbol}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

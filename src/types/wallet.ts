@@ -1,6 +1,17 @@
 export type AssetId = 'usdt' | 'gram' | 'btc' | 'eth';
 
-export type CurrencyCode = 'USD' | 'EUR' | 'GBP';
+export type CurrencyCode =
+  | 'USD'
+  | 'EUR'
+  | 'GBP'
+  | 'NGN'
+  | 'RUB'
+  | 'IDR'
+  | 'INR'
+  | 'PKR'
+  | 'CAD'
+  | 'PHP'
+  | 'ZAR';
 
 export type ChartTimeframe = '24H' | '7D' | '1M' | '1Y' | 'ALL';
 
