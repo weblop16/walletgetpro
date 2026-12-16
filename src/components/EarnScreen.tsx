@@ -12,6 +12,7 @@ import { InvitedFriend } from '../types/wallet';
 import {
   buildTelegramReferralCode,
   buildTelegramShareUrl,
+  copyTextToClipboard,
   getInviteLink,
   shareViaTelegramOrBrowser,
   triggerHaptic,
@@ -76,16 +77,33 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   const remainingUsdt = Math.max(0, (maxFriends - count) * 10);
   const progressPct = (count / maxFriends) * 100;
 
+  const copyTimerRef = React.useRef<number | null>(null);
+  const linkTextRef = React.useRef<HTMLDivElement | null>(null);
+
   const handleCopy = async () => {
-    if (!hasInviteLink) return;
-    triggerHaptic('light');
-    try {
-      await navigator.clipboard.writeText(inviteLink);
-    } catch {
-      // Clipboard fallback
+    if (!hasInviteLink || !inviteLink) return;
+    const ok = await copyTextToClipboard(inviteLink);
+    triggerHaptic(ok ? 'success' : 'warning');
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+
+    if (ok) {
+      setCopied(true);
+      setSharedNotice('Referral link copied to clipboard');
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        setSharedNotice('');
+      }, 2000);
+    } else {
+      if (linkTextRef.current && typeof window !== 'undefined') {
+        const range = document.createRange();
+        range.selectNodeContents(linkTextRef.current);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+      setSharedNotice('Tap & hold the referral link above to copy');
+      copyTimerRef.current = window.setTimeout(() => setSharedNotice(''), 3000);
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleInviteFriends = async () => {
@@ -158,7 +176,9 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           <span>
             {count} of {maxFriends} friends
           </span>
-          <span>+{remainingUsdt} USDT to go</span>
+          <span>
+            {count >= maxFriends ? 'USDT withdrawal opening soon' : `+${remainingUsdt} USDT to go`}
+          </span>
         </div>
       </section>
 
@@ -186,18 +206,25 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         </div>
 
         <div className="flex items-center justify-between gap-3">
-          <div className="text-[13.5px] text-[#2393F8] font-medium break-all leading-snug">
+          <div
+            ref={linkTextRef}
+            onClick={() => void handleCopy()}
+            className="text-[13.5px] text-[#2393F8] font-medium break-all leading-snug select-all cursor-pointer"
+          >
             {inviteLink}
           </div>
           <button
             type="button"
-            onClick={handleCopy}
+            onClick={() => void handleCopy()}
             className="w-10 h-10 rounded-full bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             aria-label="Copy invite link"
           >
             {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
           </button>
         </div>
+        {copied && (
+          <div className="text-xs font-medium text-emerald-600">Referral link copied</div>
+        )}
         <div className="text-[11.5px] text-[#6B7280]">
           Connected bot: <span className="font-semibold text-[#111827]">@{telegramBotUsername}</span> · Code:{' '}
           <span className="font-mono text-[#111827]">{effectiveCode}</span>

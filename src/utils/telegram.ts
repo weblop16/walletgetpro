@@ -513,6 +513,102 @@ export function triggerHaptic(
   }
 }
 
+function execCommandCopy(text: string): boolean {
+  if (typeof document === 'undefined' || !document.body) return false;
+  const activeEl = document.activeElement as HTMLElement | null;
+  const scrollX = typeof window !== 'undefined' ? window.scrollX : 0;
+  const scrollY = typeof window !== 'undefined' ? window.scrollY : 0;
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.inputMode = 'none';
+  textarea.setAttribute('aria-hidden', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '0';
+  textarea.style.left = '0';
+  textarea.style.width = '2em';
+  textarea.style.height = '2em';
+  textarea.style.padding = '0';
+  textarea.style.border = 'none';
+  textarea.style.outline = 'none';
+  textarea.style.boxShadow = 'none';
+  textarea.style.background = 'transparent';
+  textarea.style.opacity = '0';
+  textarea.style.fontSize = '16px';
+  textarea.style.pointerEvents = 'none';
+
+  document.body.appendChild(textarea);
+
+  let succeeded = false;
+  try {
+    const isIos =
+      typeof navigator !== 'undefined' &&
+      (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
+    if (isIos) {
+      textarea.contentEditable = 'true';
+      textarea.readOnly = false;
+      textarea.focus({ preventScroll: true });
+      const range = document.createRange();
+      range.selectNodeContents(textarea);
+      const selection = window.getSelection();
+      if (selection) {
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      textarea.setSelectionRange(0, text.length);
+    } else {
+      textarea.setAttribute('readonly', '');
+      textarea.focus({ preventScroll: true });
+      textarea.select();
+      textarea.setSelectionRange(0, text.length);
+    }
+
+    succeeded = document.execCommand('copy');
+  } catch {
+    succeeded = false;
+  } finally {
+    try {
+      window.getSelection()?.removeAllRanges();
+    } catch {
+      // Ignore selection cleanup error
+    }
+    if (textarea.parentNode) {
+      textarea.parentNode.removeChild(textarea);
+    }
+    if (activeEl && typeof activeEl.focus === 'function') {
+      try {
+        activeEl.focus({ preventScroll: true });
+      } catch {
+        // Ignore focus restore error
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo(scrollX, scrollY);
+    }
+  }
+
+  return succeeded;
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+
+  const copiedSynchronously = execCommandCopy(text);
+
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      return copiedSynchronously;
+    }
+  }
+
+  return copiedSynchronously;
+}
+
 export async function shareViaTelegramOrBrowser(
   url: string,
   text: string
@@ -532,10 +628,6 @@ export async function shareViaTelegramOrBrowser(
     }
   }
 
-  try {
-    await navigator.clipboard.writeText(url || text);
-  } catch {
-    // Ignore clipboard rejection
-  }
+  await copyTextToClipboard(url || text);
   return 'copied';
 }

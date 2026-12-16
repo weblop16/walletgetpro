@@ -13,7 +13,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ASSETS } from '../data/assets';
 import { AssetId } from '../types/wallet';
 import { AssetIcon } from './AssetIcons';
-import { shareViaTelegramOrBrowser, triggerHaptic } from '../utils/telegram';
+import {
+  copyTextToClipboard,
+  shareViaTelegramOrBrowser,
+  triggerHaptic,
+} from '../utils/telegram';
 
 interface ReceiveScreenProps {
   initialAssetId: AssetId;
@@ -33,21 +37,37 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
 
   const asset = ASSETS[selectedAsset];
 
+  const copyTimerRef = React.useRef<number | null>(null);
+  const addressTextRef = React.useRef<HTMLDivElement | null>(null);
+  const [copyHint, setCopyHint] = useState('');
+
   const handleSelectAsset = (id: AssetId) => {
     setSelectedAsset(id);
     setDropdownOpen(false);
     setCopied(false);
+    setCopyHint('');
   };
 
   const handleCopyAddress = async () => {
-    triggerHaptic('light');
-    try {
-      await navigator.clipboard.writeText(asset.address);
-    } catch {
-      // Fallback silently if clipboard permission denied
+    const ok = await copyTextToClipboard(asset.address);
+    triggerHaptic(ok ? 'success' : 'warning');
+    if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+
+    if (ok) {
+      setCopied(true);
+      setCopyHint('');
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
+    } else {
+      if (addressTextRef.current && typeof window !== 'undefined') {
+        const range = document.createRange();
+        range.selectNodeContents(addressTextRef.current);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+      }
+      setCopyHint('Tap & hold the address above to copy');
+      copyTimerRef.current = window.setTimeout(() => setCopyHint(''), 3000);
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleShareDetails = async () => {
@@ -181,12 +201,16 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
       <div className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
         <div className="text-[13px] font-medium text-[#6B7280]">Address</div>
         <div className="mt-1.5 flex items-center justify-between gap-3">
-          <div className="text-[14px] font-mono text-[#111827] break-all leading-relaxed">
+          <div
+            ref={addressTextRef}
+            onClick={() => void handleCopyAddress()}
+            className="text-[14px] font-mono text-[#111827] break-all leading-relaxed select-all cursor-pointer"
+          >
             {asset.address}
           </div>
           <button
             type="button"
-            onClick={handleCopyAddress}
+            onClick={() => void handleCopyAddress()}
             className="w-10 h-10 rounded-full bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             aria-label="Copy wallet address"
           >
@@ -194,6 +218,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
           </button>
         </div>
         {copied && <div className="mt-1.5 text-xs font-medium text-emerald-600">Address copied</div>}
+        {copyHint && <div className="mt-1.5 text-xs font-medium text-[#2393F8]">{copyHint}</div>}
       </div>
 
       {/* Deposit Info Card */}

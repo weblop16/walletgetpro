@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronUp, Gift, Lock, ScanLine } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Gift, Lock, ScanLine } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ASSET_ORDER, ASSETS, formatCryptoAmount, formatFiat } from '../data/assets';
 import { AssetConfig, AssetId, CurrencyCode } from '../types/wallet';
@@ -51,6 +51,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const [step, setStep] = useState<'form' | 'confirm' | 'success'>('form');
   const [isSending, setIsSending] = useState(false);
   const [showAlmostThereSheet, setShowAlmostThereSheet] = useState(false);
+  const [showOpenSoonSheet, setShowOpenSoonSheet] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [statusNotice, setStatusNotice] = useState('');
@@ -77,8 +78,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const numericAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
   const remainingFriends = Math.max(0, 15 - invitedFriendsCount);
   const isUsdtBonusLocked = selectedAsset === 'usdt' && remainingFriends > 0;
+  const isUsdtOpeningSoon = selectedAsset === 'usdt' && remainingFriends === 0;
 
-  const totalRequired = isUsdtBonusLocked ? numericAmount : numericAmount + asset.fee;
+  const totalRequired =
+    isUsdtBonusLocked || isUsdtOpeningSoon ? numericAmount : numericAmount + asset.fee;
   const hasInsufficient = numericAmount > 0 && totalRequired > balance + 1e-9;
   const isAddressValid = toAddress.trim().length >= 8;
   const canContinue = isAddressValid && numericAmount > 0 && !hasInsufficient && !isSending;
@@ -120,7 +123,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   };
 
   const handleMax = () => {
-    if (isUsdtBonusLocked) {
+    if (isUsdtBonusLocked || isUsdtOpeningSoon) {
       const formatted = Number(balance.toFixed(asset.decimals)).toString();
       setAmountInput(formatted);
       setStatusNotice('');
@@ -138,6 +141,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   };
 
   const handleContinueClick = () => {
+    if (isUsdtOpeningSoon) {
+      setShowOpenSoonSheet(true);
+      return;
+    }
     if (!canContinue) return;
     if (isUsdtBonusLocked) {
       setIsSending(true);
@@ -459,20 +466,45 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </span>
           </div>
 
+          {isUsdtOpeningSoon && (
+            <div className="rounded-[18px] bg-[#EBF5FF] border border-[#2393F8]/20 px-4 py-3 flex items-start gap-3">
+              <Clock className="w-5 h-5 text-[#2393F8] shrink-0 mt-0.5" />
+              <div className="text-[13px] leading-snug">
+                <div className="font-semibold text-[#111827]">
+                  USDT withdrawal opening soon
+                </div>
+                <div className="text-[#4B5563] mt-0.5">
+                  You&apos;ve reached 15 referrals and qualified. USDT withdrawals will open soon.
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Continue / Sending Button */}
           <button
             type="button"
-            disabled={!canContinue}
+            disabled={!isUsdtOpeningSoon && !canContinue}
             onClick={handleContinueClick}
-            className={`w-full h-[52px] rounded-[14px] font-semibold text-[16px] transition-all flex items-center justify-center ${
+            className={`w-full h-[52px] rounded-[14px] font-semibold text-[16px] transition-all flex items-center justify-center gap-2 ${
               isSending
                 ? 'bg-[#74BDFC] text-white cursor-wait'
+                : isUsdtOpeningSoon
+                ? 'bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] cursor-pointer border border-[#2393F8]/20'
                 : canContinue
                 ? 'bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white cursor-pointer shadow-sm'
                 : 'bg-[#E5E7EB] text-[#9CA3AF] cursor-not-allowed'
             }`}
           >
-            {isSending ? 'Sending...' : 'Continue'}
+            {isUsdtOpeningSoon ? (
+              <>
+                <Clock className="w-4 h-4" />
+                <span>Opening soon</span>
+              </>
+            ) : isSending ? (
+              'Sending...'
+            ) : (
+              'Continue'
+            )}
           </button>
 
           {/* Almost There Bottom Sheet (00:05 - 00:06) */}
@@ -528,6 +560,54 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                       className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] hover:text-[#111827] hover:bg-slate-50 transition-colors cursor-pointer"
                     >
                       Close
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Opening Soon Bottom Sheet (when 15+ referrals reached) */}
+          <AnimatePresence>
+            {showOpenSoonSheet && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+                onClick={() => setShowOpenSoonSheet(false)}
+              >
+                <motion.div
+                  initial={{ y: '100%' }}
+                  animate={{ y: 0 }}
+                  exit={{ y: '100%' }}
+                  transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md bg-white rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 shadow-2xl text-center"
+                >
+                  <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-5" />
+
+                  <div className="w-14 h-14 rounded-full bg-[#EBF5FF] text-[#2393F8] flex items-center justify-center mx-auto">
+                    <Clock className="w-7 h-7" />
+                  </div>
+
+                  <h3 className="mt-4 font-display text-[22px] font-bold text-[#111827]">
+                    Opening soon
+                  </h3>
+
+                  <p className="mt-2.5 text-[15px] text-[#6B7280] leading-relaxed max-w-[320px] mx-auto">
+                    You&apos;ve reached 15 referrals! USDT withdrawal is qualified and will be open
+                    soon.
+                  </p>
+
+                  <div className="mt-6 space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowOpenSoonSheet(false)}
+                      className="w-full h-[50px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all cursor-pointer"
+                    >
+                      Got it
                     </button>
                   </div>
                 </motion.div>
