@@ -86,7 +86,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] text-[#111827] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] hover:bg-black/[0.1] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
@@ -99,20 +99,22 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
         <button
           type="button"
           onClick={() => setDropdownOpen((o) => !o)}
-          className="w-full bg-white rounded-[20px] px-4 py-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#FAFAFB] transition-colors"
+          className="w-full bg-white dark:bg-[#151B26] rounded-[20px] px-4 py-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#FAFAFB] dark:hover:bg-[#19202D] transition-colors"
         >
           <div className="flex items-center gap-3 min-w-0">
             <AssetIcon assetId={selectedAsset} size={38} />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="text-[16px] font-semibold text-[#111827]">{asset.name}</span>
+                <span className="text-[16px] font-semibold text-[#111827] dark:text-slate-100">
+                  {asset.name}
+                </span>
                 {dropdownOpen ? (
-                  <ChevronUp className="w-4 h-4 text-[#6B7280]" />
+                  <ChevronUp className="w-4 h-4 text-[#6B7280] dark:text-slate-400" />
                 ) : (
-                  <ChevronDown className="w-4 h-4 text-[#6B7280]" />
+                  <ChevronDown className="w-4 h-4 text-[#6B7280] dark:text-slate-400" />
                 )}
               </div>
-              <div className="text-[13px] text-[#6B7280]">{asset.network}</div>
+              <div className="text-[13px] text-[#6B7280] dark:text-slate-400">{asset.network}</div>
             </div>
           </div>
         </button>
@@ -124,7 +126,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.98 }}
               transition={{ duration: 0.15 }}
-              className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 bg-white rounded-[20px] shadow-xl border border-black/[0.06] overflow-hidden divide-y divide-black/[0.04]"
+              className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 bg-white dark:bg-[#1B2230] rounded-[20px] shadow-xl border border-black/[0.06] dark:border-white/[0.1] overflow-hidden divide-y divide-black/[0.04] dark:divide-white/[0.06]"
             >
               {(['gram', 'usdt', 'btc', 'eth'] as AssetId[]).map((id) => {
                 const item = ASSETS[id];
@@ -134,14 +136,18 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
                     key={id}
                     type="button"
                     onClick={() => handleSelectAsset(id)}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] transition-colors cursor-pointer text-left"
+                    className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3">
                       <AssetIcon assetId={id} size={34} />
-                      <span className="text-[15px] font-medium text-[#111827]">{item.name}</span>
+                      <span className="text-[15px] font-medium text-[#111827] dark:text-slate-100">
+                        {item.name}
+                      </span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-[13px] text-[#6B7280]">{item.network}</span>
+                      <span className="text-[13px] text-[#6B7280] dark:text-slate-400">
+                        {item.network}
+                      </span>
                       {isSelected && <Check className="w-4 h-4 text-[#2393F8]" />}
                     </div>
                   </button>
@@ -153,7 +159,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
       </div>
 
       {/* QR Code Card with Centered Asset Icon */}
-      <div className="bg-white rounded-[24px] p-6 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] flex flex-col items-center justify-center">
+      <div className="bg-white dark:bg-[#151B26] rounded-[24px] p-6 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] flex flex-col items-center justify-center">
         {selectedAsset === 'btc' ? (
           <div className="inline-flex items-center justify-center p-1 bg-white rounded-2xl">
             <img
@@ -190,58 +196,76 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
       </div>
 
       {/* Address Card */}
-      <div className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
-        <div className="text-[13px] font-medium text-[#6B7280]">Address</div>
+      <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
+        <div className="text-[13px] font-medium text-[#6B7280] dark:text-slate-400">Address</div>
         <div className="mt-1.5 flex items-center justify-between gap-3">
           <div
             ref={addressTextRef}
             onClick={() => void handleCopyAddress()}
-            className="text-[14px] font-mono text-[#111827] break-all leading-relaxed select-all cursor-pointer"
+            className="text-[14px] font-mono text-[#111827] dark:text-slate-100 break-all leading-relaxed select-all cursor-pointer"
           >
             {asset.address}
           </div>
           <button
             type="button"
             onClick={() => void handleCopyAddress()}
-            className="w-10 h-10 rounded-full bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            className="w-10 h-10 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             aria-label="Copy wallet address"
           >
-            {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+            {copied ? (
+              <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Copy className="w-4 h-4" />
+            )}
           </button>
         </div>
-        {copied && <div className="mt-1.5 text-xs font-medium text-emerald-600">Address copied</div>}
-        {copyHint && <div className="mt-1.5 text-xs font-medium text-[#2393F8]">{copyHint}</div>}
+        {copied && (
+          <div className="mt-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            Address copied
+          </div>
+        )}
+        {copyHint && (
+          <div className="mt-1.5 text-xs font-medium text-[#2393F8] dark:text-[#60B4FF]">
+            {copyHint}
+          </div>
+        )}
       </div>
 
       {/* Deposit Info Card */}
-      <div className="bg-white rounded-[20px] px-4 py-1 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] divide-y divide-black/[0.05]">
+      <div className="bg-white dark:bg-[#151B26] rounded-[20px] px-4 py-1 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06]">
         <div className="py-3.5 flex items-center justify-between text-[14px]">
-          <span className="text-[#6B7280]">Network</span>
-          <span className="font-semibold text-[#111827]">{asset.network}</span>
+          <span className="text-[#6B7280] dark:text-slate-400">Network</span>
+          <span className="font-semibold text-[#111827] dark:text-slate-100">{asset.network}</span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14px]">
-          <span className="text-[#6B7280]">Minimum deposit</span>
-          <span className="font-semibold text-[#111827] tabular-nums">
+          <span className="text-[#6B7280] dark:text-slate-400">Minimum deposit</span>
+          <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
             {asset.minDeposit.toFixed(selectedAsset === 'btc' ? 4 : selectedAsset === 'eth' ? 3 : 2)}{' '}
             {asset.symbol}
           </span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14px]">
-          <span className="text-[#6B7280]">Arrival</span>
-          <span className="font-semibold text-[#111827]">{asset.arrivalText}</span>
+          <span className="text-[#6B7280] dark:text-slate-400">Arrival</span>
+          <span className="font-semibold text-[#111827] dark:text-slate-100">
+            {asset.arrivalText}
+          </span>
         </div>
       </div>
 
       {/* Warning Card */}
       {asset.warningText && (
-        <div className="rounded-[18px] bg-[#FEF9E7] border border-[#FDE68A]/80 px-4 py-3.5 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
-          <p className="text-[13px] text-[#78350F] leading-snug">{asset.warningText}</p>
+        <div className="rounded-[18px] bg-[#FEF9E7] dark:bg-amber-500/10 border border-[#FDE68A]/80 dark:border-amber-400/25 px-4 py-3.5 flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-[#D97706] dark:text-amber-400 shrink-0 mt-0.5" />
+          <p className="text-[13px] text-[#78350F] dark:text-amber-200 leading-snug">
+            {asset.warningText}
+          </p>
         </div>
       )}
 
       {sharedFeedback && (
-        <div className="text-center text-xs font-medium text-[#2393F8]">{sharedFeedback}</div>
+        <div className="text-center text-xs font-medium text-[#2393F8] dark:text-[#60B4FF]">
+          {sharedFeedback}
+        </div>
       )}
 
       {/* Primary Share Action */}

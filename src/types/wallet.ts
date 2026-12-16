@@ -74,6 +74,7 @@ export interface WalletSettings {
   currency: CurrencyCode;
   hideBalances: boolean;
   language: string;
+  theme?: 'light' | 'dark';
   faceId: boolean;
   transactionPin: boolean;
   pinCode: string;

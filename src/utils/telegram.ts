@@ -172,6 +172,18 @@ export function buildTelegramReferralCode(telegramId: number | string): string {
   return clean ? `ref_tg_${clean}` : '';
 }
 
+export function applyTelegramThemeColors(isDark: boolean): void {
+  const tg = getTelegramWebApp();
+  if (!tg) return;
+  try {
+    tg.setHeaderColor?.(isDark ? '#0B0F17' : '#F3F4F6');
+    tg.setBackgroundColor?.(isDark ? '#0B0F17' : '#F3F4F6');
+    tg.setBottomBarColor?.(isDark ? '#111622' : '#FFFFFF');
+  } catch {
+    // Ignore unsupported methods on older Telegram clients
+  }
+}
+
 export function initTelegramWebApp(): void {
   const tg = getTelegramWebApp();
   if (!tg) return;
@@ -179,9 +191,7 @@ export function initTelegramWebApp(): void {
     tg.ready();
     tg.expand();
     tg.disableVerticalSwipes?.();
-    tg.setHeaderColor?.('#F3F4F6');
-    tg.setBackgroundColor?.('#F3F4F6');
-    tg.setBottomBarColor?.('#FFFFFF');
+    applyTelegramThemeColors(false);
   } catch {
     // Ignore unsupported methods on older Telegram clients
   }

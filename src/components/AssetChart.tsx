@@ -90,7 +90,7 @@ export const AssetChart: React.FC<AssetChartProps> = ({
         }`}
       >
         {activePoint && activeCoord && (
-          <div className="absolute top-0 left-0 z-10 pointer-events-none text-xs font-medium text-[#374151] bg-white/90 backdrop-blur-sm px-2 py-0.5 rounded-md border border-black/[0.06] shadow-xs tabular-nums">
+          <div className="absolute top-0 left-0 z-10 pointer-events-none text-xs font-medium text-[#374151] dark:text-slate-200 bg-white/90 dark:bg-[#1B2230]/95 backdrop-blur-sm px-2 py-0.5 rounded-md border border-black/[0.06] dark:border-white/[0.1] shadow-xs tabular-nums">
             {formatAssetPrice(activePoint.price, currency)} · {activePoint.label}
           </div>
         )}
@@ -152,7 +152,7 @@ export const AssetChart: React.FC<AssetChartProps> = ({
       </div>
 
       {/* Timeframe Tabs */}
-      <div className="mt-3 grid grid-cols-5 gap-1 p-1 rounded-xl bg-[#F3F4F6]">
+      <div className="mt-3 grid grid-cols-5 gap-1 p-1 rounded-xl bg-[#F3F4F6] dark:bg-[#0D121B]">
         {TIMEFRAMES.map((tf) => {
           const active = tf === timeframe;
           return (
@@ -162,8 +162,8 @@ export const AssetChart: React.FC<AssetChartProps> = ({
               onClick={() => onTimeframeChange(tf)}
               className={`h-8 rounded-lg text-[13px] font-medium transition-all cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'bg-white text-[#111827] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#6B7280] hover:text-[#111827]'
+                  ? 'bg-white dark:bg-[#1C2434] text-[#111827] dark:text-slate-100 shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none'
+                  : 'text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-200'
               }`}
             >
               {tf}

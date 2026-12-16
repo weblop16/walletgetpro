@@ -36,13 +36,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   if (isCreating) {
     return (
       <MotionConfig reducedMotion="user">
-        <div className="min-h-screen bg-white relative overflow-hidden flex flex-col items-center justify-center p-6">
+        <div className="min-h-screen bg-white dark:bg-[#0B0F17] relative overflow-hidden flex flex-col items-center justify-center p-6">
           {/* Subtle ambient radial wash */}
           <motion.div
             initial={{ opacity: 0, scale: 0.7 }}
             animate={{ opacity: 1, scale: 1.15 }}
             transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-            className="pointer-events-none absolute w-72 h-72 rounded-full bg-[#EBF5FF] blur-3xl"
+            className="pointer-events-none absolute w-72 h-72 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 blur-3xl"
             aria-hidden="true"
           />
 
@@ -53,13 +53,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               initial={{ opacity: 0, y: 12, rotateX: 25, transformPerspective: 800 }}
               animate={{ opacity: 1, y: 0, rotateX: 0 }}
               transition={{ duration: 0.45, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-1 font-display text-[28px] font-bold tracking-tight text-[#111827]"
+              className="mt-1 font-display text-[28px] font-bold tracking-tight text-[#111827] dark:text-slate-100"
             >
               <span className="text-[#2393F8]">AI</span> Wallet
             </motion.div>
 
             {/* Sleek compositor-only progress sweep */}
-            <div className="mt-4 w-32 h-1 rounded-full bg-[#EBF5FF] overflow-hidden">
+            <div className="mt-4 w-32 h-1 rounded-full bg-[#EBF5FF] dark:bg-white/10 overflow-hidden">
               <motion.div
                 initial={{ x: '-100%' }}
                 animate={{ x: '100%' }}
@@ -75,7 +75,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F5F6F8] flex flex-col pt-4 overflow-hidden">
+      <div className="min-h-screen bg-[#F5F6F8] dark:bg-[#0B0F17] flex flex-col pt-4 overflow-hidden">
         {/* Main Content */}
         <main className="flex-1 w-full max-w-lg mx-auto px-5 pb-6 flex flex-col justify-between">
           {/* Centered 3D Hero Brand Area */}
@@ -101,7 +101,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 <span className="bg-gradient-to-r from-[#166FE5] via-[#2393F8] to-[#38A9FF] bg-clip-text text-transparent">
                   AI
                 </span>{' '}
-                <span className="text-[#111827]">Wallet</span>
+                <span className="text-[#111827] dark:text-slate-100">Wallet</span>
               </motion.h1>
             </div>
 
@@ -109,7 +109,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.4, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-2.5 text-[16px] text-[#6B7280] font-normal max-w-[280px] text-balance"
+              className="mt-2.5 text-[16px] text-[#6B7280] dark:text-slate-400 font-normal max-w-[280px] text-balance"
             >
               Your crypto wallet inside Telegram
             </motion.p>
@@ -122,17 +122,17 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
             transition={{ duration: 0.46, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
             className="w-full space-y-5"
           >
-            <div className="bg-white rounded-2xl p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] border border-black/[0.04] flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-full bg-[#EBF5FF] flex items-center justify-center shrink-0">
+            <div className="bg-white dark:bg-[#151B26] rounded-2xl p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 flex items-center justify-center shrink-0">
                 <Gift className="w-5 h-5 text-[#2393F8]" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-[15px] font-semibold text-[#111827] leading-snug">
+                <h2 className="text-[15px] font-semibold text-[#111827] dark:text-slate-100 leading-snug">
                   Welcome bonus
                 </h2>
-                <p className="text-[13.5px] text-[#6B7280] leading-snug mt-0.5">
+                <p className="text-[13.5px] text-[#6B7280] dark:text-slate-400 leading-snug mt-0.5">
                   Create a wallet and get{' '}
-                  <strong className="font-semibold text-[#111827]">500 to 1,000 USDT</strong>{' '}
+                  <strong className="font-semibold text-[#111827] dark:text-slate-100">500 to 1,000 USDT</strong>{' '}
                   credited straight to your balance.
                 </p>
               </div>

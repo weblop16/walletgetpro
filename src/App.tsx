@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { useTonAddress, useTonConnectModal } from '@tonconnect/ui-react';
+import { THEME, useTonAddress, useTonConnectModal, useTonConnectUI } from '@tonconnect/ui-react';
 import {
   ASSET_ORDER,
   ASSETS,
@@ -50,6 +50,7 @@ import { ProfileScreen } from './components/ProfileScreen';
 import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
 import { MiniSparkline } from './components/MiniSparkline';
+import { PlatinumWavePattern, SilverWavePattern } from './components/SilverWavePattern';
 import { auth } from './firebase';
 import {
   fetchLiveTickers,
@@ -75,6 +76,7 @@ import {
   TelegramBotPublicConfig,
 } from './services/telegramReferralService';
 import {
+  applyTelegramThemeColors,
   buildTelegramReferralCode,
   clearPendingInviteProof,
   copyTextToClipboard,
@@ -190,6 +192,7 @@ function createInitialWalletState(hasWallet = false): WalletState {
       currency: 'USD',
       hideBalances: false,
       language: 'English',
+      theme: 'light',
       faceId: false,
       transactionPin: false,
       pinCode: '1234',
@@ -284,6 +287,7 @@ export default function App() {
   const [liveAssets, setLiveAssets] = useState<Record<AssetId, AssetConfig>>(ASSETS);
   const connectedTonAddress = useTonAddress(true);
   const { open: openTonConnectModal } = useTonConnectModal();
+  const [, setTonConnectOptions] = useTonConnectUI();
 
   const [authReady, setAuthReady] = useState(false);
   const [cloudUser, setCloudUser] = useState<FirebaseUser | null>(null);
@@ -336,8 +340,24 @@ export default function App() {
   const writeAccessPromptedRef = useRef(false);
   const isTelegramSyncInFlightRef = useRef(false);
 
+  const isDarkMode = wallet.settings.theme === 'dark';
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', isDarkMode);
+    }
+    applyTelegramThemeColors(isDarkMode);
+    setTonConnectOptions({
+      uiPreferences: {
+        theme: isDarkMode ? THEME.DARK : THEME.LIGHT,
+        borderRadius: 'm',
+      },
+    });
+  }, [isDarkMode, setTonConnectOptions]);
+
   useEffect(() => {
     initTelegramWebApp();
+    applyTelegramThemeColors(walletRef.current.settings.theme === 'dark');
     void consumeCloudAuthRedirect();
     const freshTg = getTelegramProfile();
     setTgProfile(freshTg);
@@ -1625,20 +1645,14 @@ export default function App() {
     balanceDotIndex > 0 ? formattedTotalBalance.slice(balanceDotIndex) : '';
 
   const renderBalanceCard = () => (
-    <section className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#2096FC] via-[#1778E6] to-[#0D53B8] p-5 text-white ring-1 ring-inset ring-white/20 shadow-[0_18px_38px_-14px_rgba(18,104,214,0.52)]">
-      {/* Subtle layered glass sheen */}
-      <div
-        className="pointer-events-none absolute -top-16 -right-12 w-52 h-52 rounded-full bg-white/14 blur-2xl"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute -bottom-20 -left-10 w-44 h-44 rounded-full bg-[#38BDF8]/20 blur-2xl"
-        aria-hidden="true"
-      />
+    <section className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#D0D4DC] via-[#E5E7EC] to-[#C8CCD4] dark:from-[#2F323A] dark:via-[#252A36] dark:to-[#171920] p-5 text-[#181C24] dark:text-white border border-[#9DA4B2]/55 dark:border-white/[0.16] ring-1 ring-inset ring-white/75 dark:ring-white/[0.08] shadow-[0_14px_32px_-12px_rgba(17,24,39,0.20)] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]">
+      {/* Flowing metallic silver guilloché waves in light mode, Platinum obsidian ribbon in dark mode */}
+      <SilverWavePattern />
+      <PlatinumWavePattern />
 
       <div className="relative flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <span className="text-[13.5px] font-medium text-white/85">Total balance</span>
+          <span className="text-[13.5px] font-medium text-[#4B5563] dark:text-slate-300/85">Total balance</span>
           <button
             type="button"
             onClick={() =>
@@ -1647,7 +1661,7 @@ export default function App() {
                 settings: { ...prev.settings, hideBalances: !prev.settings.hideBalances },
               }))
             }
-            className="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center text-white/85 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full hover:bg-black/[0.06] dark:hover:bg-white/10 flex items-center justify-center text-[#4B5563] dark:text-slate-300/85 transition-colors cursor-pointer"
             aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
           >
             {hideBalances ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -1659,13 +1673,13 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowCurrencyDropdown((v) => !v)}
-            className="h-7 px-2.5 rounded-full bg-white/18 hover:bg-white/25 border border-white/15 text-white text-[12px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-7 px-2.5 rounded-full bg-white/55 hover:bg-white/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-[#6B7280]/25 dark:border-white/[0.16] text-[#181C24] dark:text-slate-100 text-[12px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap backdrop-blur-xs"
           >
             <span>{currency}</span>
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
           {showCurrencyDropdown && (
-            <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-24 rounded-xl bg-white text-[#111827] shadow-lg border border-black/[0.06] overflow-hidden">
+            <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-24 rounded-xl bg-white dark:bg-[#1B2230] text-[#111827] dark:text-slate-100 shadow-lg border border-black/[0.06] dark:border-white/[0.1] overflow-hidden">
               {(['USD', 'EUR', 'GBP'] as CurrencyCode[]).map((code) => (
                 <button
                   key={code}
@@ -1677,8 +1691,8 @@ export default function App() {
                     }));
                     setShowCurrencyDropdown(false);
                   }}
-                  className={`w-full px-3 py-2 text-left text-xs font-semibold hover:bg-slate-50 transition-colors cursor-pointer flex items-center justify-between ${
-                    currency === code ? 'text-[#2393F8]' : 'text-[#111827]'
+                  className={`w-full px-3 py-2 text-left text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer flex items-center justify-between ${
+                    currency === code ? 'text-[#2393F8] dark:text-[#60B4FF]' : 'text-[#111827] dark:text-slate-100'
                   }`}
                 >
                   <span>{code}</span>
@@ -1693,12 +1707,12 @@ export default function App() {
       {/* Main Balance Amount with optical integer/decimal hierarchy */}
       <div className="relative mt-2 font-display font-bold tracking-tight leading-none tabular-nums flex items-baseline">
         {isSkeletonLoading ? (
-          <span className="text-[40px]">$0.00</span>
+          <span className="text-[40px] text-[#181C24] dark:text-white">$0.00</span>
         ) : (
           <>
-            <span className="text-[40px]">{balanceWholePart}</span>
+            <span className="text-[40px] text-[#181C24] dark:text-white">{balanceWholePart}</span>
             {balanceDecimalPart && (
-              <span className="text-[25px] font-semibold text-white/80">
+              <span className="text-[25px] font-semibold text-[#5B6370] dark:text-[#9CA3AF]">
                 {balanceDecimalPart}
               </span>
             )}
@@ -1707,7 +1721,7 @@ export default function App() {
       </div>
 
       {/* 24h Performance */}
-      <div className="relative mt-2 flex items-center gap-1.5 text-[13px] font-medium text-white/85 tabular-nums">
+      <div className="relative mt-2 flex items-center gap-1.5 text-[13px] font-medium text-[#374151] dark:text-slate-300/90 tabular-nums">
         {isSkeletonLoading ? (
           <span>+$0.00 (0.00%) today</span>
         ) : hideBalances ? (
@@ -1720,7 +1734,7 @@ export default function App() {
               {portfolio24hPct >= 0 ? '+' : ''}
               {portfolio24hPct.toFixed(2)}%)
             </span>
-            <span className="text-white/65">today</span>
+            <span className="text-[#6B7280] dark:text-slate-400">today</span>
           </>
         )}
       </div>
@@ -1732,10 +1746,10 @@ export default function App() {
           onClick={() => handleOpenSend('usdt')}
           className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-[15px] bg-white/18 group-hover:bg-white/26 group-active:scale-95 border border-white/15 flex items-center justify-center transition-all">
+          <span className="w-11 h-11 rounded-[15px] bg-white/60 group-hover:bg-white/85 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-black/[0.07] dark:border-white/[0.14] shadow-[0_1px_2px_rgba(16,24,40,0.06)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs">
             <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.2} />
           </span>
-          <span className="text-[12px] font-medium text-white/95 whitespace-nowrap">Send</span>
+          <span className="text-[12px] font-medium text-[#1F2937] dark:text-slate-200 whitespace-nowrap">Send</span>
         </button>
 
         <button
@@ -1743,10 +1757,10 @@ export default function App() {
           onClick={() => handleOpenReceive('gram')}
           className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-[15px] bg-white/18 group-hover:bg-white/26 group-active:scale-95 border border-white/15 flex items-center justify-center transition-all">
+          <span className="w-11 h-11 rounded-[15px] bg-white/60 group-hover:bg-white/85 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-black/[0.07] dark:border-white/[0.14] shadow-[0_1px_2px_rgba(16,24,40,0.06)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs">
             <ArrowDown className="w-[18px] h-[18px]" strokeWidth={2.2} />
           </span>
-          <span className="text-[12px] font-medium text-white/95 whitespace-nowrap">Receive</span>
+          <span className="text-[12px] font-medium text-[#1F2937] dark:text-slate-200 whitespace-nowrap">Receive</span>
         </button>
 
         <button
@@ -1758,10 +1772,10 @@ export default function App() {
           }}
           className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-[15px] bg-white/18 group-hover:bg-white/26 group-active:scale-95 border border-white/15 flex items-center justify-center transition-all">
+          <span className="w-11 h-11 rounded-[15px] bg-white/60 group-hover:bg-white/85 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-black/[0.07] dark:border-white/[0.14] shadow-[0_1px_2px_rgba(16,24,40,0.06)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs">
             <Clock className="w-[18px] h-[18px]" strokeWidth={2.1} />
           </span>
-          <span className="text-[12px] font-medium text-white/95 whitespace-nowrap">History</span>
+          <span className="text-[12px] font-medium text-[#1F2937] dark:text-slate-200 whitespace-nowrap">History</span>
         </button>
 
         <button
@@ -1773,10 +1787,10 @@ export default function App() {
           }}
           className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-[15px] bg-white/18 group-hover:bg-white/26 group-active:scale-95 border border-white/15 flex items-center justify-center transition-all">
+          <span className="w-11 h-11 rounded-[15px] bg-white/60 group-hover:bg-white/85 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-black/[0.07] dark:border-white/[0.14] shadow-[0_1px_2px_rgba(16,24,40,0.06)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs">
             <DollarSign className="w-[18px] h-[18px]" strokeWidth={2.2} />
           </span>
-          <span className="text-[12px] font-medium text-white/95 whitespace-nowrap">Earn</span>
+          <span className="text-[12px] font-medium text-[#1F2937] dark:text-slate-200 whitespace-nowrap">Earn</span>
         </button>
       </div>
     </section>
@@ -1794,15 +1808,15 @@ export default function App() {
   const renderPendingReferralBanner = () => {
     if (claimBanner) {
       return (
-        <div className="rounded-[16px] bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-emerald-800">
+        <div className="rounded-[16px] bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/25 px-3.5 py-2.5 flex items-center justify-between gap-2 text-emerald-800 dark:text-emerald-200">
           <div className="flex items-center gap-2 text-[13px] font-medium">
-            <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+            <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{claimBanner}</span>
           </div>
           <button
             type="button"
             onClick={() => setClaimBanner('')}
-            className="w-6 h-6 rounded-full hover:bg-emerald-100 flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-6 h-6 rounded-full hover:bg-emerald-100 dark:hover:bg-emerald-500/25 flex items-center justify-center shrink-0 cursor-pointer"
             aria-label="Dismiss"
           >
             <X className="w-3.5 h-3.5" />
@@ -1821,12 +1835,12 @@ export default function App() {
       pendingReferralCode !== activeReferralCode
     ) {
       return (
-        <div className="rounded-[18px] bg-white border border-[#2393F8]/25 p-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.04)] flex items-center justify-between gap-3">
+        <div className="rounded-[18px] bg-white dark:bg-[#151B26] border border-[#2393F8]/25 dark:border-[#2393F8]/30 p-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.04)] dark:shadow-none flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[13.5px] font-semibold text-[#111827] truncate">
+            <div className="text-[13.5px] font-semibold text-[#111827] dark:text-slate-100 truncate">
               Telegram invite ready · +10.00 USDT
             </div>
-            <div className="text-[12px] text-[#6B7280] truncate">
+            <div className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate">
               Claim invite code {pendingReferralCode}
             </div>
           </div>
@@ -1852,17 +1866,17 @@ export default function App() {
   const renderAssetsList = () => (
     <section className="space-y-2.5">
       <div className="px-1 flex items-center justify-between gap-2">
-        <h2 className="text-[15px] font-semibold text-[#111827]">Assets</h2>
+        <h2 className="text-[15px] font-semibold text-[#111827] dark:text-slate-100">Assets</h2>
         <button
           type="button"
           onClick={() => setHideZeroAssets((prev) => !prev)}
-          className="text-[12.5px] font-medium text-[#2393F8] hover:text-[#166FE5] transition-colors cursor-pointer whitespace-nowrap"
+          className="text-[12.5px] font-medium text-[#2393F8] dark:text-[#60B4FF] hover:text-[#166FE5] transition-colors cursor-pointer whitespace-nowrap"
         >
           {hideZeroAssets ? 'Show all' : 'Hide empty'}
         </button>
       </div>
 
-      <div className="bg-white rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] divide-y divide-black/[0.05] overflow-hidden">
+      <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06] overflow-hidden">
         {isSkeletonLoading
           ? ASSET_ORDER.map((id) => (
               <div key={id} className="px-4 py-3.5 flex items-center justify-between gap-3">
@@ -1893,28 +1907,30 @@ export default function App() {
                   key={id}
                   type="button"
                   onClick={() => handleSelectAsset(id)}
-                  className={`w-full px-4 py-3.5 flex items-center justify-between gap-2.5 hover:bg-[#F8FAFC] active:bg-[#F1F5F9] transition-colors text-left cursor-pointer ${
-                    isDesktopSelected ? 'lg:bg-[#F4F8FD]' : ''
+                  className={`w-full px-4 py-3.5 flex items-center justify-between gap-2.5 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.04] active:bg-[#F1F5F9] dark:active:bg-white/[0.07] transition-colors text-left cursor-pointer ${
+                    isDesktopSelected ? 'lg:bg-[#F4F8FD] dark:lg:bg-white/[0.06]' : ''
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     <AssetIcon assetId={id} size={42} />
                     <div className="min-w-0">
                       <div className="flex items-baseline gap-1.5 flex-wrap">
-                        <span className="text-[15.5px] font-semibold text-[#111827] truncate">
+                        <span className="text-[15.5px] font-semibold text-[#111827] dark:text-slate-100 truncate">
                           {asset.name}
                         </span>
-                        <span className="text-[12.5px] font-medium text-[#6B7280]">
+                        <span className="text-[12.5px] font-medium text-[#6B7280] dark:text-slate-400">
                           {asset.symbol}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 text-[12.5px] tabular-nums mt-0.5">
-                        <span className="text-[#6B7280]">
+                        <span className="text-[#6B7280] dark:text-slate-400">
                           {formatAssetPrice(asset.priceUsd, currency)}
                         </span>
                         <span
                           className={`font-medium ${
-                            isPositive ? 'text-[#16A34A]' : 'text-[#EF4444]'
+                            isPositive
+                              ? 'text-[#16A34A] dark:text-emerald-400'
+                              : 'text-[#EF4444] dark:text-rose-400'
                           }`}
                         >
                           {isPositive ? '+' : ''}
@@ -1944,10 +1960,10 @@ export default function App() {
                   </div>
 
                   <div className="text-right shrink-0 min-w-[74px]">
-                    <div className="text-[15.5px] font-semibold text-[#111827] tabular-nums">
+                    <div className="text-[15.5px] font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
                       {formatFiat(fiatVal, currency, hideBalances)}
                     </div>
-                    <div className="text-[12.5px] font-medium text-[#6B7280] tabular-nums mt-0.5">
+                    <div className="text-[12.5px] font-medium text-[#6B7280] dark:text-slate-400 tabular-nums mt-0.5">
                       {formatCryptoAmount(bal, id, hideBalances)} {asset.symbol}
                     </div>
                   </div>
@@ -1968,20 +1984,22 @@ export default function App() {
     return (
       <section className="space-y-2.5">
         <div className="px-1 flex items-center justify-between gap-2">
-          <h2 className="text-[15px] font-semibold text-[#111827]">Recent activity</h2>
+          <h2 className="text-[15px] font-semibold text-[#111827] dark:text-slate-100">
+            Recent activity
+          </h2>
           <button
             type="button"
             onClick={() => {
               setActiveTab('activity');
               setSubView({ type: 'none' });
             }}
-            className="text-[12.5px] font-medium text-[#2393F8] hover:text-[#166FE5] transition-colors cursor-pointer whitespace-nowrap"
+            className="text-[12.5px] font-medium text-[#2393F8] dark:text-[#60B4FF] hover:text-[#166FE5] transition-colors cursor-pointer whitespace-nowrap"
           >
             See all
           </button>
         </div>
 
-        <div className="bg-white rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] divide-y divide-black/[0.05] overflow-hidden">
+        <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06] overflow-hidden">
           {recentTransactions.map((tx) => {
             const isCredit = tx.type !== 'send';
             const asset = liveAssets[tx.assetId];
@@ -2001,16 +2019,16 @@ export default function App() {
                   setActiveTab('activity');
                   setSubView({ type: 'none' });
                 }}
-                className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] transition-colors text-left cursor-pointer"
+                className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.04] transition-colors text-left cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div
                     className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                       tx.type === 'bonus' || tx.type === 'referral'
-                        ? 'bg-emerald-50 text-emerald-600'
+                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                         : tx.type === 'receive'
-                        ? 'bg-[#EBF5FF] text-[#2393F8]'
-                        : 'bg-slate-100 text-slate-700'
+                        ? 'bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF]'
+                        : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-slate-300'
                     }`}
                   >
                     {tx.type === 'bonus' ? (
@@ -2024,17 +2042,19 @@ export default function App() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[14.5px] font-semibold text-[#111827] truncate">
+                    <div className="text-[14.5px] font-semibold text-[#111827] dark:text-slate-100 truncate">
                       {tx.title}
                     </div>
-                    <div className="text-[12px] text-[#6B7280] tabular-nums">
+                    <div className="text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
                       {dateLabel} · {timeLabel} · {tx.status}
                     </div>
                   </div>
                 </div>
                 <div
                   className={`text-[14px] font-semibold tabular-nums whitespace-nowrap ${
-                    isCredit ? 'text-[#16A34A]' : 'text-[#111827]'
+                    isCredit
+                      ? 'text-[#16A34A] dark:text-emerald-400'
+                      : 'text-[#111827] dark:text-slate-100'
                   }`}
                 >
                   {hideBalances
@@ -2072,7 +2092,7 @@ export default function App() {
               src={tgProfile.photoUrl}
               alt={wallet.username}
               referrerPolicy="no-referrer"
-              className="w-10 h-10 rounded-full object-cover border border-black/[0.06]"
+              className="w-10 h-10 rounded-full object-cover border border-black/[0.06] dark:border-white/[0.1]"
             />
           ) : (
             <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#34A4FC] to-[#1778E6] text-white font-semibold text-[16px] flex items-center justify-center uppercase shadow-xs">
@@ -2088,7 +2108,7 @@ export default function App() {
               setActiveTab('profile');
               setSubView({ type: 'none' });
             }}
-            className="block text-[16.5px] font-semibold text-[#111827] hover:text-[#2393F8] transition-colors truncate cursor-pointer leading-tight"
+            className="block text-[16.5px] font-semibold text-[#111827] dark:text-slate-100 hover:text-[#2393F8] dark:hover:text-[#60B4FF] transition-colors truncate cursor-pointer leading-tight"
           >
             {wallet.username || 'Telegram User'}
           </button>
@@ -2097,8 +2117,8 @@ export default function App() {
             onClick={() => void handleCopyHeaderAddress()}
             className={`inline-flex items-center gap-1 text-[12px] transition-colors cursor-pointer mt-0.5 ${
               connectedTonAddress
-                ? 'font-mono text-[#6B7280] hover:text-[#111827]'
-                : 'font-medium text-[#2393F8] hover:text-[#1B84E3]'
+                ? 'font-mono text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-200'
+                : 'font-medium text-[#2393F8] dark:text-[#60B4FF] hover:text-[#1B84E3]'
             }`}
             aria-label={
               connectedTonAddress ? 'Copy connected TON wallet address' : 'Connect TON wallet'
@@ -2109,7 +2129,7 @@ export default function App() {
             </span>
             {connectedTonAddress &&
               (copiedHeaderAddress ? (
-                <Check className="w-3 h-3 text-[#16A34A]" />
+                <Check className="w-3 h-3 text-[#16A34A] dark:text-emerald-400" />
               ) : (
                 <Copy className="w-3 h-3" />
               ))}
@@ -2121,7 +2141,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => handleOpenReceive('gram')}
-          className="w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-black/[0.05] shadow-2xs flex items-center justify-center text-[#374151] transition-colors cursor-pointer"
+          className="w-10 h-10 rounded-full bg-white dark:bg-[#151B26] hover:bg-slate-50 dark:hover:bg-[#1C2434] border border-black/[0.05] dark:border-white/[0.08] shadow-2xs flex items-center justify-center text-[#374151] dark:text-slate-200 transition-colors cursor-pointer"
           aria-label="Deposit QR code"
         >
           <QrCode className="w-[18px] h-[18px]" />
@@ -2130,12 +2150,12 @@ export default function App() {
         <button
           type="button"
           onClick={handleOpenNotifications}
-          className="relative w-10 h-10 rounded-full bg-white hover:bg-slate-50 border border-black/[0.05] shadow-2xs flex items-center justify-center text-[#374151] transition-colors cursor-pointer"
+          className="relative w-10 h-10 rounded-full bg-white dark:bg-[#151B26] hover:bg-slate-50 dark:hover:bg-[#1C2434] border border-black/[0.05] dark:border-white/[0.08] shadow-2xs flex items-center justify-center text-[#374151] dark:text-slate-200 transition-colors cursor-pointer"
           aria-label="Notifications"
         >
           <Bell className="w-[18px] h-[18px]" />
           {unreadNotifCount > 0 && (
-            <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#2393F8] ring-2 ring-white" />
+            <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#2393F8] ring-2 ring-white dark:ring-[#151B26]" />
           )}
         </button>
       </div>
@@ -2202,11 +2222,11 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#F3F4F6] text-[#111827] flex flex-col">
+    <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#F3F4F6] dark:bg-[#0B0F17] text-[#111827] dark:text-slate-100 flex flex-col transition-colors duration-200">
       {/* Desktop Top Navigation Bar */}
-      <header className="hidden lg:block sticky top-0 z-30 bg-[#F3F4F6]/90 backdrop-blur-md">
+      <header className="hidden lg:block sticky top-0 z-30 bg-[#F3F4F6]/90 dark:bg-[#0B0F17]/90 backdrop-blur-md">
         <div className="w-full max-w-5xl mx-auto px-4 pt-3 pb-2.5 flex items-center justify-center">
-          <nav className="flex items-center gap-1 bg-black/[0.05] p-1 rounded-full">
+          <nav className="flex items-center gap-1 bg-black/[0.05] dark:bg-white/[0.08] p-1 rounded-full">
             {(
               [
                 { id: 'wallet', label: 'Wallet' },
@@ -2224,8 +2244,8 @@ export default function App() {
                 }}
                 className={`px-4 h-7 rounded-full text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   activeTab === tab.id && subView.type === 'none'
-                    ? 'bg-white text-[#111827] shadow-xs'
-                    : 'text-[#6B7280] hover:text-[#111827]'
+                    ? 'bg-white dark:bg-[#1B2332] text-[#111827] dark:text-slate-100 shadow-xs'
+                    : 'text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-200'
                 }`}
               >
                 {tab.label}
@@ -2401,7 +2421,7 @@ export default function App() {
       {subView.type === 'none' && (
         <nav
           aria-label="Primary navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-black/[0.06] pb-safe"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-[#111622]/95 backdrop-blur-md border-t border-black/[0.06] dark:border-white/[0.08] pb-safe"
         >
           <div className="max-w-md mx-auto grid grid-cols-4 h-[62px]">
             {[
@@ -2420,7 +2440,9 @@ export default function App() {
                     setSubView({ type: 'none' });
                   }}
                   className={`flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                    isActive ? 'text-[#2393F8]' : 'text-[#9CA3AF] hover:text-[#6B7280]'
+                    isActive
+                      ? 'text-[#2393F8] dark:text-[#60B4FF]'
+                      : 'text-[#9CA3AF] dark:text-slate-500 hover:text-[#6B7280] dark:hover:text-slate-300'
                   }`}
                 >
                   <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.3 : 1.9} />

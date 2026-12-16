@@ -215,34 +215,34 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   if (step === 'success') {
     return (
       <div className="space-y-4 pb-8">
-        <div className="bg-white rounded-[24px] p-6 text-center shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
-          <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+        <div className="bg-white dark:bg-[#151B26] rounded-[24px] p-6 text-center shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
+          <div className="w-14 h-14 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-8 h-8" />
           </div>
-          <h2 className="mt-4 font-display text-[22px] font-bold text-[#111827]">
+          <h2 className="mt-4 font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
             Transfer sent
           </h2>
-          <div className="mt-2 text-[30px] font-bold text-[#111827] tabular-nums">
+          <div className="mt-2 text-[30px] font-bold text-[#111827] dark:text-slate-100 tabular-nums">
             -{formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
           </div>
-          <div className="text-sm text-[#6B7280] tabular-nums">
+          <div className="text-sm text-[#6B7280] dark:text-slate-400 tabular-nums">
             {formatFiat(numericAmount * asset.priceUsd, currency)}
           </div>
 
-          <div className="mt-6 rounded-2xl bg-[#F8FAFC] p-4 text-left space-y-2.5 text-sm border border-black/[0.04]">
+          <div className="mt-6 rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 text-left space-y-2.5 text-sm border border-black/[0.04] dark:border-white/[0.06]">
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280]">Network</span>
-              <span className="font-medium text-[#111827]">{asset.network}</span>
+              <span className="text-[#6B7280] dark:text-slate-400">Network</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100">{asset.network}</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280]">Recipient</span>
-              <span className="font-mono text-xs text-[#111827] truncate max-w-[190px]">
+              <span className="text-[#6B7280] dark:text-slate-400">Recipient</span>
+              <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[190px]">
                 {toAddress}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280]">Network fee</span>
-              <span className="font-medium text-[#111827] tabular-nums">
+              <span className="text-[#6B7280] dark:text-slate-400">Network fee</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
                 {asset.fee} {asset.symbol}
               </span>
             </div>
@@ -267,7 +267,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           <button
             type="button"
             onClick={step === 'confirm' ? () => setStep('form') : onBack}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] text-[#111827] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] hover:bg-black/[0.1] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
@@ -276,43 +276,45 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       )}
 
       {step === 'confirm' ? (
-        <div className="bg-white rounded-[20px] p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] space-y-5">
+        <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] space-y-5">
           <div className="flex items-center gap-3">
             <AssetIcon assetId={selectedAsset} size={40} />
             <div>
-              <div className="text-xs font-medium text-[#6B7280]">Confirm transfer</div>
-              <div className="text-xl font-bold text-[#111827] tabular-nums">
+              <div className="text-xs font-medium text-[#6B7280] dark:text-slate-400">
+                Confirm transfer
+              </div>
+              <div className="text-xl font-bold text-[#111827] dark:text-slate-100 tabular-nums">
                 {formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
               </div>
             </div>
           </div>
 
-          <div className="rounded-2xl bg-[#F8FAFC] p-4 space-y-3 text-sm border border-black/[0.04]">
+          <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 space-y-3 text-sm border border-black/[0.04] dark:border-white/[0.06]">
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280]">To</span>
-              <span className="font-mono text-xs text-[#111827] break-all text-right max-w-[220px]">
+              <span className="text-[#6B7280] dark:text-slate-400">To</span>
+              <span className="font-mono text-xs text-[#111827] dark:text-slate-100 break-all text-right max-w-[220px]">
                 {toAddress}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280]">Network</span>
-              <span className="font-medium text-[#111827]">{asset.network}</span>
+              <span className="text-[#6B7280] dark:text-slate-400">Network</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100">{asset.network}</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280]">Amount</span>
-              <span className="font-medium text-[#111827] tabular-nums">
+              <span className="text-[#6B7280] dark:text-slate-400">Amount</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
                 {formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280]">Network fee</span>
-              <span className="font-medium text-[#111827] tabular-nums">
+              <span className="text-[#6B7280] dark:text-slate-400">Network fee</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
                 ~{asset.fee} {asset.symbol}
               </span>
             </div>
-            <div className="pt-2 border-t border-black/[0.06] flex justify-between gap-3 font-semibold">
-              <span className="text-[#111827]">Total deducted</span>
-              <span className="text-[#111827] tabular-nums">
+            <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] flex justify-between gap-3 font-semibold">
+              <span className="text-[#111827] dark:text-slate-100">Total deducted</span>
+              <span className="text-[#111827] dark:text-slate-100 tabular-nums">
                 {formatCryptoAmount(totalRequired, selectedAsset)} {asset.symbol}
               </span>
             </div>
@@ -320,7 +322,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
 
           {transactionPinEnabled && (
             <div className="space-y-1.5">
-              <label className="flex items-center gap-1.5 text-xs font-medium text-[#6B7280]">
+              <label className="flex items-center gap-1.5 text-xs font-medium text-[#6B7280] dark:text-slate-400">
                 <Lock className="w-3.5 h-3.5" />
                 Enter 4-digit transaction PIN
               </label>
@@ -334,9 +336,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   setPinError('');
                 }}
                 placeholder="••••"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-[#F8FAFC] text-center tracking-[0.5em] text-lg font-mono focus:outline-none focus:ring-2 focus:ring-[#2393F8]"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-[#F8FAFC] dark:bg-[#0D121B] text-[#111827] dark:text-slate-100 text-center tracking-[0.5em] text-lg font-mono focus:outline-none focus:ring-2 focus:ring-[#2393F8]"
               />
-              {pinError && <p className="text-xs text-red-600">{pinError}</p>}
+              {pinError && <p className="text-xs text-red-600 dark:text-rose-400">{pinError}</p>}
             </div>
           )}
 
@@ -344,7 +346,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <button
               type="button"
               onClick={() => setStep('form')}
-              className="flex-1 h-12 rounded-[14px] bg-slate-100 hover:bg-slate-200 text-[#111827] font-semibold text-[15px] transition-colors cursor-pointer"
+              className="flex-1 h-12 rounded-[14px] bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 font-semibold text-[15px] transition-colors cursor-pointer"
             >
               Edit
             </button>
@@ -364,20 +366,22 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <button
               type="button"
               onClick={() => setDropdownOpen((o) => !o)}
-              className="w-full bg-white rounded-[20px] px-4 py-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#FAFAFB] transition-colors"
+              className="w-full bg-white dark:bg-[#151B26] rounded-[20px] px-4 py-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#FAFAFB] dark:hover:bg-[#19202D] transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <AssetIcon assetId={selectedAsset} size={38} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[16px] font-semibold text-[#111827]">{asset.name}</span>
+                    <span className="text-[16px] font-semibold text-[#111827] dark:text-slate-100">
+                      {asset.name}
+                    </span>
                     {dropdownOpen ? (
-                      <ChevronUp className="w-4 h-4 text-[#6B7280]" />
+                      <ChevronUp className="w-4 h-4 text-[#6B7280] dark:text-slate-400" />
                     ) : (
-                      <ChevronDown className="w-4 h-4 text-[#6B7280]" />
+                      <ChevronDown className="w-4 h-4 text-[#6B7280] dark:text-slate-400" />
                     )}
                   </div>
-                  <div className="text-[13px] text-[#6B7280] tabular-nums">
+                  <div className="text-[13px] text-[#6B7280] dark:text-slate-400 tabular-nums">
                     Balance: {formatCryptoAmount(balance, selectedAsset)} {asset.symbol}
                   </div>
                 </div>
@@ -391,7 +395,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -6, scale: 0.98 }}
                   transition={{ duration: 0.15 }}
-                  className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 bg-white rounded-[20px] shadow-xl border border-black/[0.06] overflow-hidden divide-y divide-black/[0.04]"
+                  className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 bg-white dark:bg-[#1B2230] rounded-[20px] shadow-xl border border-black/[0.06] dark:border-white/[0.1] overflow-hidden divide-y divide-black/[0.04] dark:divide-white/[0.06]"
                 >
                   {ASSET_ORDER.map((id) => {
                     const item = assetsMap[id];
@@ -402,16 +406,16 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                         key={id}
                         type="button"
                         onClick={() => handleSelectAsset(id)}
-                        className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] transition-colors cursor-pointer text-left"
+                        className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.05] transition-colors cursor-pointer text-left"
                       >
                         <div className="flex items-center gap-3">
                           <AssetIcon assetId={id} size={34} />
-                          <span className="text-[15px] font-medium text-[#111827]">
+                          <span className="text-[15px] font-medium text-[#111827] dark:text-slate-100">
                             {item.name}
                           </span>
                         </div>
                         <div className="flex items-center gap-2.5">
-                          <span className="text-[14px] text-[#6B7280] tabular-nums">
+                          <span className="text-[14px] text-[#6B7280] dark:text-slate-400 tabular-nums">
                             {formatCryptoAmount(itemBal, id)}
                           </span>
                           {isSelected && <Check className="w-4 h-4 text-[#2393F8]" />}
@@ -425,8 +429,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           </div>
 
           {/* To Address Input */}
-          <div className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
-            <label htmlFor="send-to-address" className="block text-[13px] font-medium text-[#6B7280]">
+          <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
+            <label htmlFor="send-to-address" className="block text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
               To
             </label>
             <div className="mt-1.5 flex items-center gap-2">
@@ -437,12 +441,12 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 value={toAddress}
                 onChange={(e) => setToAddress(e.target.value)}
                 placeholder="Address"
-                className="flex-1 min-w-0 bg-transparent text-[15px] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none font-mono"
+                className="flex-1 min-w-0 bg-transparent text-[15px] text-[#111827] dark:text-slate-100 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none font-mono"
               />
               <button
                 type="button"
                 onClick={() => void handleScanClick()}
-                className="w-10 h-10 rounded-full bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                className="w-10 h-10 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                 aria-label="Scan QR code address"
                 title="Scan QR code"
               >
@@ -451,19 +455,21 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               <button
                 type="button"
                 onClick={handlePaste}
-                className="h-10 px-3.5 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] text-[13px] font-semibold shrink-0 transition-colors cursor-pointer"
+                className="h-10 px-3.5 rounded-xl bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-[13px] font-semibold shrink-0 transition-colors cursor-pointer"
               >
                 Paste
               </button>
             </div>
             {statusNotice && (
-              <div className="mt-2 text-xs text-[#2393F8] font-medium">{statusNotice}</div>
+              <div className="mt-2 text-xs text-[#2393F8] dark:text-[#60B4FF] font-medium">
+                {statusNotice}
+              </div>
             )}
           </div>
 
           {/* Amount Card */}
-          <div className="bg-white rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
-            <label htmlFor="send-amount" className="block text-[13px] font-medium text-[#6B7280]">
+          <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
+            <label htmlFor="send-amount" className="block text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
               Amount
             </label>
             <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -476,45 +482,47 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="0.00"
-                className="flex-1 min-w-0 bg-transparent text-[28px] font-bold text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none tabular-nums"
+                className="flex-1 min-w-0 bg-transparent text-[28px] font-bold text-[#111827] dark:text-slate-100 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-600 focus:outline-none tabular-nums"
               />
               <div className="flex items-center gap-2 shrink-0">
-                <span className="text-[14px] font-medium text-[#6B7280]">{asset.symbol}</span>
+                <span className="text-[14px] font-medium text-[#6B7280] dark:text-slate-400">
+                  {asset.symbol}
+                </span>
                 <button
                   type="button"
                   onClick={handleMax}
-                  className="h-8 px-2.5 rounded-lg bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] text-[12px] font-bold tracking-wide transition-colors cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-[12px] font-bold tracking-wide transition-colors cursor-pointer"
                 >
                   MAX
                 </button>
               </div>
             </div>
-            <div className="mt-1 text-[13.5px] text-[#6B7280] tabular-nums">
+            <div className="mt-1 text-[13.5px] text-[#6B7280] dark:text-slate-400 tabular-nums">
               ≈ {formatFiat(numericAmount * asset.priceUsd, currency)}
             </div>
             {hasInsufficient && (
-              <div className="mt-2 text-xs font-medium text-red-600">
+              <div className="mt-2 text-xs font-medium text-red-600 dark:text-rose-400">
                 Insufficient {asset.symbol} balance (including {asset.fee} {asset.symbol} fee).
               </div>
             )}
           </div>
 
           {/* Network Fee */}
-          <div className="px-1 flex items-center justify-between text-[13.5px] text-[#6B7280]">
+          <div className="px-1 flex items-center justify-between text-[13.5px] text-[#6B7280] dark:text-slate-400">
             <span>Network fee</span>
-            <span className="font-medium text-[#111827] tabular-nums">
+            <span className="font-medium text-[#111827] dark:text-slate-200 tabular-nums">
               ~{asset.fee} {asset.symbol}
             </span>
           </div>
 
           {isUsdtOpeningSoon && (
-            <div className="rounded-[18px] bg-[#EBF5FF] border border-[#2393F8]/20 px-4 py-3 flex items-start gap-3">
-              <Clock className="w-5 h-5 text-[#2393F8] shrink-0 mt-0.5" />
+            <div className="rounded-[18px] bg-[#EBF5FF] dark:bg-[#2393F8]/12 border border-[#2393F8]/20 dark:border-[#2393F8]/30 px-4 py-3 flex items-start gap-3">
+              <Clock className="w-5 h-5 text-[#2393F8] dark:text-[#60B4FF] shrink-0 mt-0.5" />
               <div className="text-[13px] leading-snug">
-                <div className="font-semibold text-[#111827]">
+                <div className="font-semibold text-[#111827] dark:text-slate-100">
                   USDT withdrawal opening soon
                 </div>
-                <div className="text-[#4B5563] mt-0.5">
+                <div className="text-[#4B5563] dark:text-slate-300 mt-0.5">
                   You&apos;ve reached 15 referrals and qualified. USDT withdrawals will open soon.
                 </div>
               </div>
@@ -530,10 +538,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               isSending
                 ? 'bg-[#74BDFC] text-white cursor-wait'
                 : isUsdtOpeningSoon
-                ? 'bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] cursor-pointer border border-[#2393F8]/20'
+                ? 'bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] cursor-pointer border border-[#2393F8]/20 dark:border-[#2393F8]/30'
                 : canContinue
                 ? 'bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white cursor-pointer shadow-sm'
-                : 'bg-[#E5E7EB] text-[#9CA3AF] cursor-not-allowed'
+                : 'bg-[#E5E7EB] dark:bg-white/[0.08] text-[#9CA3AF] dark:text-slate-500 cursor-not-allowed'
             }`}
           >
             {isUsdtOpeningSoon ? (
@@ -556,7 +564,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+                className="fixed inset-0 z-50 bg-black/35 dark:bg-black/65 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
                 onClick={() => setShowAlmostThereSheet(false)}
               >
                 <motion.div
@@ -565,19 +573,19 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   exit={{ y: '100%' }}
                   transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md bg-white rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 shadow-2xl text-center"
+                  className="w-full max-w-md bg-white dark:bg-[#151B26] border-t sm:border border-transparent dark:border-white/[0.08] rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 shadow-2xl text-center"
                 >
-                  <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-5" />
+                  <div className="w-10 h-1 bg-slate-200 dark:bg-white/15 rounded-full mx-auto mb-5" />
 
-                  <div className="w-14 h-14 rounded-full bg-[#EBF5FF] text-[#2393F8] flex items-center justify-center mx-auto">
+                  <div className="w-14 h-14 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center mx-auto">
                     <Gift className="w-7 h-7" />
                   </div>
 
-                  <h3 className="mt-4 font-display text-[22px] font-bold text-[#111827]">
+                  <h3 className="mt-4 font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
                     Almost there!
                   </h3>
 
-                  <p className="mt-2.5 text-[15px] text-[#6B7280] leading-relaxed max-w-[320px] mx-auto">
+                  <p className="mt-2.5 text-[15px] text-[#6B7280] dark:text-slate-400 leading-relaxed max-w-[320px] mx-auto">
                     You&apos;re just {remainingFriends}{' '}
                     {remainingFriends === 1 ? 'friend' : 'friends'} away from withdrawing your bonus
                     funds. Each invite also earns you +10 USDT!
@@ -598,7 +606,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowAlmostThereSheet(false)}
-                      className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] hover:text-[#111827] hover:bg-slate-50 transition-colors cursor-pointer"
+                      className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
                     >
                       Close
                     </button>
@@ -616,7 +624,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+                className="fixed inset-0 z-50 bg-black/35 dark:bg-black/65 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
                 onClick={() => setShowOpenSoonSheet(false)}
               >
                 <motion.div
@@ -625,19 +633,19 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   exit={{ y: '100%' }}
                   transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md bg-white rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 shadow-2xl text-center"
+                  className="w-full max-w-md bg-white dark:bg-[#151B26] border-t sm:border border-transparent dark:border-white/[0.08] rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 shadow-2xl text-center"
                 >
-                  <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-5" />
+                  <div className="w-10 h-1 bg-slate-200 dark:bg-white/15 rounded-full mx-auto mb-5" />
 
-                  <div className="w-14 h-14 rounded-full bg-[#EBF5FF] text-[#2393F8] flex items-center justify-center mx-auto">
+                  <div className="w-14 h-14 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center mx-auto">
                     <Clock className="w-7 h-7" />
                   </div>
 
-                  <h3 className="mt-4 font-display text-[22px] font-bold text-[#111827]">
+                  <h3 className="mt-4 font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
                     Opening soon
                   </h3>
 
-                  <p className="mt-2.5 text-[15px] text-[#6B7280] leading-relaxed max-w-[320px] mx-auto">
+                  <p className="mt-2.5 text-[15px] text-[#6B7280] dark:text-slate-400 leading-relaxed max-w-[320px] mx-auto">
                     You&apos;ve reached 15 referrals! USDT withdrawal is qualified and will be open
                     soon.
                   </p>

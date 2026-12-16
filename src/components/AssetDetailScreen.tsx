@@ -101,7 +101,7 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] text-[#111827] text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back</span>
@@ -110,19 +110,21 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
       )}
 
       {/* Price & Chart Card */}
-      <section className="bg-white rounded-[20px] p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
+      <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
         <div className="flex items-center gap-2.5">
           <AssetIcon assetId={assetId} size={30} />
-          <h2 className="font-display text-[19px] font-semibold text-[#111827]">{asset.name}</h2>
+          <h2 className="font-display text-[19px] font-semibold text-[#111827] dark:text-slate-100">{asset.name}</h2>
         </div>
 
         <div className="mt-2.5 flex items-baseline gap-2.5 flex-wrap">
-          <span className="font-display text-[32px] font-bold tracking-tight text-[#111827] tabular-nums">
+          <span className="font-display text-[32px] font-bold tracking-tight text-[#111827] dark:text-slate-100 tabular-nums">
             {formatAssetPrice(displayedPrice, currency)}
           </span>
           <span
             className={`inline-flex items-center px-2 py-0.5 rounded-md text-[13px] font-semibold tabular-nums ${
-              isPositive ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
+              isPositive
+                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400'
+                : 'bg-red-50 text-red-700 dark:bg-rose-500/15 dark:text-rose-400'
             }`}
           >
             {isPositive ? '+' : ''}
@@ -144,12 +146,12 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
       </section>
 
       {/* Balance & Actions Card */}
-      <section className="bg-white rounded-[20px] p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04]">
-        <div className="text-[13px] font-medium text-[#6B7280]">Your balance</div>
-        <div className="mt-1 text-[26px] font-bold text-[#111827] tabular-nums leading-tight">
+      <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
+        <div className="text-[13px] font-medium text-[#6B7280] dark:text-slate-400">Your balance</div>
+        <div className="mt-1 text-[26px] font-bold text-[#111827] dark:text-slate-100 tabular-nums leading-tight">
           {hideBalances ? '••••' : `${formatCryptoAmount(balance, assetId)} ${asset.symbol}`}
         </div>
-        <div className="text-[14px] text-[#6B7280] tabular-nums mt-0.5">
+        <div className="text-[14px] text-[#6B7280] dark:text-slate-400 tabular-nums mt-0.5">
           {formatFiat(fiatBalance, currency, hideBalances)}
         </div>
 
@@ -157,7 +159,7 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
           <button
             type="button"
             onClick={() => onSend(assetId)}
-            className="h-12 rounded-[14px] bg-[#F1F3F5] hover:bg-[#E5E8EC] active:scale-[0.98] text-[#111827] text-[15px] font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+            className="h-12 rounded-[14px] bg-[#F1F3F5] hover:bg-[#E5E8EC] dark:bg-[#1E2636] dark:hover:bg-[#263044] active:scale-[0.98] text-[#111827] dark:text-slate-100 text-[15px] font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
           >
             <ArrowUp className="w-4 h-4 text-[#2393F8]" />
             <span>Send</span>
@@ -165,7 +167,7 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
           <button
             type="button"
             onClick={() => onReceive(assetId)}
-            className="h-12 rounded-[14px] bg-[#F1F3F5] hover:bg-[#E5E8EC] active:scale-[0.98] text-[#111827] text-[15px] font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+            className="h-12 rounded-[14px] bg-[#F1F3F5] hover:bg-[#E5E8EC] dark:bg-[#1E2636] dark:hover:bg-[#263044] active:scale-[0.98] text-[#111827] dark:text-slate-100 text-[15px] font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
           >
             <ArrowDown className="w-4 h-4 text-[#2393F8]" />
             <span>Receive</span>
@@ -174,26 +176,26 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
       </section>
 
       {/* Asset Specs Card */}
-      <section className="bg-white rounded-[20px] px-4 sm:px-5 py-1 shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] divide-y divide-black/[0.05]">
+      <section className="bg-white dark:bg-[#151B26] rounded-[20px] px-4 sm:px-5 py-1 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06]">
         <div className="py-3.5 flex items-center justify-between text-[14.5px]">
-          <span className="text-[#6B7280]">Price</span>
-          <span className="font-semibold text-[#111827] tabular-nums">
+          <span className="text-[#6B7280] dark:text-slate-400">Price</span>
+          <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
             {formatAssetPrice(asset.priceUsd, currency)}
           </span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14.5px]">
-          <span className="text-[#6B7280]">Network</span>
-          <span className="font-semibold text-[#111827]">{asset.network}</span>
+          <span className="text-[#6B7280] dark:text-slate-400">Network</span>
+          <span className="font-semibold text-[#111827] dark:text-slate-100">{asset.network}</span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14.5px]">
-          <span className="text-[#6B7280]">24h high</span>
-          <span className="font-semibold text-[#111827] tabular-nums">
+          <span className="text-[#6B7280] dark:text-slate-400">24h high</span>
+          <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
             {formatAssetPrice(asset.high24h, currency)}
           </span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14.5px]">
-          <span className="text-[#6B7280]">24h low</span>
-          <span className="font-semibold text-[#111827] tabular-nums">
+          <span className="text-[#6B7280] dark:text-slate-400">24h low</span>
+          <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
             {formatAssetPrice(asset.low24h, currency)}
           </span>
         </div>
@@ -201,14 +203,14 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
 
       {/* Recent Activity */}
       <section className="space-y-2.5">
-        <h3 className="px-1 text-[14px] font-semibold text-[#6B7280]">Recent activity</h3>
-        <div className="bg-white rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] border border-black/[0.04] overflow-hidden">
+        <h3 className="px-1 text-[14px] font-semibold text-[#6B7280] dark:text-slate-400">Recent activity</h3>
+        <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] overflow-hidden">
           {assetTxs.length === 0 ? (
-            <div className="py-8 px-4 text-center text-sm text-[#6B7280]">
+            <div className="py-8 px-4 text-center text-sm text-[#6B7280] dark:text-slate-400">
               No {asset.symbol} transactions yet. Use Send or Receive above.
             </div>
           ) : (
-            <div className="divide-y divide-black/[0.05]">
+            <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
               {assetTxs.map((tx) => {
                 const isCredit = tx.type !== 'send';
                 const date = new Date(tx.timestamp);
@@ -224,10 +226,10 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
                       <div
                         className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
                           tx.type === 'bonus' || tx.type === 'referral'
-                            ? 'bg-emerald-50 text-emerald-600'
+                            ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400'
                             : tx.type === 'receive'
-                            ? 'bg-sky-50 text-[#2393F8]'
-                            : 'bg-slate-100 text-slate-700'
+                            ? 'bg-sky-50 text-[#2393F8] dark:bg-[#2393F8]/15 dark:text-[#60B4FF]'
+                            : 'bg-slate-100 text-slate-700 dark:bg-white/[0.08] dark:text-slate-200'
                         }`}
                       >
                         {tx.type === 'bonus' ? (
@@ -241,17 +243,17 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
                         )}
                       </div>
                       <div className="min-w-0">
-                        <div className="text-[15px] font-semibold text-[#111827] truncate">
+                        <div className="text-[15px] font-semibold text-[#111827] dark:text-slate-100 truncate">
                           {tx.title}
                         </div>
-                        <div className="text-[12.5px] text-[#6B7280] tabular-nums">
+                        <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 tabular-nums">
                           {timeStr} · {dayStr}
                         </div>
                       </div>
                     </div>
                     <div
                       className={`text-[15px] font-semibold tabular-nums whitespace-nowrap ${
-                        isCredit ? 'text-[#16A34A]' : 'text-[#111827]'
+                        isCredit ? 'text-[#16A34A] dark:text-emerald-400' : 'text-[#111827] dark:text-slate-100'
                       }`}
                     >
                       {hideBalances

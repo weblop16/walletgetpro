@@ -36,19 +36,19 @@ export const WelcomeBonusSheet: React.FC<WelcomeBonusSheetProps> = ({
             exit={{ y: '100%' }}
             transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 pb-safe shadow-2xl text-center"
+            className="w-full max-w-md bg-white dark:bg-[#151B26] rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 pb-safe shadow-2xl border-t sm:border border-black/[0.04] dark:border-white/[0.08] text-center"
           >
-            <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-5" />
+            <div className="w-10 h-1 bg-slate-200 dark:bg-white/15 rounded-full mx-auto mb-5" />
 
-            <h2 className="font-display text-[22px] font-bold text-[#111827]">
+            <h2 className="font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
               Welcome bonus received
             </h2>
 
-            <div className="mt-3 text-[34px] font-bold tracking-tight text-[#16A34A] tabular-nums">
+            <div className="mt-3 text-[34px] font-bold tracking-tight text-[#16A34A] dark:text-emerald-400 tabular-nums">
               {formattedAmount} USDT
             </div>
 
-            <p className="mt-2.5 text-[15px] text-[#6B7280]">
+            <p className="mt-2.5 text-[15px] text-[#6B7280] dark:text-slate-400">
               The bonus has been added to your balance.
             </p>
 
@@ -72,7 +72,7 @@ export const WelcomeBonusSheet: React.FC<WelcomeBonusSheetProps> = ({
               <button
                 type="button"
                 onClick={onDismiss}
-                className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] hover:text-[#111827] hover:bg-slate-50 transition-colors cursor-pointer"
+                className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
               >
                 Maybe later
               </button>
