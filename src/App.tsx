@@ -3137,125 +3137,129 @@ export default function App() {
           )}
         </div>
 
-        {/* Desktop 2-Column Adaptive Workspace */}
-        <div className="hidden lg:grid lg:grid-cols-[400px_1fr] lg:gap-6 lg:items-start pb-12">
-          {/* Left Column: Primary Wallet Overview or Active Tab */}
-          <div className="space-y-4">
-            {renderUserTopRow()}
-            {renderBalanceCard()}
-            {renderPendingReferralBanner()}
-            {activeTab === 'wallet' && (
-              <>
-                {renderAssetsList()}
-                {renderRecentActivityPreview()}
-              </>
-            )}
-            {activeTab === 'activity' && (
-              <ActivityList
-                transactions={wallet.transactions}
-                assetsMap={liveAssets}
-                currency={currency}
-                hideBalances={hideBalances}
-              />
-            )}
-            {activeTab === 'earn' && (
-              <EarnScreen
-                invitedFriends={wallet.invitedFriends}
-                referralCode={activeReferralCode}
-                referredByCode={activeReferredByCode}
-                pendingReferralCode={pendingReferralCode}
-                isInsideTelegram={inTelegram}
-                telegramId={tgProfile.telegramId}
-                telegramHandle={tgProfile.handle}
-                telegramBotUsername={tgBotConfig.botUsername}
-                telegramAppShortName={tgBotConfig.appShortName}
-                isTelegramSynced={tgSyncMeta.synced}
-                channelUsername={tgBotConfig.channelUsername}
-                channelUrl={tgBotConfig.channelUrl}
-                channelVerificationEnabled={tgBotConfig.channelVerificationEnabled}
-                channelTaskClaimed={isChannelTaskClaimed}
-                leaderboard={weeklyLeaderboard}
-                liveBtcPriceUsd={liveAssets.btc.priceUsd}
-                showBackButton={false}
-                onBack={() => setActiveTab('wallet')}
-                onOpenLeaderboard={() => {
-                  triggerHaptic('light');
-                  setActiveTab('leaderboard');
-                  setSubView({ type: 'none' });
-                }}
-                onClaimManualCode={handleClaimManualCode}
-                onVerifyChannelTask={handleVerifyChannelTask}
-                onRefreshInvites={async () => {
-                  await Promise.all([
-                    telegramSyncFnRef.current?.(),
-                    leaderboardRefreshFnRef.current?.(),
-                  ]);
-                }}
-              />
-            )}
-            {activeTab === 'leaderboard' && (
-              <LeaderboardScreen
-                invitedFriends={wallet.invitedFriends}
-                leaderboard={weeklyLeaderboard}
-                liveBtcPriceUsd={liveAssets.btc.priceUsd}
-                showBackButton={false}
-                onBack={() => setActiveTab('wallet')}
-                onOpenEarn={() => {
-                  triggerHaptic('light');
-                  setActiveTab('earn');
-                  setSubView({ type: 'none' });
-                }}
-                onRefreshLeaderboard={async () => {
-                  await Promise.all([
-                    telegramSyncFnRef.current?.(),
-                    leaderboardRefreshFnRef.current?.(),
-                  ]);
-                }}
-              />
-            )}
-            {activeTab === 'profile' && (
-              <ProfileScreen
-                username={wallet.username}
-                handle={wallet.handle}
-                photoUrl={tgProfile.photoUrl}
-                isTelegramUser={inTelegram}
-                isTelegramSynced={tgSyncMeta.synced}
-                telegramBotUsername={tgBotConfig.botUsername}
-                referralCode={activeReferralCode}
-                settings={wallet.settings}
-                onUpdateSettings={(partial) =>
-                  setWallet((prev) => ({
-                    ...prev,
-                    settings: { ...prev.settings, ...partial },
-                  }))
-                }
-                onUpdateProfile={handleUpdateProfile}
-                onResetWallet={handleResetWallet}
-              />
-            )}
+        {/* Desktop Full-Width Leaderboard View */}
+        {activeTab === 'leaderboard' && subView.type === 'none' ? (
+          <div className="hidden lg:block max-w-4xl mx-auto pb-12 pt-2">
+            <LeaderboardScreen
+              invitedFriends={wallet.invitedFriends}
+              leaderboard={weeklyLeaderboard}
+              liveBtcPriceUsd={liveAssets.btc.priceUsd}
+              showBackButton={false}
+              onBack={() => setActiveTab('wallet')}
+              onOpenEarn={() => {
+                triggerHaptic('light');
+                setActiveTab('earn');
+                setSubView({ type: 'none' });
+              }}
+              onRefreshLeaderboard={async () => {
+                await Promise.all([
+                  telegramSyncFnRef.current?.(),
+                  leaderboardRefreshFnRef.current?.(),
+                ]);
+              }}
+            />
           </div>
+        ) : (
+          /* Desktop 2-Column Adaptive Workspace */
+          <div className="hidden lg:grid lg:grid-cols-[400px_1fr] lg:gap-6 lg:items-start pb-12">
+            {/* Left Column: Primary Wallet Overview or Active Tab */}
+            <div className="space-y-4">
+              {renderUserTopRow()}
+              {renderBalanceCard()}
+              {renderPendingReferralBanner()}
+              {activeTab === 'wallet' && (
+                <>
+                  {renderAssetsList()}
+                  {renderRecentActivityPreview()}
+                </>
+              )}
+              {activeTab === 'activity' && (
+                <ActivityList
+                  transactions={wallet.transactions}
+                  assetsMap={liveAssets}
+                  currency={currency}
+                  hideBalances={hideBalances}
+                />
+              )}
+              {activeTab === 'earn' && (
+                <EarnScreen
+                  invitedFriends={wallet.invitedFriends}
+                  referralCode={activeReferralCode}
+                  referredByCode={activeReferredByCode}
+                  pendingReferralCode={pendingReferralCode}
+                  isInsideTelegram={inTelegram}
+                  telegramId={tgProfile.telegramId}
+                  telegramHandle={tgProfile.handle}
+                  telegramBotUsername={tgBotConfig.botUsername}
+                  telegramAppShortName={tgBotConfig.appShortName}
+                  isTelegramSynced={tgSyncMeta.synced}
+                  channelUsername={tgBotConfig.channelUsername}
+                  channelUrl={tgBotConfig.channelUrl}
+                  channelVerificationEnabled={tgBotConfig.channelVerificationEnabled}
+                  channelTaskClaimed={isChannelTaskClaimed}
+                  leaderboard={weeklyLeaderboard}
+                  liveBtcPriceUsd={liveAssets.btc.priceUsd}
+                  showBackButton={false}
+                  onBack={() => setActiveTab('wallet')}
+                  onOpenLeaderboard={() => {
+                    triggerHaptic('light');
+                    setActiveTab('leaderboard');
+                    setSubView({ type: 'none' });
+                  }}
+                  onClaimManualCode={handleClaimManualCode}
+                  onVerifyChannelTask={handleVerifyChannelTask}
+                  onRefreshInvites={async () => {
+                    await Promise.all([
+                      telegramSyncFnRef.current?.(),
+                      leaderboardRefreshFnRef.current?.(),
+                    ]);
+                  }}
+                />
+              )}
+              {activeTab === 'profile' && (
+                <ProfileScreen
+                  username={wallet.username}
+                  handle={wallet.handle}
+                  photoUrl={tgProfile.photoUrl}
+                  isTelegramUser={inTelegram}
+                  isTelegramSynced={tgSyncMeta.synced}
+                  telegramBotUsername={tgBotConfig.botUsername}
+                  referralCode={activeReferralCode}
+                  settings={wallet.settings}
+                  onUpdateSettings={(partial) =>
+                    setWallet((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, ...partial },
+                    }))
+                  }
+                  onUpdateProfile={handleUpdateProfile}
+                  onResetWallet={handleResetWallet}
+                />
+              )}
+            </div>
 
-          {/* Right Column: Live Interactive Asset Detail / Send / Receive / Notifications */}
-          <div className="min-w-0">
-            {subView.type !== 'none' ? (
-              renderSubViewContent(true)
-            ) : (
-              <AssetDetailScreen
-                assetId={desktopFocusAsset}
-                assetConfig={liveAssets[desktopFocusAsset]}
-                balance={wallet.balances[desktopFocusAsset] || 0}
-                currency={currency}
-                hideBalances={hideBalances}
-                transactions={wallet.transactions}
-                showBackButton={false}
-                onBack={() => setSubView({ type: 'none' })}
-                onSend={(id) => handleOpenSend(id)}
-                onReceive={(id) => handleOpenReceive(id)}
-                onChartLoaded={handleChartLoaded}
-              />
-            )}
+            {/* Right Column: Live Interactive Asset Detail / Send / Receive / Notifications */}
+            <div className="min-w-0">
+              {subView.type !== 'none' ? (
+                renderSubViewContent(true)
+              ) : (
+                <AssetDetailScreen
+                  assetId={desktopFocusAsset}
+                  assetConfig={liveAssets[desktopFocusAsset]}
+                  balance={wallet.balances[desktopFocusAsset] || 0}
+                  currency={currency}
+                  hideBalances={hideBalances}
+                  transactions={wallet.transactions}
+                  showBackButton={false}
+                  onBack={() => setSubView({ type: 'none' })}
+                  onSend={(id) => handleOpenSend(id)}
+                  onReceive={(id) => handleOpenReceive(id)}
+                  onChartLoaded={handleChartLoaded}
+                />
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </main>
 
       {/* Mobile Fixed Bottom Navigation Bar (Only visible on mobile/tablet when not in a subview) */}
