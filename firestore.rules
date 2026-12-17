@@ -80,7 +80,7 @@ service cloud.firestore {
       && data.ethBalance is number && data.ethBalance >= 0 && data.ethBalance <= 1000000
       && data.creditedInviteCount is number
       && data.creditedInviteCount >= 0
-      && data.creditedInviteCount <= 15
+      && data.creditedInviteCount <= 100000
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }

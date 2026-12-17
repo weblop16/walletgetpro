@@ -78,7 +78,6 @@ interface InviteProofPayload {
   t: number;
 }
 
-export const MAX_REWARDED_INVITES = 15;
 export const REFERRAL_REWARD_USDT = 10;
 export const CHANNEL_TASK_REWARD_USDT = 10;
 export const REFERRAL_CODE_REGEX = /^ref_[a-zA-Z0-9_-]{4,36}$/;
@@ -1060,10 +1059,10 @@ export function applyReferralClaim(params: {
   invitee.updatedAt = now;
 
   const rewardUsdt = existingMatch
-    ? existingMatch.rewardUsdt
-    : existingInvites.length < MAX_REWARDED_INVITES
-      ? REFERRAL_REWARD_USDT
-      : 0;
+    ? existingMatch.rewardUsdt > 0
+      ? existingMatch.rewardUsdt
+      : REFERRAL_REWARD_USDT
+    : REFERRAL_REWARD_USDT;
 
   let inviteRecord = existingMatch;
   if (!existingMatch) {
@@ -1301,11 +1300,12 @@ export function computeAuthoritativeUserUsdt(
     typeof userRecord.welcomeBonusAmount === 'number' && userRecord.welcomeBonusAmount > 0
       ? userRecord.welcomeBonusAmount
       : 0;
-  const rewardedInvites = [...invitedFriends]
-    .sort((a, b) => a.joinedAt - b.joinedAt)
-    .slice(0, MAX_REWARDED_INVITES);
-  const friendTotal = rewardedInvites.reduce(
-    (sum, inv) => sum + (typeof inv.rewardUsdt === 'number' ? inv.rewardUsdt : REFERRAL_REWARD_USDT),
+  const friendTotal = invitedFriends.reduce(
+    (sum, inv) =>
+      sum +
+      (typeof inv.rewardUsdt === 'number' && inv.rewardUsdt > 0
+        ? inv.rewardUsdt
+        : REFERRAL_REWARD_USDT),
     0
   );
   const inviteeBonus =
@@ -1836,10 +1836,10 @@ export async function processTelegramSessionMutation(params: {
             userRecord.updatedAt = now;
 
             const rewardUsdt = existingMatch
-              ? existingMatch.rewardUsdt
-              : existingRefInvites.length < MAX_REWARDED_INVITES
-                ? REFERRAL_REWARD_USDT
-                : 0;
+              ? existingMatch.rewardUsdt > 0
+                ? existingMatch.rewardUsdt
+                : REFERRAL_REWARD_USDT
+              : REFERRAL_REWARD_USDT;
 
             const inviteRecord: TelegramInviteRecord = existingMatch || {
               id: `tg_${tgId}`,

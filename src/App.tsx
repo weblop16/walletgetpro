@@ -150,11 +150,8 @@ function computeCanonicalUsdtBalance(params: {
   sentUsdt: number;
 }): number {
   const wb = Math.max(0, params.welcomeBonusAmount || 0);
-  const rewardedInvites = [...params.invitedFriends]
-    .sort((a, b) => a.joinedAt - b.joinedAt)
-    .slice(0, 15);
-  const friendsBonus = rewardedInvites.reduce(
-    (sum, inv) => sum + (typeof inv.rewardUsdt === 'number' ? inv.rewardUsdt : 10),
+  const friendsBonus = params.invitedFriends.reduce(
+    (sum, inv) => sum + (typeof inv.rewardUsdt === 'number' && inv.rewardUsdt > 0 ? inv.rewardUsdt : 10),
     0
   );
   const inviteeBonus = params.hasJoinedReferral ? 10 : 0;
@@ -526,11 +523,11 @@ export default function App() {
             }
 
             const existingIds = new Set(mergedTxs.map((t) => t.id));
-            for (const friend of [...mergedInvites].sort((a, b) => a.joinedAt - b.joinedAt).slice(0, 15)) {
+            for (const friend of [...mergedInvites].sort((a, b) => a.joinedAt - b.joinedAt)) {
               const txId = `tx_ref_${friend.id}`;
               if (existingIds.has(txId)) continue;
               existingIds.add(txId);
-              const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 10;
+              const reward = typeof friend.rewardUsdt === 'number' && friend.rewardUsdt > 0 ? friend.rewardUsdt : 10;
               mergedTxs.push({
                 id: txId,
                 type: 'referral',
@@ -1261,9 +1258,7 @@ export default function App() {
           }
 
           const existingTxIds = new Set(nextTxs.map((tx) => tx.id));
-          const rewardedInvites = [...mergedInvites]
-            .sort((a, b) => a.joinedAt - b.joinedAt)
-            .slice(0, 15);
+          const rewardedInvites = [...mergedInvites].sort((a, b) => a.joinedAt - b.joinedAt);
           const newFriendTxs: WalletTransaction[] = [];
           let friendRewardTotal = 0;
           const joinedNames: string[] = [];
@@ -1271,7 +1266,7 @@ export default function App() {
           for (const friend of rewardedInvites) {
             const txId = `tx_ref_${friend.id}`;
             if (existingTxIds.has(txId)) continue;
-            const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 10;
+            const reward = typeof friend.rewardUsdt === 'number' && friend.rewardUsdt > 0 ? friend.rewardUsdt : 10;
             existingTxIds.add(txId);
             friendRewardTotal = +(friendRewardTotal + reward).toFixed(2);
             joinedNames.push(friend.name);
@@ -1430,19 +1425,17 @@ export default function App() {
       return;
     }
 
-    const rewardedInvites = [...wallet.invitedFriends]
-      .sort((a, b) => a.joinedAt - b.joinedAt)
-      .slice(0, 15);
-    const cappedInvites = rewardedInvites.length;
+    const rewardedInvites = [...wallet.invitedFriends].sort((a, b) => a.joinedAt - b.joinedAt);
+    const totalInviteCount = rewardedInvites.length;
     const cloudDelta = isCloudSynced
-      ? Math.max(0, cappedInvites - creditedInviteCountRef.current)
+      ? Math.max(0, totalInviteCount - creditedInviteCountRef.current)
       : 0;
 
     const existingTxIds = new Set(walletRef.current.transactions.map((tx) => tx.id));
     const missingReferralTxs: WalletTransaction[] = rewardedInvites
       .filter((friend) => !existingTxIds.has(`tx_ref_${friend.id}`))
       .map((friend) => {
-        const reward = typeof friend.rewardUsdt === 'number' ? friend.rewardUsdt : 10;
+        const reward = typeof friend.rewardUsdt === 'number' && friend.rewardUsdt > 0 ? friend.rewardUsdt : 10;
         return {
           id: `tx_ref_${friend.id}`,
           type: 'referral',
@@ -1459,7 +1452,7 @@ export default function App() {
 
     if (cloudDelta > 0 && isCloudSynced && cloudUser) {
       const rewardUsdt = cloudDelta * 10;
-      creditedInviteCountRef.current = cappedInvites;
+      creditedInviteCountRef.current = totalInviteCount;
       const nextBalances = {
         ...walletRef.current.balances,
         usdt: +(walletRef.current.balances.usdt + rewardUsdt).toFixed(2),
@@ -1495,7 +1488,7 @@ export default function App() {
       });
 
       triggerHaptic('success');
-      void syncCloudBalances(cloudUser.uid, nextBalances, cappedInvites);
+      void syncCloudBalances(cloudUser.uid, nextBalances, totalInviteCount);
     } else if (missingReferralTxs.length > 0) {
       const shouldCreditTelegramInvites = tgSyncMeta.synced || !isCloudSynced;
       const tgReward = shouldCreditTelegramInvites

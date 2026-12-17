@@ -286,7 +286,7 @@ export async function syncCloudBalances(
     updatedAt: serverTimestamp(),
   };
   if (typeof creditedInviteCount === 'number') {
-    payload.creditedInviteCount = Math.min(15, Math.max(0, creditedInviteCount));
+    payload.creditedInviteCount = Math.min(100000, Math.max(0, creditedInviteCount));
   }
   try {
     await updateDoc(doc(db, 'wallets', uid), payload);
@@ -323,7 +323,7 @@ export function subscribeToInvites(
   const q = query(
     collection(db, 'wallets', uid, 'invites'),
     orderBy('createdAt', 'desc'),
-    limit(20)
+    limit(200)
   );
 
   return onSnapshot(

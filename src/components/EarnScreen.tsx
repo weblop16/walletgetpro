@@ -98,7 +98,8 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   const telegramShareHref = inviteLink ? buildTelegramShareUrl(inviteLink, shareMessage) : '';
 
   const maxFriends = 15;
-  const count = Math.min(maxFriends, invitedFriends.length);
+  const totalInvited = invitedFriends.length;
+  const count = Math.min(maxFriends, totalInvited);
   const remainingUsdt = Math.max(0, (maxFriends - count) * 10);
   const progressPct = (count / maxFriends) * 100;
 
@@ -249,12 +250,14 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           />
         </div>
 
-        <div className="relative mt-2 flex items-center justify-between text-[13px] text-[#4B5563] dark:text-slate-300/85 tabular-nums">
+        <div className="relative mt-2 flex items-center justify-between gap-2 text-[13px] text-[#4B5563] dark:text-slate-300/85 tabular-nums">
           <span>
-            {count} of {maxFriends} friends
+            {totalInvited >= maxFriends
+              ? `${totalInvited} friends (${count}/${maxFriends} qualified)`
+              : `${count} of ${maxFriends} friends`}
           </span>
-          <span>
-            {count >= maxFriends ? 'USDT withdrawal opening soon' : `+${remainingUsdt} USDT to go`}
+          <span className="text-right">
+            {totalInvited >= maxFriends ? 'Keep inviting · +10 USDT each' : `+${remainingUsdt} USDT to go`}
           </span>
         </div>
       </section>
@@ -532,9 +535,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                     </div>
                   </div>
                   <div className="text-[14.5px] font-semibold text-[#16A34A] dark:text-emerald-400 tabular-nums">
-                    {(friend.rewardUsdt ?? 10) > 0
-                      ? `+${(friend.rewardUsdt ?? 10).toFixed(2)} USDT`
-                      : 'Joined'}
+                    +{(friend.rewardUsdt && friend.rewardUsdt > 0 ? friend.rewardUsdt : 10).toFixed(2)} USDT
                   </div>
                 </div>
               ))}

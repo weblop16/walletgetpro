@@ -81,7 +81,6 @@ interface TelegramReferralStore {
 }
 
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_REWARDED_INVITES = 15;
 const REFERRAL_REWARD_USDT = 10;
 const REFERRAL_CODE_REGEX = /^ref_[a-zA-Z0-9_-]{4,36}$/;
 
@@ -499,10 +498,10 @@ function applyReferralClaim(params: {
   invitee.updatedAt = now;
 
   const rewardUsdt = existingMatch
-    ? existingMatch.rewardUsdt
-    : existingInvites.length < MAX_REWARDED_INVITES
-      ? REFERRAL_REWARD_USDT
-      : 0;
+    ? existingMatch.rewardUsdt > 0
+      ? existingMatch.rewardUsdt
+      : REFERRAL_REWARD_USDT
+    : REFERRAL_REWARD_USDT;
 
   let inviteRecord = existingMatch;
   if (!existingMatch) {

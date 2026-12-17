@@ -787,7 +787,7 @@ export function saveTelegramCloudWallet(
 
   let friends = wallet.invitedFriends
     .filter((f) => f && f.id && !f.id.startsWith('sim_'))
-    .slice(0, 25);
+    .slice(0, 50);
 
   const buildCoreJson = (frList: InvitedFriend[]): string => {
     const core: CompactCloudCoreV1 = {
