@@ -690,11 +690,11 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   </div>
 
                   {/* Bottom Stat Bar (matches screenshot bottom bar) */}
-                  <div className="mt-2 sm:mt-3 w-full rounded-lg sm:rounded-xl bg-black/[0.05] dark:bg-black/35 border border-black/[0.05] dark:border-white/[0.07] px-2 py-1 sm:px-2.5 sm:py-1.5 flex items-center justify-between gap-1 text-[9px] sm:text-[10.5px] tabular-nums">
-                    <span className="uppercase tracking-wider font-semibold text-[#64748B] dark:text-slate-400 truncate">
+                  <div className="mt-2 sm:mt-3 w-full rounded-lg sm:rounded-xl bg-black/[0.05] dark:bg-black/35 border border-black/[0.05] dark:border-white/[0.07] px-1.5 py-1 sm:px-2.5 sm:py-1.5 flex items-center justify-between gap-1 text-[9.5px] sm:text-[10.5px] tabular-nums">
+                    <span className="font-semibold tracking-normal text-[#64748B] dark:text-slate-400 whitespace-nowrap">
                       Invites
                     </span>
-                    <span className="font-bold text-[#0F172A] dark:text-slate-100 shrink-0">
+                    <span className="font-bold text-[#0F172A] dark:text-slate-100 shrink-0 whitespace-nowrap">
                       {row.isFilled ? row.invitesCount : 'Open'}
                     </span>
                   </div>
@@ -709,8 +709,8 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
           <div className="relative mt-6 sm:mt-8 max-w-[740px] mx-auto">
             {/* Table Column Header */}
             <div className="grid grid-cols-[1fr_auto] items-center px-3 sm:px-4 pb-2 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-              <div className="flex items-center gap-4 sm:gap-7">
-                <span className="w-12 sm:w-14">Rank</span>
+              <div className="flex items-center gap-2.5 sm:gap-5">
+                <span className="w-[56px] sm:w-16">Rank</span>
                 <span>User</span>
               </div>
               <div className="text-right">Reward / Invites</div>
@@ -733,10 +733,10 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                           : 'bg-transparent'
                     }`}
                   >
-                    <div className="flex items-center gap-3 sm:gap-5 min-w-0">
-                      <div className="flex items-center gap-2 w-12 sm:w-14 shrink-0">
+                    <div className="flex items-center gap-2.5 sm:gap-5 min-w-0">
+                      <div className="flex items-center gap-1.5 sm:gap-2 w-[56px] sm:w-16 shrink-0">
                         <HexRankBadge rank={row.rank} variant="muted" size="sm" />
-                        <span className="text-[12px] sm:text-[13px] font-semibold text-[#64748B] dark:text-slate-400 tabular-nums">
+                        <span className="text-[12px] sm:text-[13px] font-semibold text-[#64748B] dark:text-slate-400 tabular-nums whitespace-nowrap">
                           {formatOrdinal(row.rank)}
                         </span>
                       </div>
@@ -749,7 +749,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                               : 'text-[#64748B] dark:text-slate-400'
                           }`}
                         >
-                          {row.isFilled ? row.displayName : `Open #${row.rank} tier`}
+                          {row.isFilled ? row.displayName : `Open #${row.rank}`}
                         </span>
                         {row.isFilled &&
                           hasRealRowHandle &&

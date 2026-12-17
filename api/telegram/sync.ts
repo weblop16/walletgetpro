@@ -3,6 +3,7 @@ import {
   acquireNotifyLock,
   getBotToken,
   getSafeAppUrl,
+  type KnownInviteInput,
   markBotNotificationsDelivered,
   processTelegramSessionMutation,
   readJsonBody,
@@ -40,6 +41,7 @@ export default async function handler(
     referralCode?: string;
     inviteProof?: string;
     syncStateToken?: string;
+    knownInvites?: KnownInviteInput[];
     welcomeBonusAmount?: number;
     sentUsdt?: number;
     sentBtc?: number;
@@ -71,6 +73,7 @@ export default async function handler(
     candidateCode,
     inviteProof: body.inviteProof,
     syncStateToken: body.syncStateToken,
+    knownInvites: body.knownInvites,
     welcomeBonusAmount: body.welcomeBonusAmount,
     sentUsdt: body.sentUsdt,
     sentBtc: body.sentBtc,
@@ -180,6 +183,6 @@ export default async function handler(
     referralBonusNotified: referralBonusDelivered,
     inviteeNotified: inviteeNotifiedDelivered,
     channelTaskClaimed: Boolean(latestProfile.channelTaskClaimedAt),
-    syncStateToken: signSyncStateToken(latestProfile, botToken),
+    syncStateToken: signSyncStateToken(latestProfile, botToken, outcome.invitedFriends),
   });
 }

@@ -115,6 +115,6 @@ export default async function handler(
     referrerName: outcome.claimResult.referrerName,
     profile: latestProfile,
     invitedFriends: outcome.invitedFriends,
-    syncStateToken: signSyncStateToken(latestProfile, botToken),
+    syncStateToken: signSyncStateToken(latestProfile, botToken, outcome.invitedFriends),
   });
 }

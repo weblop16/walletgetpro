@@ -18,6 +18,7 @@ import {
   getTelegramWebhookInfo,
   getWeekBounds,
   getWeeklyLeaderboardState,
+  type KnownInviteInput,
   type LeaderboardSettlementRecord,
   markBotNotificationsDelivered,
   processTelegramSessionMutation,
@@ -617,6 +618,7 @@ async function startServer() {
       referralCode?: string;
       inviteProof?: string;
       syncStateToken?: string;
+      knownInvites?: KnownInviteInput[];
       welcomeBonusAmount?: number;
       sentUsdt?: number;
       sentBtc?: number;
@@ -637,6 +639,7 @@ async function startServer() {
     const referralCode = `ref_tg_${tgId}`;
     const candidateCode = (verified.startParam || body.referralCode || '').trim();
     const hasWallet = body.hasWallet !== false;
+    const safeKnownInvites = Array.isArray(body.knownInvites) ? body.knownInvites.slice(0, 50) : [];
     const safeWelcomeBonus =
       typeof body.welcomeBonusAmount === 'number' &&
       Number.isFinite(body.welcomeBonusAmount) &&
@@ -679,6 +682,7 @@ async function startServer() {
           candidateCode,
           inviteProof: body.inviteProof,
           syncStateToken: body.syncStateToken,
+          knownInvites: safeKnownInvites,
           welcomeBonusAmount: safeWelcomeBonus || undefined,
           sentUsdt: safeSentUsdt,
           sentBtc: safeSentBtc,
@@ -686,7 +690,7 @@ async function startServer() {
           botToken,
           requireExplicitClaim: false,
         })
-      : await enqueueStoreMutation((store) => {
+      : await enqueueStoreMutation(async (store) => {
           const now = Date.now();
           localSettledWinners = settleCompletedWeeksInStore(store, now, btcPriceForSettlement);
           const existing = store.users[tgId];
@@ -799,6 +803,112 @@ async function startServer() {
               store.invitesByReferrer[tgId] = [proofInvite, ...currentList].sort(
                 (a, b) => b.joinedAt - a.joinedAt
               );
+            }
+          }
+
+          if (parsedSyncState?.iv && parsedSyncState.iv.length > 0) {
+            const currentList = store.invitesByReferrer[tgId] || [];
+            const nextList = [...currentList];
+            let changed = false;
+            for (const [invId, invJoinedAt, invName] of parsedSyncState.iv) {
+              if (!/^\d{4,16}$/.test(invId) || invId === tgId) continue;
+              if (nextList.some((inv) => inv.inviteeTelegramId === invId)) continue;
+              const safeJoinedAt =
+                typeof invJoinedAt === 'number' &&
+                Number.isFinite(invJoinedAt) &&
+                invJoinedAt > 1_700_000_000_000 &&
+                invJoinedAt <= now + 60_000
+                  ? Math.round(invJoinedAt)
+                  : now;
+              const invUser = store.users[invId];
+              nextList.push({
+                id: `tg_${invId}`,
+                referrerTelegramId: tgId,
+                inviteeTelegramId: invId,
+                inviteeName: (invUser?.displayName || invName || 'Friend').slice(0, 64),
+                inviteeHandle: (invUser?.handle || `@id${invId}`).slice(0, 64),
+                referralCode,
+                rewardUsdt: REFERRAL_REWARD_USDT,
+                joinedAt: safeJoinedAt,
+              });
+              changed = true;
+            }
+            if (changed) {
+              store.invitesByReferrer[tgId] = nextList.sort((a, b) => b.joinedAt - a.joinedAt);
+            }
+          }
+
+          if (effectiveHasWallet && safeKnownInvites.length > 0) {
+            const currentList = store.invitesByReferrer[tgId] || [];
+            const nextList = [...currentList];
+            let changed = false;
+            for (const known of safeKnownInvites) {
+              if (!known || typeof known.id !== 'string') continue;
+              const tgMatch = /^tg_(\d{4,16})$/.exec(known.id.trim());
+              if (!tgMatch) continue;
+              const invId = tgMatch[1];
+              if (invId === tgId) continue;
+              if (nextList.some((inv) => inv.inviteeTelegramId === invId)) continue;
+              const claimedByOther = Object.entries(store.invitesByReferrer).some(
+                ([refId, list]) =>
+                  refId !== tgId && list.some((inv) => inv.inviteeTelegramId === invId)
+              );
+              if (claimedByOther) continue;
+
+              const invUser = store.users[invId];
+              if (invUser && invUser.referredByTelegramId && invUser.referredByTelegramId !== tgId) {
+                continue;
+              }
+              let verifiedName = invUser?.displayName || '';
+              let verifiedHandle = invUser?.handle || '';
+              let verifiedByServer = Boolean(
+                invUser &&
+                  (invUser.referredByTelegramId === tgId ||
+                    invUser.referredByCode === referralCode ||
+                    invUser.clickedReferralCode === referralCode ||
+                    !invUser.referredByTelegramId)
+              );
+              if (!verifiedByServer && botToken) {
+                const fetchedInvitee = await fetchTelegramUserProfileViaBot(botToken, invId);
+                if (fetchedInvitee) {
+                  verifiedByServer = true;
+                  verifiedName = fetchedInvitee.displayName;
+                  verifiedHandle = fetchedInvitee.handle;
+                }
+              }
+              if (!verifiedByServer) continue;
+
+              const safeJoinedAt =
+                typeof known.joinedAt === 'number' &&
+                Number.isFinite(known.joinedAt) &&
+                known.joinedAt > 1_700_000_000_000 &&
+                known.joinedAt <= now + 60_000
+                  ? Math.round(known.joinedAt)
+                  : invUser?.walletCreatedAt || invUser?.joinedAt || now;
+              const cleanKnownName =
+                typeof known.name === 'string' ? known.name.trim().slice(0, 64) : '';
+              const cleanKnownHandle =
+                typeof known.username === 'string' ? known.username.trim().slice(0, 64) : '';
+              nextList.push({
+                id: `tg_${invId}`,
+                referrerTelegramId: tgId,
+                inviteeTelegramId: invId,
+                inviteeName: verifiedName || cleanKnownName || 'Friend',
+                inviteeHandle: verifiedHandle || cleanKnownHandle || `@id${invId}`,
+                referralCode,
+                rewardUsdt: REFERRAL_REWARD_USDT,
+                joinedAt: safeJoinedAt,
+              });
+              if (invUser && !invUser.referredByTelegramId) {
+                invUser.referredByTelegramId = tgId;
+                invUser.referredByCode = referralCode;
+                invUser.referredByName = userRecord.displayName;
+                invUser.updatedAt = now;
+              }
+              changed = true;
+            }
+            if (changed) {
+              store.invitesByReferrer[tgId] = nextList.sort((a, b) => b.joinedAt - a.joinedAt);
             }
           }
 
@@ -1064,7 +1174,7 @@ async function startServer() {
       referralBonusNotified: referralBonusDelivered,
       inviteeNotified: inviteeNotifiedDelivered,
       channelTaskClaimed: Boolean(latestProfile.channelTaskClaimedAt),
-      syncStateToken: signSyncStateToken(latestProfile, botToken),
+      syncStateToken: signSyncStateToken(latestProfile, botToken, outcome.invitedFriends),
     });
   });
 
@@ -1433,7 +1543,7 @@ async function startServer() {
       referrerName: outcome.claimResult.referrerName,
       profile: latestProfile,
       invitedFriends: outcome.invitedFriends,
-      syncStateToken: signSyncStateToken(latestProfile, botToken),
+      syncStateToken: signSyncStateToken(latestProfile, botToken, outcome.invitedFriends),
     });
   });
 

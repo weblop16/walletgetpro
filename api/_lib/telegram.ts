@@ -159,6 +159,13 @@ declare global {
   var __gramWalletBtcPriceCache: { priceUsd: number; fetchedAt: number } | undefined;
 }
 
+export interface KnownInviteInput {
+  id: string;
+  name?: string;
+  username?: string;
+  joinedAt: number;
+}
+
 interface SyncStateTokenPayload {
   u: string;
   cc?: string;
@@ -176,13 +183,38 @@ interface SyncStateTokenPayload {
   ub?: number;
   br?: number;
   sb?: number;
+  iv?: Array<[string, number, string?]>;
   t: number;
 }
 
-export function signSyncStateToken(user: TelegramUserRecord, botToken: string): string {
+export function signSyncStateToken(
+  user: TelegramUserRecord,
+  botToken: string,
+  invitedFriends?: TelegramInviteRecord[]
+): string {
   if (!botToken || !user.telegramId) return '';
   const hasWallet = Boolean(user.hasWallet || (user.welcomeBonusAmount && user.welcomeBonusAmount > 0));
-  const payload: SyncStateTokenPayload = {
+  const compactInvites: Array<[string, number, string?]> | undefined =
+    Array.isArray(invitedFriends) && invitedFriends.length > 0
+      ? invitedFriends
+          .filter(
+            (inv) =>
+              inv &&
+              typeof inv.inviteeTelegramId === 'string' &&
+              /^\d{4,16}$/.test(inv.inviteeTelegramId) &&
+              inv.inviteeTelegramId !== user.telegramId &&
+              typeof inv.joinedAt === 'number'
+          )
+          .sort((a, b) => b.joinedAt - a.joinedAt)
+          .slice(0, 35)
+          .map((inv): [string, number, string?] => [
+            inv.inviteeTelegramId,
+            Math.round(inv.joinedAt),
+            inv.inviteeName ? inv.inviteeName.slice(0, 24) : undefined,
+          ])
+      : undefined;
+
+  const basePayload: SyncStateTokenPayload = {
     u: user.telegramId,
     cc: user.clickedReferralCode || undefined,
     rb: user.referredByCode || undefined,
@@ -214,9 +246,26 @@ export function signSyncStateToken(user: TelegramUserRecord, botToken: string): 
       typeof user.sentBtc === 'number' && user.sentBtc > 0
         ? +user.sentBtc.toFixed(8)
         : undefined,
+    iv: compactInvites && compactInvites.length > 0 ? compactInvites : undefined,
     t: Date.now(),
   };
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+
+  let body = Buffer.from(JSON.stringify(basePayload), 'utf8').toString('base64url');
+  if (body.length > 2000 && basePayload.iv) {
+    // Drop invitee display names first, then trim oldest invites so token stays within 2048 limit
+    let trimmed: Array<[string, number]> = basePayload.iv.map(([id, ts]) => [id, ts]);
+    while (trimmed.length > 0) {
+      const candidate = { ...basePayload, iv: trimmed };
+      body = Buffer.from(JSON.stringify(candidate), 'utf8').toString('base64url');
+      if (body.length <= 2000) break;
+      trimmed = trimmed.slice(0, trimmed.length - 1);
+    }
+    if (body.length > 2000) {
+      const { iv: _drop, ...withoutInvites } = basePayload;
+      body = Buffer.from(JSON.stringify(withoutInvites), 'utf8').toString('base64url');
+    }
+  }
+
   const key = crypto.createHmac('sha256', 'GramWalletSyncState').update(botToken).digest();
   const sig = crypto.createHmac('sha256', key).update(body).digest('base64url');
   return `${body}.${sig}`;
@@ -272,6 +321,26 @@ export function verifySyncStateToken(
       typeof parsed.sb === 'number' && Number.isFinite(parsed.sb) && parsed.sb >= 0 && parsed.sb <= 1000
         ? +parsed.sb.toFixed(8)
         : undefined;
+    const safeIv: Array<[string, number, string?]> | undefined = Array.isArray(parsed.iv)
+      ? parsed.iv
+          .filter(
+            (item): item is [string, number, string?] =>
+              Array.isArray(item) &&
+              typeof item[0] === 'string' &&
+              /^\d{4,16}$/.test(item[0]) &&
+              item[0] !== expectedTgId &&
+              typeof item[1] === 'number' &&
+              Number.isFinite(item[1]) &&
+              item[1] > 1_700_000_000_000
+          )
+          .slice(0, 35)
+          .map(([id, ts, name]): [string, number, string?] => [
+            id,
+            Math.round(ts),
+            typeof name === 'string' ? name.slice(0, 32) : undefined,
+          ])
+      : undefined;
+
     return {
       u: parsed.u,
       cc:
@@ -295,6 +364,7 @@ export function verifySyncStateToken(
       ub: safeUb,
       br: safeBr,
       sb: safeSb,
+      iv: safeIv && safeIv.length > 0 ? safeIv : undefined,
       t: typeof parsed.t === 'number' ? parsed.t : Date.now(),
     };
   } catch {
@@ -1945,49 +2015,159 @@ export async function reconcileRedisUserWeeklyLeaderboard(
   }
 }
 
+function isPlaceholderIdentity(user?: { displayName?: string; handle?: string } | null): boolean {
+  if (!user) return true;
+  const name = (user.displayName || '').trim();
+  const handle = (user.handle || '').trim();
+  if (!name || name === 'Friend' || /^User \d+$/i.test(name)) return true;
+  if (!handle || /^@id\d+$/.test(handle)) return true;
+  return false;
+}
+
+async function listAllRedisKeys(
+  redisCfg: { url: string; token: string },
+  pattern: string
+): Promise<string[]> {
+  try {
+    const direct = await redisCommand<string[]>(redisCfg, ['KEYS', pattern]);
+    if (Array.isArray(direct)) {
+      return direct.filter((k): k is string => typeof k === 'string');
+    }
+  } catch {
+    // Fall back to SCAN below
+  }
+
+  const prefix = pattern.replace(/\*$/, '');
+  const collected = new Set<string>();
+  let cursor = '0';
+  for (let step = 0; step < 200; step += 1) {
+    const scanRes = await redisCommand<[string | number, string[]]>(redisCfg, [
+      'SCAN',
+      cursor,
+      'MATCH',
+      pattern,
+      'COUNT',
+      200,
+    ]);
+    if (!Array.isArray(scanRes) || scanRes.length < 2) break;
+    const nextCursor = String(scanRes[0] ?? '0');
+    const keys = Array.isArray(scanRes[1]) ? scanRes[1] : [];
+    for (const k of keys) {
+      if (typeof k === 'string' && (!prefix || k.startsWith(prefix))) {
+        collected.add(k);
+      }
+    }
+    cursor = nextCursor;
+    if (cursor === '0') break;
+  }
+  return Array.from(collected);
+}
+
 export async function backfillRedisWeeklyLeaderboardIfNeeded(params: {
   redisCfg: { url: string; token: string };
   botToken?: string;
   now?: number;
+  force?: boolean;
 }): Promise<void> {
-  const { redisCfg, botToken, now = Date.now() } = params;
+  const { redisCfg, botToken, now = Date.now(), force = false } = params;
   const currentWeek = getWeekBounds(now);
-  const markerKey = `gw:lb:backfill:v1:${currentWeek.weekId}`;
-  const existingMarker = await redisCommand<string>(redisCfg, ['GET', markerKey]);
-  if (existingMarker) return;
+  const markerKey = `gw:lb:backfill:v2:${currentWeek.weekId}`;
+  if (!force) {
+    const existingMarker = await redisCommand<string>(redisCfg, ['GET', markerKey]);
+    if (existingMarker) return;
+  }
 
   const lockRes = await redisCommand<string>(redisCfg, [
     'SET',
     `gw:lb:backfill_lock:${currentWeek.weekId}`,
     String(now),
     'EX',
-    20,
+    15,
     'NX',
   ]);
   if (lockRes !== 'OK') return;
 
   try {
-    const inviteKeys: string[] = [];
-    let cursor = '0';
-    for (let step = 0; step < 25; step += 1) {
-      const scanRes = await redisCommand<[string, string[]]>(redisCfg, [
-        'SCAN',
-        cursor,
-        'MATCH',
-        'gw:invites:*',
-        'COUNT',
-        100,
-      ]);
-      if (!Array.isArray(scanRes) || scanRes.length < 2) break;
-      const nextCursor = String(scanRes[0] ?? '0');
-      const keys = Array.isArray(scanRes[1]) ? scanRes[1] : [];
-      for (const k of keys) {
-        if (typeof k === 'string' && k.startsWith('gw:invites:')) {
-          inviteKeys.push(k);
+    const userKeys = await listAllRedisKeys(redisCfg, 'gw:user:*');
+    const codeCache = new Map<string, string>();
+    const touchedReferrerIds = new Set<string>();
+
+    // Phase 1: Reconstruct missing gw:invites:* hashes from gw:user:* referral attributions
+    for (const userKey of userKeys) {
+      const inviteeRaw = await redisCommand<string>(redisCfg, ['GET', userKey]);
+      if (!inviteeRaw) continue;
+      let invitee: TelegramUserRecord;
+      try {
+        invitee = JSON.parse(inviteeRaw) as TelegramUserRecord;
+      } catch {
+        continue;
+      }
+      if (!invitee?.telegramId || !/^\d+$/.test(invitee.telegramId)) continue;
+
+      let refId = (invitee.referredByTelegramId || '').trim();
+      const refCode = (invitee.referredByCode || '').trim();
+      if (!refId && refCode) {
+        const tgMatch = /^ref_tg_(\d+)$/.exec(refCode);
+        if (tgMatch) {
+          refId = tgMatch[1];
+        } else {
+          if (!codeCache.has(refCode)) {
+            const lookedUp = await redisCommand<string>(redisCfg, ['GET', `gw:code:${refCode}`]);
+            if (lookedUp) codeCache.set(refCode, lookedUp);
+          }
+          refId = codeCache.get(refCode) || '';
+        }
+        if (refId) {
+          invitee.referredByTelegramId = refId;
+          await redisCommand(redisCfg, ['SET', `gw:user:${invitee.telegramId}`, JSON.stringify(invitee)]);
         }
       }
-      cursor = nextCursor;
-      if (cursor === '0') break;
+
+      if (!refId || !/^\d+$/.test(refId) || refId === invitee.telegramId) continue;
+
+      const existingHashVal = await redisCommand<string>(redisCfg, [
+        'HGET',
+        `gw:invites:${refId}`,
+        invitee.telegramId,
+      ]);
+      if (!existingHashVal) {
+        const attributedJoinedAt =
+          typeof invitee.walletCreatedAt === 'number' && invitee.walletCreatedAt > 1_700_000_000_000
+            ? invitee.walletCreatedAt
+            : typeof invitee.joinedAt === 'number' && invitee.joinedAt > 1_700_000_000_000
+              ? invitee.joinedAt
+              : now;
+        const reconstructed: TelegramInviteRecord = {
+          id: `tg_${invitee.telegramId}`,
+          referrerTelegramId: refId,
+          inviteeTelegramId: invitee.telegramId,
+          inviteeName: invitee.displayName || 'Friend',
+          inviteeHandle: invitee.handle || `@id${invitee.telegramId}`,
+          referralCode: refCode || `ref_tg_${refId}`,
+          rewardUsdt: REFERRAL_REWARD_USDT,
+          joinedAt: attributedJoinedAt,
+        };
+        await redisCommand(redisCfg, [
+          'HSETNX',
+          `gw:invites:${refId}`,
+          invitee.telegramId,
+          JSON.stringify(reconstructed),
+        ]);
+        await redisCommand(redisCfg, [
+          'SET',
+          `gw:invitee_claimed:${invitee.telegramId}`,
+          refId,
+          'NX',
+        ]);
+        touchedReferrerIds.add(refId);
+      }
+    }
+
+    // Phase 2: Reconcile all gw:invites:* hashes into weekly leaderboard & hydrate referrer usernames
+    const inviteKeys = await listAllRedisKeys(redisCfg, 'gw:invites:*');
+    for (const tid of touchedReferrerIds) {
+      const expectedKey = `gw:invites:${tid}`;
+      if (!inviteKeys.includes(expectedKey)) inviteKeys.push(expectedKey);
     }
 
     for (const key of inviteKeys) {
@@ -2012,12 +2192,7 @@ export async function backfillRedisWeeklyLeaderboardIfNeeded(params: {
             updatedAt: now,
           };
 
-      const isPlaceholder =
-        !userRecord.displayName ||
-        userRecord.displayName === 'Friend' ||
-        !userRecord.handle ||
-        /^@id\d+$/.test(userRecord.handle);
-      if (isPlaceholder && botToken) {
+      if (isPlaceholderIdentity(userRecord) && botToken) {
         const fetched = await fetchTelegramUserProfileViaBot(botToken, referrerId);
         if (fetched) {
           userRecord = {
@@ -2037,7 +2212,7 @@ export async function backfillRedisWeeklyLeaderboardIfNeeded(params: {
       await reconcileRedisUserWeeklyLeaderboard(redisCfg, userRecord, invites, now);
     }
 
-    await redisCommand(redisCfg, ['SET', markerKey, '1', 'EX', 120]);
+    await redisCommand(redisCfg, ['SET', markerKey, '1', 'EX', 45]);
   } finally {
     await redisCommand(redisCfg, ['DEL', `gw:lb:backfill_lock:${currentWeek.weekId}`]);
   }
@@ -2224,15 +2399,76 @@ export async function getWeeklyLeaderboardState(params: {
 
   if (redisCfg) {
     try {
-      await backfillRedisWeeklyLeaderboardIfNeeded({ redisCfg, botToken, now });
+      const currentWeek = getWeekBounds(now);
+      let weekRaw = await redisCommand(redisCfg, ['HGETALL', `gw:lb:week:${currentWeek.weekId}`]);
+      let entries = parseRedisWeeklyHash(weekRaw);
+
+      await backfillRedisWeeklyLeaderboardIfNeeded({
+        redisCfg,
+        botToken,
+        now,
+        force: entries.length === 0,
+      });
+
       const newlyCredited = await settleCompletedWeeksRedis(redisCfg, now, btcPriceUsd);
       if (botToken && newlyCredited.length > 0) {
         void sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
       }
 
-      const currentWeek = getWeekBounds(now);
-      const weekRaw = await redisCommand(redisCfg, ['HGETALL', `gw:lb:week:${currentWeek.weekId}`]);
-      const entries = parseRedisWeeklyHash(weekRaw);
+      weekRaw = await redisCommand(redisCfg, ['HGETALL', `gw:lb:week:${currentWeek.weekId}`]);
+      entries = parseRedisWeeklyHash(weekRaw);
+
+      // Refresh top entries with latest gw:user:* names/usernames or Telegram Bot getChat
+      const preliminarySorted = [...entries]
+        .filter((e) => e.count > 0)
+        .sort((a, b) => b.count - a.count || a.lastInviteAt - b.lastInviteAt);
+      for (const e of preliminarySorted.slice(0, 15)) {
+        const userRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${e.telegramId}`]);
+        let latestUser = userRaw ? (JSON.parse(userRaw) as TelegramUserRecord) : null;
+        if (isPlaceholderIdentity(latestUser) && botToken) {
+          const fetched = await fetchTelegramUserProfileViaBot(botToken, e.telegramId);
+          if (fetched) {
+            latestUser = latestUser
+              ? {
+                  ...latestUser,
+                  displayName: fetched.displayName,
+                  handle: fetched.handle,
+                  updatedAt: now,
+                }
+              : {
+                  telegramId: e.telegramId,
+                  referralCode: `ref_tg_${e.telegramId}`,
+                  displayName: fetched.displayName,
+                  handle: fetched.handle,
+                  referredByCode: '',
+                  referredByTelegramId: '',
+                  referredByName: '',
+                  joinedAt: now,
+                  updatedAt: now,
+                };
+            await redisCommand(redisCfg, [
+              'SET',
+              `gw:user:${e.telegramId}`,
+              JSON.stringify(latestUser),
+            ]);
+          }
+        }
+        if (
+          latestUser &&
+          !isPlaceholderIdentity(latestUser) &&
+          (latestUser.displayName !== e.displayName || latestUser.handle !== e.handle)
+        ) {
+          e.displayName = latestUser.displayName;
+          e.handle = latestUser.handle;
+          await redisCommand(redisCfg, [
+            'HSET',
+            `gw:lb:week:${currentWeek.weekId}`,
+            e.telegramId,
+            JSON.stringify(e),
+          ]);
+        }
+      }
+
       const ranked = allocateWeeklyPrizes(
         entries.map((e) => ({
           telegramId: e.telegramId,
@@ -2648,6 +2884,7 @@ export async function processTelegramSessionMutation(params: {
   candidateCode: string;
   inviteProof?: string;
   syncStateToken?: string;
+  knownInvites?: KnownInviteInput[];
   welcomeBonusAmount?: number;
   sentUsdt?: number;
   sentBtc?: number;
@@ -2670,6 +2907,7 @@ export async function processTelegramSessionMutation(params: {
     candidateCode,
     inviteProof,
     syncStateToken,
+    knownInvites,
     welcomeBonusAmount,
     sentUsdt,
     sentBtc,
@@ -2680,6 +2918,7 @@ export async function processTelegramSessionMutation(params: {
   const tgId = String(verifiedUser.id);
   const referralCode = `ref_tg_${tgId}`;
   const now = Date.now();
+  const safeKnownInvites = Array.isArray(knownInvites) ? knownInvites.slice(0, 50) : [];
   const safeWelcomeBonus =
     typeof welcomeBonusAmount === 'number' &&
     Number.isFinite(welcomeBonusAmount) &&
@@ -2771,7 +3010,156 @@ export async function processTelegramSessionMutation(params: {
           JSON.stringify(proofInvite),
         ]);
         if (addedProof === 1) {
+          await redisCommand(redisCfg, [
+            'SET',
+            `gw:invitee_claimed:${proofInvite.inviteeTelegramId}`,
+            tgId,
+            'NX',
+          ]);
           await recordRedisWeeklyInvite(redisCfg, userRecord, proofInvite.joinedAt);
+        }
+      }
+
+      // Restore cryptographically signed invites from syncStateToken.iv
+      if (parsedSyncState?.iv && parsedSyncState.iv.length > 0) {
+        for (const [invId, invJoinedAt, invName] of parsedSyncState.iv) {
+          if (!/^\d{4,16}$/.test(invId) || invId === tgId) continue;
+          const alreadyHas = await redisCommand<string>(redisCfg, [
+            'HGET',
+            `gw:invites:${tgId}`,
+            invId,
+          ]);
+          if (alreadyHas) continue;
+          const safeJoinedAt =
+            typeof invJoinedAt === 'number' &&
+            Number.isFinite(invJoinedAt) &&
+            invJoinedAt > 1_700_000_000_000 &&
+            invJoinedAt <= now + 60_000
+              ? Math.round(invJoinedAt)
+              : now;
+          const invUserRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${invId}`]);
+          const invUser = invUserRaw ? (JSON.parse(invUserRaw) as TelegramUserRecord) : null;
+          const restoredRecord: TelegramInviteRecord = {
+            id: `tg_${invId}`,
+            referrerTelegramId: tgId,
+            inviteeTelegramId: invId,
+            inviteeName: (invUser?.displayName || invName || 'Friend').slice(0, 64),
+            inviteeHandle: (invUser?.handle || `@id${invId}`).slice(0, 64),
+            referralCode,
+            rewardUsdt: REFERRAL_REWARD_USDT,
+            joinedAt: safeJoinedAt,
+          };
+          await redisCommand(redisCfg, [
+            'HSETNX',
+            `gw:invites:${tgId}`,
+            invId,
+            JSON.stringify(restoredRecord),
+          ]);
+          await redisCommand(redisCfg, ['SET', `gw:invitee_claimed:${invId}`, tgId, 'NX']);
+        }
+      }
+
+      // Verify & recover any pre-existing CloudStorage invites sent by the user
+      if (effectiveHasWallet && safeKnownInvites.length > 0) {
+        for (const known of safeKnownInvites) {
+          if (!known || typeof known.id !== 'string') continue;
+          const tgMatch = /^tg_(\d{4,16})$/.exec(known.id.trim());
+          if (!tgMatch) continue;
+          const invId = tgMatch[1];
+          if (invId === tgId) continue;
+
+          const alreadyHas = await redisCommand<string>(redisCfg, [
+            'HGET',
+            `gw:invites:${tgId}`,
+            invId,
+          ]);
+          if (alreadyHas) continue;
+
+          const claimedOwner = await redisCommand<string>(redisCfg, [
+            'GET',
+            `gw:invitee_claimed:${invId}`,
+          ]);
+          if (claimedOwner && claimedOwner !== tgId) continue;
+
+          const invUserRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${invId}`]);
+          const invUser = invUserRaw ? (JSON.parse(invUserRaw) as TelegramUserRecord) : null;
+          if (
+            invUser &&
+            invUser.referredByTelegramId &&
+            invUser.referredByTelegramId !== tgId
+          ) {
+            continue;
+          }
+
+          let verifiedName = invUser?.displayName || '';
+          let verifiedHandle = invUser?.handle || '';
+          let verifiedByServer = Boolean(
+            invUser &&
+              (invUser.referredByTelegramId === tgId ||
+                invUser.referredByCode === referralCode ||
+                invUser.clickedReferralCode === referralCode ||
+                !invUser.referredByTelegramId)
+          );
+
+          if (!verifiedByServer && botToken) {
+            const fetchedInvitee = await fetchTelegramUserProfileViaBot(botToken, invId);
+            if (fetchedInvitee) {
+              verifiedByServer = true;
+              verifiedName = fetchedInvitee.displayName;
+              verifiedHandle = fetchedInvitee.handle;
+            }
+          }
+
+          if (!verifiedByServer) continue;
+
+          const lockClaimed = await redisCommand<string>(redisCfg, [
+            'SET',
+            `gw:invitee_claimed:${invId}`,
+            tgId,
+            'NX',
+          ]);
+          if (lockClaimed !== 'OK') {
+            const ownerAfter = await redisCommand<string>(redisCfg, [
+              'GET',
+              `gw:invitee_claimed:${invId}`,
+            ]);
+            if (ownerAfter !== tgId) continue;
+          }
+
+          const safeJoinedAt =
+            typeof known.joinedAt === 'number' &&
+            Number.isFinite(known.joinedAt) &&
+            known.joinedAt > 1_700_000_000_000 &&
+            known.joinedAt <= now + 60_000
+              ? Math.round(known.joinedAt)
+              : invUser?.walletCreatedAt || invUser?.joinedAt || now;
+          const cleanKnownName =
+            typeof known.name === 'string' ? known.name.trim().slice(0, 64) : '';
+          const cleanKnownHandle =
+            typeof known.username === 'string' ? known.username.trim().slice(0, 64) : '';
+          const recovered: TelegramInviteRecord = {
+            id: `tg_${invId}`,
+            referrerTelegramId: tgId,
+            inviteeTelegramId: invId,
+            inviteeName: verifiedName || cleanKnownName || 'Friend',
+            inviteeHandle: verifiedHandle || cleanKnownHandle || `@id${invId}`,
+            referralCode,
+            rewardUsdt: REFERRAL_REWARD_USDT,
+            joinedAt: safeJoinedAt,
+          };
+          await redisCommand(redisCfg, [
+            'HSETNX',
+            `gw:invites:${tgId}`,
+            invId,
+            JSON.stringify(recovered),
+          ]);
+          if (invUser && !invUser.referredByTelegramId) {
+            invUser.referredByTelegramId = tgId;
+            invUser.referredByCode = referralCode;
+            invUser.referredByName = userRecord.displayName;
+            invUser.updatedAt = now;
+            await redisCommand(redisCfg, ['SET', `gw:user:${invId}`, JSON.stringify(invUser)]);
+          }
         }
       }
 
@@ -2947,6 +3335,7 @@ export async function processTelegramSessionMutation(params: {
                 tgId,
                 JSON.stringify(inviteRecord),
               ]);
+              await redisCommand(redisCfg, ['SET', `gw:invitee_claimed:${tgId}`, referrerId]);
               await recordRedisWeeklyInvite(redisCfg, referrer, inviteRecord.joinedAt);
             }
 
@@ -3015,7 +3404,7 @@ export async function processTelegramSessionMutation(params: {
   }
 
   let fileStoreSettledWinners: WeeklyLeaderboardPayout[] = [];
-  const fileOutcome = await enqueueStoreMutation((store) => {
+  const fileOutcome = await enqueueStoreMutation(async (store) => {
     fileStoreSettledWinners = settleCompletedWeeksInStore(store, now, btcPriceForSettlement);
     const existing = store.users[tgId];
     const userRecord: TelegramUserRecord = existing
@@ -3072,6 +3461,112 @@ export async function processTelegramSessionMutation(params: {
         store.invitesByReferrer[tgId] = [proofInvite, ...currentList].sort(
           (a, b) => b.joinedAt - a.joinedAt
         );
+      }
+    }
+
+    if (parsedSyncState?.iv && parsedSyncState.iv.length > 0) {
+      const currentList = store.invitesByReferrer[tgId] || [];
+      let changed = false;
+      const nextList = [...currentList];
+      for (const [invId, invJoinedAt, invName] of parsedSyncState.iv) {
+        if (!/^\d{4,16}$/.test(invId) || invId === tgId) continue;
+        if (nextList.some((inv) => inv.inviteeTelegramId === invId)) continue;
+        const safeJoinedAt =
+          typeof invJoinedAt === 'number' &&
+          Number.isFinite(invJoinedAt) &&
+          invJoinedAt > 1_700_000_000_000 &&
+          invJoinedAt <= now + 60_000
+            ? Math.round(invJoinedAt)
+            : now;
+        const invUser = store.users[invId];
+        nextList.push({
+          id: `tg_${invId}`,
+          referrerTelegramId: tgId,
+          inviteeTelegramId: invId,
+          inviteeName: (invUser?.displayName || invName || 'Friend').slice(0, 64),
+          inviteeHandle: (invUser?.handle || `@id${invId}`).slice(0, 64),
+          referralCode,
+          rewardUsdt: REFERRAL_REWARD_USDT,
+          joinedAt: safeJoinedAt,
+        });
+        changed = true;
+      }
+      if (changed) {
+        store.invitesByReferrer[tgId] = nextList.sort((a, b) => b.joinedAt - a.joinedAt);
+      }
+    }
+
+    if (effectiveHasWallet && safeKnownInvites.length > 0) {
+      const currentList = store.invitesByReferrer[tgId] || [];
+      const nextList = [...currentList];
+      let changed = false;
+      for (const known of safeKnownInvites) {
+        if (!known || typeof known.id !== 'string') continue;
+        const tgMatch = /^tg_(\d{4,16})$/.exec(known.id.trim());
+        if (!tgMatch) continue;
+        const invId = tgMatch[1];
+        if (invId === tgId) continue;
+        if (nextList.some((inv) => inv.inviteeTelegramId === invId)) continue;
+        const claimedByOther = Object.entries(store.invitesByReferrer).some(
+          ([refId, list]) =>
+            refId !== tgId && list.some((inv) => inv.inviteeTelegramId === invId)
+        );
+        if (claimedByOther) continue;
+
+        const invUser = store.users[invId];
+        if (invUser && invUser.referredByTelegramId && invUser.referredByTelegramId !== tgId) {
+          continue;
+        }
+        let verifiedName = invUser?.displayName || '';
+        let verifiedHandle = invUser?.handle || '';
+        let verifiedByServer = Boolean(
+          invUser &&
+            (invUser.referredByTelegramId === tgId ||
+              invUser.referredByCode === referralCode ||
+              invUser.clickedReferralCode === referralCode ||
+              !invUser.referredByTelegramId)
+        );
+        if (!verifiedByServer && botToken) {
+          const fetchedInvitee = await fetchTelegramUserProfileViaBot(botToken, invId);
+          if (fetchedInvitee) {
+            verifiedByServer = true;
+            verifiedName = fetchedInvitee.displayName;
+            verifiedHandle = fetchedInvitee.handle;
+          }
+        }
+        if (!verifiedByServer) continue;
+
+        const safeJoinedAt =
+          typeof known.joinedAt === 'number' &&
+          Number.isFinite(known.joinedAt) &&
+          known.joinedAt > 1_700_000_000_000 &&
+          known.joinedAt <= now + 60_000
+            ? Math.round(known.joinedAt)
+            : invUser?.walletCreatedAt || invUser?.joinedAt || now;
+        const cleanKnownName =
+          typeof known.name === 'string' ? known.name.trim().slice(0, 64) : '';
+        const cleanKnownHandle =
+          typeof known.username === 'string' ? known.username.trim().slice(0, 64) : '';
+        nextList.push({
+          id: `tg_${invId}`,
+          referrerTelegramId: tgId,
+          inviteeTelegramId: invId,
+          inviteeName: verifiedName || cleanKnownName || 'Friend',
+          inviteeHandle: verifiedHandle || cleanKnownHandle || `@id${invId}`,
+          referralCode,
+          rewardUsdt: REFERRAL_REWARD_USDT,
+          joinedAt: safeJoinedAt,
+        });
+        if (invUser && !invUser.referredByTelegramId) {
+          invUser.referredByTelegramId = tgId;
+          invUser.referredByCode = referralCode;
+          invUser.referredByName = userRecord.displayName;
+          invUser.updatedAt = now;
+        }
+        changed = true;
+      }
+      if (changed) {
+        store.invitesByReferrer[tgId] = nextList.sort((a, b) => b.joinedAt - a.joinedAt);
       }
     }
 

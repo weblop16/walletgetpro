@@ -203,6 +203,12 @@ export async function syncTelegramSession(params: {
   referralCode?: string;
   inviteProof?: string;
   syncStateToken?: string;
+  knownInvites?: Array<{
+    id: string;
+    name?: string;
+    username?: string;
+    joinedAt: number;
+  }>;
   welcomeBonusAmount?: number;
   sentUsdt?: number;
   sentBtc?: number;

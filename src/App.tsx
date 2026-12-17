@@ -407,6 +407,7 @@ export default function App() {
   const leaderboardRefreshFnRef = useRef<(() => Promise<void>) | null>(null);
   const writeAccessPromptedRef = useRef(false);
   const isTelegramSyncInFlightRef = useRef(false);
+  const telegramSyncQueuedRef = useRef(false);
   const replayingOnboardingRef = useRef(false);
   const hasHydratedCloudRef = useRef(
     !(typeof window !== 'undefined' && (isInsideTelegramClient() || Boolean(getTelegramProfile().telegramId)))
@@ -1087,7 +1088,10 @@ export default function App() {
     let cancelled = false;
 
     const runTelegramSync = async () => {
-      if (isTelegramSyncInFlightRef.current) return;
+      if (isTelegramSyncInFlightRef.current) {
+        telegramSyncQueuedRef.current = true;
+        return;
+      }
       isTelegramSyncInFlightRef.current = true;
       try {
         const hasWallet = Boolean(walletRef.current.hasWallet || walletRef.current.bonusClaimed);
@@ -1117,12 +1121,24 @@ export default function App() {
           hasWallet && walletRef.current.balances.usdt > 0
             ? walletRef.current.balances.usdt
             : undefined;
+        const knownInvites = hasWallet
+          ? walletRef.current.invitedFriends
+              .filter((f) => f && typeof f.id === 'string' && /^tg_\d{4,16}$/.test(f.id))
+              .slice(0, 50)
+              .map((f) => ({
+                id: f.id,
+                name: f.name,
+                username: f.username,
+                joinedAt: f.joinedAt,
+              }))
+          : undefined;
 
         const res = await syncTelegramSession({
           initData,
           referralCode: candidatePending,
           inviteProof: inviteProof || undefined,
           syncStateToken: storedSyncToken || undefined,
+          knownInvites: knownInvites && knownInvites.length > 0 ? knownInvites : undefined,
           welcomeBonusAmount: welcomeBonus,
           sentUsdt,
           sentBtc,
@@ -1510,11 +1526,18 @@ export default function App() {
             `+10.00 USDT credited from ${res.referrerName || syncedProfile.referredByName || 'your friend'}'s Telegram invite!`
           );
         }
+        if (res.newlyClaimed || newlyCreditedUsdt > 0 || newlyCreditedBtc > 0) {
+          void leaderboardRefreshFnRef.current?.();
+        }
       } finally {
         isTelegramSyncInFlightRef.current = false;
         if (!cancelled) {
           hasHydratedCloudRef.current = true;
           setIsHydratingCrossDevice(false);
+          if (telegramSyncQueuedRef.current) {
+            telegramSyncQueuedRef.current = false;
+            void runTelegramSync();
+          }
         }
       }
     };
@@ -1635,12 +1658,14 @@ export default function App() {
 
   useEffect(() => {
     if (activeTab === 'earn' || activeTab === 'wallet' || activeTab === 'leaderboard') {
-      if (telegramSyncFnRef.current) {
-        void telegramSyncFnRef.current();
-      }
-      if (leaderboardRefreshFnRef.current) {
-        void leaderboardRefreshFnRef.current();
-      }
+      void (async () => {
+        if (telegramSyncFnRef.current) {
+          await telegramSyncFnRef.current();
+        }
+        if (leaderboardRefreshFnRef.current) {
+          await leaderboardRefreshFnRef.current();
+        }
+      })();
     }
   }, [activeTab]);
 
@@ -2213,6 +2238,7 @@ export default function App() {
         };
       });
       setClaimBanner(`+10.00 USDT credited from ${res.referrerName || 'your friend'}'s invite!`);
+      void leaderboardRefreshFnRef.current?.();
     }
     return res;
   };
@@ -3090,10 +3116,12 @@ export default function App() {
               onClaimManualCode={handleClaimManualCode}
               onVerifyChannelTask={handleVerifyChannelTask}
               onRefreshInvites={async () => {
-                await Promise.all([
-                  telegramSyncFnRef.current?.(),
-                  leaderboardRefreshFnRef.current?.(),
-                ]);
+                if (telegramSyncFnRef.current) {
+                  await telegramSyncFnRef.current();
+                }
+                if (leaderboardRefreshFnRef.current) {
+                  await leaderboardRefreshFnRef.current();
+                }
               }}
             />
           ) : activeTab === 'leaderboard' ? (
@@ -3109,10 +3137,12 @@ export default function App() {
                 setSubView({ type: 'none' });
               }}
               onRefreshLeaderboard={async () => {
-                await Promise.all([
-                  telegramSyncFnRef.current?.(),
-                  leaderboardRefreshFnRef.current?.(),
-                ]);
+                if (telegramSyncFnRef.current) {
+                  await telegramSyncFnRef.current();
+                }
+                if (leaderboardRefreshFnRef.current) {
+                  await leaderboardRefreshFnRef.current();
+                }
               }}
             />
           ) : (
@@ -3152,10 +3182,12 @@ export default function App() {
                 setSubView({ type: 'none' });
               }}
               onRefreshLeaderboard={async () => {
-                await Promise.all([
-                  telegramSyncFnRef.current?.(),
-                  leaderboardRefreshFnRef.current?.(),
-                ]);
+                if (telegramSyncFnRef.current) {
+                  await telegramSyncFnRef.current();
+                }
+                if (leaderboardRefreshFnRef.current) {
+                  await leaderboardRefreshFnRef.current();
+                }
               }}
             />
           </div>
@@ -3209,10 +3241,12 @@ export default function App() {
                   onClaimManualCode={handleClaimManualCode}
                   onVerifyChannelTask={handleVerifyChannelTask}
                   onRefreshInvites={async () => {
-                    await Promise.all([
-                      telegramSyncFnRef.current?.(),
-                      leaderboardRefreshFnRef.current?.(),
-                    ]);
+                    if (telegramSyncFnRef.current) {
+                      await telegramSyncFnRef.current();
+                    }
+                    if (leaderboardRefreshFnRef.current) {
+                      await leaderboardRefreshFnRef.current();
+                    }
                   }}
                 />
               )}
