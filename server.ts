@@ -6,21 +6,30 @@ import express from 'express';
 import {
   acquireNotifyLock,
   buildStartBotMessage,
+  buildWeeklyLeaderboardFromStore,
   CHANNEL_TASK_REWARD_USDT,
   claimTelegramChannelTask,
+  computeAuthoritativeUserBtc,
   computeAuthoritativeUserUsdt,
+  fetchLiveBtcPriceUsd,
   getChannelConfig,
   getRedisConfig,
   getTelegramWebhookInfo,
+  getWeeklyLeaderboardState,
+  type LeaderboardSettlementRecord,
   markBotNotificationsDelivered,
   processTelegramSessionMutation,
   recordBotStartReferral,
   releaseNotifyLock,
   resolveBotUsername,
   sendInviteeReferralBonusNotification,
+  sendWeeklyWinnerNotifications,
   sendWelcomeBonusNotification,
+  settleCompletedWeeksInStore,
+  settleCompletedWeeksRedis,
   signSyncStateToken,
   verifySyncStateToken,
+  type WeeklyLeaderboardPayout,
 } from './api/_lib/telegram.js';
 
 dotenv.config();
@@ -56,6 +65,9 @@ interface TelegramUserRecord {
   welcomeBonusAmount?: number;
   walletCreatedAt?: number;
   sentUsdt?: number;
+  sentBtc?: number;
+  btcRewardTotal?: number;
+  weeklyRewards?: WeeklyLeaderboardPayout[];
   usdtBalance?: number;
   gramBalance?: number;
   btcBalance?: number;
@@ -78,6 +90,7 @@ interface TelegramReferralStore {
   codeToTelegramId: Record<string, string>;
   invitesByReferrer: Record<string, TelegramInviteRecord[]>;
   pendingRefs?: Record<string, string>;
+  settledWeeks?: Record<string, LeaderboardSettlementRecord>;
 }
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -229,6 +242,7 @@ async function readStore(): Promise<TelegramReferralStore> {
       codeToTelegramId: parsed.codeToTelegramId || {},
       invitesByReferrer: parsed.invitesByReferrer || {},
       pendingRefs: parsed.pendingRefs || {},
+      settledWeeks: parsed.settledWeeks || {},
     };
   } catch {
     return {
@@ -236,6 +250,7 @@ async function readStore(): Promise<TelegramReferralStore> {
       codeToTelegramId: {},
       invitesByReferrer: {},
       pendingRefs: {},
+      settledWeeks: {},
     };
   }
 }
@@ -602,6 +617,7 @@ async function startServer() {
       syncStateToken?: string;
       welcomeBonusAmount?: number;
       sentUsdt?: number;
+      sentBtc?: number;
       totalMiniAppUsdt?: number;
       hasWallet?: boolean;
     };
@@ -633,6 +649,13 @@ async function startServer() {
       body.sentUsdt <= 1000000
         ? +body.sentUsdt.toFixed(2)
         : 0;
+    const safeSentBtc =
+      typeof body.sentBtc === 'number' &&
+      Number.isFinite(body.sentBtc) &&
+      body.sentBtc >= 0 &&
+      body.sentBtc <= 1000
+        ? +body.sentBtc.toFixed(8)
+        : 0;
     const safeTotalUsdt =
       typeof body.totalMiniAppUsdt === 'number' &&
       Number.isFinite(body.totalMiniAppUsdt) &&
@@ -646,6 +669,8 @@ async function startServer() {
       : null;
 
     const useRedis = Boolean(getRedisConfig());
+    const btcPriceForSettlement = useRedis ? 0 : await fetchLiveBtcPriceUsd();
+    let localSettledWinners: WeeklyLeaderboardPayout[] = [];
     const outcome = useRedis
       ? await processTelegramSessionMutation({
           verifiedUser: verified.user,
@@ -654,12 +679,14 @@ async function startServer() {
           syncStateToken: body.syncStateToken,
           welcomeBonusAmount: safeWelcomeBonus || undefined,
           sentUsdt: safeSentUsdt,
+          sentBtc: safeSentBtc,
           hasWallet,
           botToken,
           requireExplicitClaim: false,
         })
       : await enqueueStoreMutation((store) => {
           const now = Date.now();
+          localSettledWinners = settleCompletedWeeksInStore(store, now, btcPriceForSettlement);
           const existing = store.users[tgId];
           const userRecord: TelegramUserRecord = existing
             ? {
@@ -728,6 +755,15 @@ async function startServer() {
             ) {
               userRecord.usdtBalance = parsedSyncState.ub;
             }
+            if (
+              typeof parsedSyncState.br === 'number' &&
+              parsedSyncState.br > (userRecord.btcRewardTotal || 0)
+            ) {
+              userRecord.btcRewardTotal = parsedSyncState.br;
+            }
+            if (typeof parsedSyncState.sb === 'number' && parsedSyncState.sb > (userRecord.sentBtc || 0)) {
+              userRecord.sentBtc = parsedSyncState.sb;
+            }
           }
 
           if (hasWallet) {
@@ -740,6 +776,9 @@ async function startServer() {
             }
             if (safeSentUsdt > (userRecord.sentUsdt || 0)) {
               userRecord.sentUsdt = safeSentUsdt;
+            }
+            if (safeSentBtc > (userRecord.sentBtc || 0)) {
+              userRecord.sentBtc = safeSentBtc;
             }
           }
 
@@ -874,6 +913,7 @@ async function startServer() {
           if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
             userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, myInvites);
           }
+          userRecord.btcBalance = computeAuthoritativeUserBtc(userRecord);
 
           return {
             profile: userRecord,
@@ -891,6 +931,9 @@ async function startServer() {
         });
 
     const appBase = getSafeAppUrl(req);
+    if (localSettledWinners.length > 0 && botToken) {
+      void sendWeeklyWinnerNotifications({ botToken, winners: localSettledWinners, appBase });
+    }
     let latestProfile = outcome.profile;
     let botStartedDelivered = Boolean(latestProfile.botStartedAt);
     let welcomeDelivered = Boolean(latestProfile.welcomeNotifiedAt);
@@ -1021,6 +1064,49 @@ async function startServer() {
       channelTaskClaimed: Boolean(latestProfile.channelTaskClaimedAt),
       syncStateToken: signSyncStateToken(latestProfile, botToken),
     });
+  });
+
+  app.all('/api/telegram/leaderboard', async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      res.status(405).json({ ok: false, error: 'Method not allowed' });
+      return;
+    }
+
+    const botToken = getBotToken();
+    const appBase = getSafeAppUrl(req);
+    let currentTgId: string | null = null;
+
+    if (req.method === 'POST') {
+      const body = (req.body || {}) as { initData?: string };
+      if (body.initData && botToken) {
+        const verified = verifyTelegramInitData(body.initData, botToken);
+        if (verified) {
+          currentTgId = String(verified.user.id);
+        }
+      }
+    }
+
+    if (getRedisConfig()) {
+      const leaderboard = await getWeeklyLeaderboardState({
+        currentTgId,
+        botToken,
+        appBase,
+      });
+      res.json({ ok: true, ...leaderboard });
+      return;
+    }
+
+    const now = Date.now();
+    const btcPriceUsd = await fetchLiveBtcPriceUsd();
+    let newlyCredited: WeeklyLeaderboardPayout[] = [];
+    const summary = await enqueueStoreMutation((store) => {
+      newlyCredited = settleCompletedWeeksInStore(store, now, btcPriceUsd);
+      return buildWeeklyLeaderboardFromStore(store, currentTgId, now, btcPriceUsd);
+    });
+    if (botToken && newlyCredited.length > 0) {
+      void sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
+    }
+    res.json({ ok: true, ...summary });
   });
 
   app.post('/api/telegram/channel-task', async (req, res) => {
@@ -1429,6 +1515,31 @@ async function startServer() {
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }
+
+  const runWeeklyRolloverSettlement = async () => {
+    try {
+      const now = Date.now();
+      const btcPriceUsd = await fetchLiveBtcPriceUsd();
+      const botToken = getBotToken();
+      const redisCfg = getRedisConfig();
+      let credited: WeeklyLeaderboardPayout[] = [];
+      if (redisCfg) {
+        credited = await settleCompletedWeeksRedis(redisCfg, now, btcPriceUsd);
+      } else {
+        await enqueueStoreMutation((store) => {
+          credited = settleCompletedWeeksInStore(store, now, btcPriceUsd);
+        });
+      }
+      if (botToken && credited.length > 0) {
+        void sendWeeklyWinnerNotifications({ botToken, winners: credited });
+      }
+    } catch (err) {
+      console.error('Weekly leaderboard rollover check error:', err);
+    }
+  };
+
+  setTimeout(() => void runWeeklyRolloverSettlement(), 5_000);
+  setInterval(() => void runWeeklyRolloverSettlement(), 60_000);
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Gram Wallet server listening on http://0.0.0.0:${PORT}`);

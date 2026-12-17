@@ -13,6 +13,7 @@ import {
   Gift,
   QrCode,
   Sparkles,
+  Trophy,
   User,
   Users,
   Wallet as WalletIcon,
@@ -48,6 +49,7 @@ import { AssetDetailScreen } from './components/AssetDetailScreen';
 import { SendScreen } from './components/SendScreen';
 import { ReceiveScreen } from './components/ReceiveScreen';
 import { EarnScreen } from './components/EarnScreen';
+import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { ProfileScreen } from './components/ProfileScreen';
 import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
@@ -76,13 +78,17 @@ import {
   claimTelegramChannelTask,
   claimTelegramReferral,
   fetchTelegramBotConfig,
+  fetchWeeklyLeaderboard,
   syncTelegramSession,
   TelegramBotPublicConfig,
+  WeeklyLeaderboardPayout,
+  WeeklyLeaderboardSummary,
 } from './services/telegramReferralService';
 import {
   applyTelegramThemeColors,
   buildTelegramReferralCode,
   clearPendingInviteProof,
+  computeSentBtc,
   computeSentUsdt,
   copyTextToClipboard,
   detectInviteProofToken,
@@ -160,6 +166,23 @@ function computeCanonicalUsdtBalance(params: {
     0,
     +(wb + friendsBonus + inviteeBonus + channelBonus - Math.max(0, params.sentUsdt || 0)).toFixed(2)
   );
+}
+
+function computeCanonicalBtcBalance(params: {
+  transactions: WalletTransaction[];
+  serverBtcRewardTotal?: number;
+  sentBtc: number;
+}): number {
+  const fromWeeklyTxs = params.transactions
+    .filter((tx) => tx.assetId === 'btc' && tx.id.startsWith('tx_weekly_btc_'))
+    .reduce((sum, tx) => sum + (tx.amount || 0), 0);
+  const totalEarned = Math.max(
+    fromWeeklyTxs,
+    typeof params.serverBtcRewardTotal === 'number' && params.serverBtcRewardTotal > 0
+      ? params.serverBtcRewardTotal
+      : 0
+  );
+  return Math.max(0, +(totalEarned - Math.max(0, params.sentBtc || 0)).toFixed(8));
 }
 
 function generateRandomWelcomeBonus(): number {
@@ -268,6 +291,23 @@ function loadStoredState(): WalletState {
             simReceiveTotals.usdt
           ).toFixed(2)
         );
+        const cleanedTransactions = (parsed.transactions || []).filter(
+          (tx) =>
+            tx.type !== 'receive' &&
+            !tx.id?.startsWith('tx_sim_') &&
+            !tx.id?.startsWith('tx_referral_sim_')
+        );
+        const weeklyBtcTotal = cleanedTransactions
+          .filter((tx) => tx.assetId === 'btc' && tx.id?.startsWith('tx_weekly_btc_'))
+          .reduce((sum, tx) => sum + (tx.amount || 0), 0);
+        const restoredSentBtc = computeSentBtc(cleanedTransactions);
+        const restoredBtc = Math.max(
+          0,
+          +Math.max(
+            (parsed.balances.btc ?? 0) - simReceiveTotals.btc,
+            weeklyBtcTotal - restoredSentBtc
+          ).toFixed(8)
+        );
 
         return {
           ...parsed,
@@ -277,18 +317,13 @@ function loadStoredState(): WalletState {
           balances: {
             usdt: restoredUsdt,
             gram: 0,
-            btc: 0,
+            btc: restoredBtc,
             eth: 0,
           },
           invitedFriends: (parsed.invitedFriends || []).filter(
             (f) => !f.id?.startsWith('sim_')
           ),
-          transactions: (parsed.transactions || []).filter(
-            (tx) =>
-              tx.type !== 'receive' &&
-              !tx.id?.startsWith('tx_sim_') &&
-              !tx.id?.startsWith('tx_referral_sim_')
-          ),
+          transactions: cleanedTransactions,
           notifications: (parsed.notifications || []).filter(
             (n) => n.type !== 'receive' && !n.id?.startsWith('notif_sim_')
           ),
@@ -346,6 +381,7 @@ export default function App() {
   const [localReferralCode] = useState<string>(() => getOrCreateLocalReferralCode());
   const [localReferredByCode, setLocalReferredByCode] = useState<string>(() => getLocalClaimedReferral());
   const [claimBanner, setClaimBanner] = useState('');
+  const [weeklyLeaderboard, setWeeklyLeaderboard] = useState<WeeklyLeaderboardSummary | null>(null);
   const [tgBotConfigLoaded, setTgBotConfigLoaded] = useState(false);
   const [tgBotConfig, setTgBotConfig] = useState<TelegramBotPublicConfig>(() => ({
     botUsername: getDefaultTelegramBotUsername(),
@@ -368,6 +404,7 @@ export default function App() {
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
   const telegramSyncFnRef = useRef<(() => Promise<void>) | null>(null);
+  const leaderboardRefreshFnRef = useRef<(() => Promise<void>) | null>(null);
   const writeAccessPromptedRef = useRef(false);
   const isTelegramSyncInFlightRef = useRef(false);
   const replayingOnboardingRef = useRef(false);
@@ -554,6 +591,33 @@ export default function App() {
                   })
                 : Math.max(prev.balances.usdt, snapWallet.balances.usdt);
 
+            const maxSentBtc = Math.max(
+              computeSentBtc(mergedTxs),
+              cloudSnapshot.sentBtc || 0
+            );
+            if (maxSentBtc > computeSentBtc(mergedTxs) + 0.00000001) {
+              const deltaBtc = +(maxSentBtc - computeSentBtc(mergedTxs)).toFixed(8);
+              mergedTxs.unshift({
+                id: `tx_send_btc_synced_${Math.round(maxSentBtc * 1e8)}`,
+                type: 'send',
+                title: 'Sent Bitcoin',
+                assetId: 'btc',
+                amount: deltaBtc,
+                fiatUsd: +(deltaBtc * liveAssets.btc.priceUsd).toFixed(2),
+                timestamp: cloudSnapshot.updatedAt || Date.now(),
+                txHash: `sync_send_btc_${Math.round(maxSentBtc * 1e8)}`,
+                status: 'Confirmed',
+              });
+            }
+            const canonicalBtc = Math.max(
+              prev.balances.btc || 0,
+              snapWallet.balances.btc || 0,
+              computeCanonicalBtcBalance({
+                transactions: mergedTxs,
+                sentBtc: maxSentBtc,
+              })
+            );
+
             return {
               ...prev,
               hasWallet: prev.hasWallet || snapWallet.hasWallet,
@@ -564,6 +628,7 @@ export default function App() {
               balances: {
                 ...prev.balances,
                 usdt: canonicalUsdt,
+                btc: canonicalBtc,
               },
               transactions: mergedTxs,
               notifications:
@@ -1047,6 +1112,7 @@ export default function App() {
             ? walletRef.current.welcomeBonusAmount
             : undefined;
         const sentUsdt = hasWallet ? computeSentUsdt(walletRef.current.transactions) : 0;
+        const sentBtc = hasWallet ? computeSentBtc(walletRef.current.transactions) : 0;
         const totalMiniAppUsdt =
           hasWallet && walletRef.current.balances.usdt > 0
             ? walletRef.current.balances.usdt
@@ -1059,6 +1125,7 @@ export default function App() {
           syncStateToken: storedSyncToken || undefined,
           welcomeBonusAmount: welcomeBonus,
           sentUsdt,
+          sentBtc,
           totalMiniAppUsdt,
           hasWallet,
         });
@@ -1132,6 +1199,8 @@ export default function App() {
         const incomingInvites = res.invitedFriends || [];
         let newlyCreditedNames: string[] = [];
         let newlyCreditedUsdt = 0;
+        let newlyCreditedBtc = 0;
+        let newlyCreditedBtcRank: number | null = null;
 
         setWallet((prev) => {
           const mergedMap = new Map(prev.invitedFriends.map((f) => [f.id, f]));
@@ -1308,6 +1377,81 @@ export default function App() {
             }
           }
 
+          const serverWeeklyRewards = Array.isArray(syncedProfile.weeklyRewards)
+            ? syncedProfile.weeklyRewards
+            : [];
+          for (const payout of serverWeeklyRewards) {
+            if (!payout || typeof payout.rewardBtc !== 'number' || payout.rewardBtc <= 0) continue;
+            const weekPrefix = `tx_weekly_btc_${payout.weekId}_`;
+            if (nextTxs.some((tx) => tx.id.startsWith(weekPrefix))) continue;
+            const txId = `${weekPrefix}${payout.rank}`;
+            const payoutTs = payout.distributedAt || Date.now();
+            nextTxs = [
+              {
+                id: txId,
+                type: 'bonus',
+                title: `Weekly #${payout.rank} BTC reward`,
+                assetId: 'btc',
+                amount: +payout.rewardBtc.toFixed(8),
+                fiatUsd: +payout.rewardUsd.toFixed(2),
+                timestamp: payoutTs,
+                txHash: `weekly_${payout.weekId}_r${payout.rank}`,
+                status: 'Confirmed',
+              },
+              ...nextTxs,
+            ];
+            if (prev.hasWallet) {
+              newlyCreditedBtc = +(newlyCreditedBtc + payout.rewardBtc).toFixed(8);
+              newlyCreditedBtcRank = payout.rank;
+              nextNotifs = [
+                {
+                  id: `notif_weekly_btc_${payout.weekId}_${payout.rank}`,
+                  type: 'bonus',
+                  title: `Weekly leaderboard #${payout.rank} (${payout.weekId})`,
+                  amountText: `+${payout.rewardBtc.toFixed(6)} BTC`,
+                  timestamp: payoutTs,
+                  read: false,
+                  assetId: 'btc',
+                },
+                ...nextNotifs,
+              ];
+            }
+          }
+
+          const localSentBtc = computeSentBtc(nextTxs);
+          const serverSentBtc =
+            typeof syncedProfile.sentBtc === 'number' && syncedProfile.sentBtc > 0
+              ? +syncedProfile.sentBtc.toFixed(8)
+              : 0;
+          if (serverSentBtc > localSentBtc + 0.00000001) {
+            const diffBtc = +(serverSentBtc - localSentBtc).toFixed(8);
+            nextTxs = [
+              {
+                id: `tx_send_btc_synced_${Math.round(serverSentBtc * 1e8)}`,
+                type: 'send',
+                title: 'Sent Bitcoin',
+                assetId: 'btc',
+                amount: diffBtc,
+                fiatUsd: +(diffBtc * liveAssets.btc.priceUsd).toFixed(2),
+                timestamp: Date.now(),
+                txHash: `sync_send_btc_${Math.round(serverSentBtc * 1e8)}`,
+                status: 'Confirmed',
+              },
+              ...nextTxs,
+            ];
+          }
+          const effectiveSentBtc = Math.max(computeSentBtc(nextTxs), serverSentBtc);
+          const canonicalBtc = Math.max(
+            computeCanonicalBtcBalance({
+              transactions: nextTxs,
+              serverBtcRewardTotal: syncedProfile.btcRewardTotal,
+              sentBtc: effectiveSentBtc,
+            }),
+            typeof syncedProfile.btcBalance === 'number' && syncedProfile.btcBalance >= 0
+              ? +syncedProfile.btcBalance.toFixed(8)
+              : 0
+          );
+
           const hasJoinedReferral = Boolean(
             syncedProfile.referredByCode || nextTxs.some((tx) => tx.id.startsWith('tx_ref_joined_'))
           );
@@ -1340,6 +1484,7 @@ export default function App() {
             balances: {
               ...prev.balances,
               usdt: canonicalUsdt,
+              btc: canonicalBtc,
             },
             invitedFriends: mergedInvites,
             transactions: nextTxs.sort((a, b) => b.timestamp - a.timestamp),
@@ -1347,7 +1492,12 @@ export default function App() {
           };
         });
 
-        if (newlyCreditedUsdt > 0) {
+        if (newlyCreditedBtc > 0) {
+          triggerHaptic('success');
+          setClaimBanner(
+            `Weekly Leaderboard #${newlyCreditedBtcRank ?? ''} payout! +${newlyCreditedBtc.toFixed(6)} BTC credited to your wallet.`
+          );
+        } else if (newlyCreditedUsdt > 0) {
           triggerHaptic('success');
           setClaimBanner(
             newlyCreditedNames.length === 1
@@ -1395,8 +1545,102 @@ export default function App() {
   ]);
 
   useEffect(() => {
-    if ((activeTab === 'earn' || activeTab === 'wallet') && telegramSyncFnRef.current) {
-      void telegramSyncFnRef.current();
+    let cancelled = false;
+
+    const refreshLeaderboard = async () => {
+      const initData = getTelegramInitData();
+      const summary = await fetchWeeklyLeaderboard(initData || undefined);
+      if (cancelled || !summary) return;
+      setWeeklyLeaderboard(summary);
+
+      if (summary.myWeeklyRewards.length > 0 && walletRef.current.hasWallet) {
+        let unlockedBtc = 0;
+        let topRank = 1;
+        setWallet((prev) => {
+          let nextTxs = [...prev.transactions];
+          let nextNotifs = [...prev.notifications];
+          let added = false;
+
+          for (const payout of summary.myWeeklyRewards) {
+            if (!payout || payout.rewardBtc <= 0) continue;
+            const weekPrefix = `tx_weekly_btc_${payout.weekId}_`;
+            if (nextTxs.some((tx) => tx.id.startsWith(weekPrefix))) continue;
+            added = true;
+            unlockedBtc = +(unlockedBtc + payout.rewardBtc).toFixed(8);
+            topRank = payout.rank;
+            const ts = payout.distributedAt || Date.now();
+            nextTxs = [
+              {
+                id: `${weekPrefix}${payout.rank}`,
+                type: 'bonus',
+                title: `Weekly #${payout.rank} BTC reward`,
+                assetId: 'btc',
+                amount: +payout.rewardBtc.toFixed(8),
+                fiatUsd: +payout.rewardUsd.toFixed(2),
+                timestamp: ts,
+                txHash: `weekly_${payout.weekId}_r${payout.rank}`,
+                status: 'Confirmed',
+              },
+              ...nextTxs,
+            ];
+            nextNotifs = [
+              {
+                id: `notif_weekly_btc_${payout.weekId}_${payout.rank}`,
+                type: 'bonus',
+                title: `Weekly leaderboard #${payout.rank} (${payout.weekId})`,
+                amountText: `+${payout.rewardBtc.toFixed(6)} BTC`,
+                timestamp: ts,
+                read: false,
+                assetId: 'btc',
+              },
+              ...nextNotifs,
+            ];
+          }
+
+          if (!added) return prev;
+          const sentBtc = computeSentBtc(nextTxs);
+          const canonicalBtc = computeCanonicalBtcBalance({
+            transactions: nextTxs,
+            sentBtc,
+          });
+          return {
+            ...prev,
+            balances: {
+              ...prev.balances,
+              btc: Math.max(prev.balances.btc || 0, canonicalBtc),
+            },
+            transactions: nextTxs.sort((a, b) => b.timestamp - a.timestamp),
+            notifications: nextNotifs,
+          };
+        });
+
+        if (unlockedBtc > 0) {
+          triggerHaptic('success');
+          setClaimBanner(
+            `Weekly Leaderboard #${topRank} payout! +${unlockedBtc.toFixed(6)} BTC credited to your wallet.`
+          );
+        }
+      }
+    };
+
+    leaderboardRefreshFnRef.current = refreshLeaderboard;
+    void refreshLeaderboard();
+    const timer = window.setInterval(() => void refreshLeaderboard(), 30_000);
+    return () => {
+      cancelled = true;
+      leaderboardRefreshFnRef.current = null;
+      window.clearInterval(timer);
+    };
+  }, [tgBotConfigLoaded, tgProfile.telegramId, wallet.invitedFriends.length]);
+
+  useEffect(() => {
+    if (activeTab === 'earn' || activeTab === 'wallet' || activeTab === 'leaderboard') {
+      if (telegramSyncFnRef.current) {
+        void telegramSyncFnRef.current();
+      }
+      if (leaderboardRefreshFnRef.current) {
+        void leaderboardRefreshFnRef.current();
+      }
     }
   }, [activeTab]);
 
@@ -1612,6 +1856,24 @@ export default function App() {
       prevSentUsdtRef.current = sentUsdtTotal;
     }
   }, [sentUsdtTotal, tgProfile.telegramId, wallet.hasWallet, wallet.bonusClaimed, localReferredByCode]);
+
+  const sentBtcTotal = useMemo(() => computeSentBtc(wallet.transactions), [wallet.transactions]);
+  const prevSentBtcRef = useRef(sentBtcTotal);
+  useEffect(() => {
+    if (sentBtcTotal > prevSentBtcRef.current) {
+      prevSentBtcRef.current = sentBtcTotal;
+      if (tgProfile.telegramId && (wallet.hasWallet || wallet.bonusClaimed)) {
+        hasHydratedCloudRef.current = true;
+        saveTelegramCloudWallet(tgProfile.telegramId, walletRef.current, {
+          referredByCode: tgSyncMetaRef.current.referredByCode || localReferredByCode || undefined,
+          channelTaskClaimed: tgSyncMetaRef.current.channelTaskClaimed,
+        });
+      }
+      void telegramSyncFnRef.current?.();
+    } else {
+      prevSentBtcRef.current = sentBtcTotal;
+    }
+  }, [sentBtcTotal, tgProfile.telegramId, wallet.hasWallet, wallet.bonusClaimed, localReferredByCode]);
 
   useEffect(() => {
     const tg = getTelegramWebApp();
@@ -2751,6 +3013,7 @@ export default function App() {
                 { id: 'wallet', label: 'Wallet' },
                 { id: 'activity', label: 'Activity' },
                 { id: 'earn', label: 'Earn' },
+                { id: 'leaderboard', label: 'Leaderboard' },
                 { id: 'profile', label: 'Profile' },
               ] as { id: MainTab; label: string }[]
             ).map((tab) => (
@@ -2815,12 +3078,41 @@ export default function App() {
               channelUrl={tgBotConfig.channelUrl}
               channelVerificationEnabled={tgBotConfig.channelVerificationEnabled}
               channelTaskClaimed={isChannelTaskClaimed}
+              leaderboard={weeklyLeaderboard}
+              liveBtcPriceUsd={liveAssets.btc.priceUsd}
               showBackButton={true}
               onBack={() => setActiveTab('wallet')}
+              onOpenLeaderboard={() => {
+                triggerHaptic('light');
+                setActiveTab('leaderboard');
+                setSubView({ type: 'none' });
+              }}
               onClaimManualCode={handleClaimManualCode}
               onVerifyChannelTask={handleVerifyChannelTask}
               onRefreshInvites={async () => {
-                await telegramSyncFnRef.current?.();
+                await Promise.all([
+                  telegramSyncFnRef.current?.(),
+                  leaderboardRefreshFnRef.current?.(),
+                ]);
+              }}
+            />
+          ) : activeTab === 'leaderboard' ? (
+            <LeaderboardScreen
+              invitedFriends={wallet.invitedFriends}
+              leaderboard={weeklyLeaderboard}
+              liveBtcPriceUsd={liveAssets.btc.priceUsd}
+              showBackButton={true}
+              onBack={() => setActiveTab('wallet')}
+              onOpenEarn={() => {
+                triggerHaptic('light');
+                setActiveTab('earn');
+                setSubView({ type: 'none' });
+              }}
+              onRefreshLeaderboard={async () => {
+                await Promise.all([
+                  telegramSyncFnRef.current?.(),
+                  leaderboardRefreshFnRef.current?.(),
+                ]);
               }}
             />
           ) : (
@@ -2882,12 +3174,42 @@ export default function App() {
                 channelUrl={tgBotConfig.channelUrl}
                 channelVerificationEnabled={tgBotConfig.channelVerificationEnabled}
                 channelTaskClaimed={isChannelTaskClaimed}
+                leaderboard={weeklyLeaderboard}
+                liveBtcPriceUsd={liveAssets.btc.priceUsd}
                 showBackButton={false}
                 onBack={() => setActiveTab('wallet')}
+                onOpenLeaderboard={() => {
+                  triggerHaptic('light');
+                  setActiveTab('leaderboard');
+                  setSubView({ type: 'none' });
+                }}
                 onClaimManualCode={handleClaimManualCode}
                 onVerifyChannelTask={handleVerifyChannelTask}
                 onRefreshInvites={async () => {
-                  await telegramSyncFnRef.current?.();
+                  await Promise.all([
+                    telegramSyncFnRef.current?.(),
+                    leaderboardRefreshFnRef.current?.(),
+                  ]);
+                }}
+              />
+            )}
+            {activeTab === 'leaderboard' && (
+              <LeaderboardScreen
+                invitedFriends={wallet.invitedFriends}
+                leaderboard={weeklyLeaderboard}
+                liveBtcPriceUsd={liveAssets.btc.priceUsd}
+                showBackButton={false}
+                onBack={() => setActiveTab('wallet')}
+                onOpenEarn={() => {
+                  triggerHaptic('light');
+                  setActiveTab('earn');
+                  setSubView({ type: 'none' });
+                }}
+                onRefreshLeaderboard={async () => {
+                  await Promise.all([
+                    telegramSyncFnRef.current?.(),
+                    leaderboardRefreshFnRef.current?.(),
+                  ]);
                 }}
               />
             )}
@@ -2942,11 +3264,12 @@ export default function App() {
           aria-label="Primary navigation"
           className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-[#111622]/95 backdrop-blur-md border-t border-black/[0.06] dark:border-white/[0.08] pb-safe"
         >
-          <div className="max-w-md mx-auto grid grid-cols-4 h-[62px]">
+          <div className="max-w-md mx-auto grid grid-cols-5 h-[62px]">
             {[
               { id: 'wallet' as MainTab, label: 'Wallet', Icon: WalletIcon },
               { id: 'activity' as MainTab, label: 'Activity', Icon: Clock },
               { id: 'earn' as MainTab, label: 'Earn', Icon: DollarSign },
+              { id: 'leaderboard' as MainTab, label: 'Leaders', Icon: Trophy },
               { id: 'profile' as MainTab, label: 'Profile', Icon: User },
             ].map(({ id, label, Icon }) => {
               const isActive = activeTab === id;
@@ -2958,14 +3281,14 @@ export default function App() {
                     setActiveTab(id);
                     setSubView({ type: 'none' });
                   }}
-                  className={`flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                  className={`flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap px-0.5 ${
                     isActive
                       ? 'text-[#2393F8] dark:text-[#60B4FF]'
                       : 'text-[#9CA3AF] dark:text-slate-500 hover:text-[#6B7280] dark:hover:text-slate-300'
                   }`}
                 >
-                  <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.3 : 1.9} />
-                  <span className="text-[11px] font-medium tracking-tight">{label}</span>
+                  <Icon className="w-[20px] h-[20px]" strokeWidth={isActive ? 2.3 : 1.9} />
+                  <span className="text-[10.5px] font-medium tracking-tight">{label}</span>
                 </button>
               );
             })}

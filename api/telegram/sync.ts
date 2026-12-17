@@ -42,6 +42,7 @@ export default async function handler(
     syncStateToken?: string;
     welcomeBonusAmount?: number;
     sentUsdt?: number;
+    sentBtc?: number;
     totalMiniAppUsdt?: number;
     hasWallet?: boolean;
   }>(req);
@@ -72,6 +73,7 @@ export default async function handler(
     syncStateToken: body.syncStateToken,
     welcomeBonusAmount: body.welcomeBonusAmount,
     sentUsdt: body.sentUsdt,
+    sentBtc: body.sentBtc,
     hasWallet,
     botToken,
     requireExplicitClaim: false,

@@ -15,7 +15,7 @@ export type CurrencyCode =
 
 export type ChartTimeframe = '24H' | '7D' | '1M' | '1Y' | 'ALL';
 
-export type MainTab = 'wallet' | 'activity' | 'earn' | 'profile';
+export type MainTab = 'wallet' | 'activity' | 'earn' | 'leaderboard' | 'profile';
 
 export type SubView =
   | { type: 'none' }

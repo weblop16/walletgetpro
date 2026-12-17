@@ -30,10 +30,69 @@ export interface TelegramSyncProfile {
   welcomeBonusAmount?: number;
   walletCreatedAt?: number;
   sentUsdt?: number;
+  sentBtc?: number;
+  btcRewardTotal?: number;
+  weeklyRewards?: WeeklyLeaderboardPayout[];
   usdtBalance?: number;
   gramBalance?: number;
   btcBalance?: number;
   ethBalance?: number;
+}
+
+export interface WeeklyLeaderboardPayout {
+  weekId: string;
+  weekStartAt: number;
+  weekEndAt: number;
+  rank: number;
+  invitesCount: number;
+  rewardUsd: number;
+  rewardBtc: number;
+  btcPriceUsd: number;
+  distributedAt: number;
+  displayName?: string;
+  handle?: string;
+}
+
+export interface LeaderboardSettlementRecord {
+  weekId: string;
+  weekStartAt: number;
+  weekEndAt: number;
+  btcPriceUsd: number;
+  totalPoolUsd: number;
+  totalDistributedUsd: number;
+  totalDistributedBtc: number;
+  distributedAt: number;
+  winners: WeeklyLeaderboardPayout[];
+}
+
+export interface LeaderboardEntryPublic {
+  rank: number;
+  displayName: string;
+  handle: string;
+  invitesCount: number;
+  estimatedRewardUsd: number;
+  estimatedRewardBtc: number;
+  isCurrentUser: boolean;
+  lastInviteAt: number;
+}
+
+export interface WeeklyLeaderboardSummary {
+  weekId: string;
+  weekStartAt: number;
+  weekEndAt: number;
+  serverNow: number;
+  poolUsd: number;
+  btcPriceUsd: number;
+  poolBtcEstimate: number;
+  totalWeeklyInvites: number;
+  qualifiedParticipants: number;
+  entries: LeaderboardEntryPublic[];
+  myRank: number | null;
+  myWeeklyInvites: number;
+  myEstimatedRewardUsd: number;
+  myEstimatedRewardBtc: number;
+  lastSettlement: LeaderboardSettlementRecord | null;
+  myWeeklyRewards: WeeklyLeaderboardPayout[];
 }
 
 export interface TelegramSyncResponse {
@@ -146,6 +205,7 @@ export async function syncTelegramSession(params: {
   syncStateToken?: string;
   welcomeBonusAmount?: number;
   sentUsdt?: number;
+  sentBtc?: number;
   totalMiniAppUsdt?: number;
   hasWallet?: boolean;
 }): Promise<TelegramSyncResponse> {
@@ -288,5 +348,44 @@ export async function claimTelegramChannelTask(params: {
       rewardUsdt: 10,
       reason: 'Could not reach Telegram verification server.',
     };
+  }
+}
+
+export async function fetchWeeklyLeaderboard(
+  initData?: string
+): Promise<WeeklyLeaderboardSummary | null> {
+  try {
+    const res = initData
+      ? await fetch('/api/telegram/leaderboard', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ initData }),
+        })
+      : await fetch('/api/telegram/leaderboard', { method: 'GET' });
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    const data = (await res.json()) as Partial<WeeklyLeaderboardSummary> & { ok?: boolean };
+    if (!data || typeof data.weekId !== 'string') return null;
+    return {
+      weekId: data.weekId,
+      weekStartAt: Number(data.weekStartAt || 0),
+      weekEndAt: Number(data.weekEndAt || 0),
+      serverNow: Number(data.serverNow || Date.now()),
+      poolUsd: typeof data.poolUsd === 'number' ? data.poolUsd : 1000,
+      btcPriceUsd: typeof data.btcPriceUsd === 'number' ? data.btcPriceUsd : 68000,
+      poolBtcEstimate: typeof data.poolBtcEstimate === 'number' ? data.poolBtcEstimate : 0,
+      totalWeeklyInvites: Number(data.totalWeeklyInvites || 0),
+      qualifiedParticipants: Number(data.qualifiedParticipants || 0),
+      entries: Array.isArray(data.entries) ? data.entries : [],
+      myRank: typeof data.myRank === 'number' ? data.myRank : null,
+      myWeeklyInvites: Number(data.myWeeklyInvites || 0),
+      myEstimatedRewardUsd: Number(data.myEstimatedRewardUsd || 0),
+      myEstimatedRewardBtc: Number(data.myEstimatedRewardBtc || 0),
+      lastSettlement: data.lastSettlement || null,
+      myWeeklyRewards: Array.isArray(data.myWeeklyRewards) ? data.myWeeklyRewards : [],
+    };
+  } catch {
+    return null;
   }
 }

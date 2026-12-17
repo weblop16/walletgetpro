@@ -650,6 +650,7 @@ export interface TelegramCloudWalletResult {
   referredByName?: string;
   channelTaskClaimed?: boolean;
   sentUsdt: number;
+  sentBtc: number;
   updatedAt: number;
 }
 
@@ -660,6 +661,8 @@ type CompactCloudCoreV1 = {
   wb: number;
   ub: number;
   su: number;
+  bb?: number;
+  sb?: number;
   rb?: string;
   rbn?: string;
   ct?: 1 | 0;
@@ -695,6 +698,13 @@ export function computeSentUsdt(transactions: WalletTransaction[]): number {
     .filter((tx) => tx.type === 'send' && tx.assetId === 'usdt')
     .reduce((sum, tx) => sum + tx.amount + (tx.fee || 0), 0)
     .toFixed(2);
+}
+
+export function computeSentBtc(transactions: WalletTransaction[]): number {
+  return +transactions
+    .filter((tx) => tx.type === 'send' && tx.assetId === 'btc')
+    .reduce((sum, tx) => sum + tx.amount + (tx.fee || 0), 0)
+    .toFixed(8);
 }
 
 function getCloudStorageKeys(telegramId: number | string): { coreKey: string; txsKey: string } {
@@ -797,6 +807,8 @@ export function saveTelegramCloudWallet(
       wb: +(wallet.welcomeBonusAmount || 0).toFixed(2),
       ub: +Math.max(0, wallet.balances.usdt || 0).toFixed(2),
       su: computeSentUsdt(wallet.transactions),
+      bb: wallet.balances.btc > 0 ? +wallet.balances.btc.toFixed(8) : undefined,
+      sb: computeSentBtc(wallet.transactions) > 0 ? computeSentBtc(wallet.transactions) : undefined,
       rb: referredByCode || undefined,
       rbn: referredByName ? referredByName.slice(0, 48) : undefined,
       ct: channelTaskClaimed ? 1 : 0,
@@ -830,19 +842,23 @@ export function saveTelegramCloudWallet(
     coreJson = buildCoreJson(friends);
   }
 
-  // Prioritize preserving send transactions and newest transactions under 3800 chars
-  const sendTxs = wallet.transactions.filter((tx) => tx.type === 'send');
-  const otherTxs = wallet.transactions.filter((tx) => tx.type !== 'send');
-  let compactedTxs = [...sendTxs.slice(0, 20), ...otherTxs.slice(0, 15)].map(
+  // Prioritize preserving send transactions and weekly BTC payouts under 3800 chars
+  const priorityTxs = wallet.transactions.filter(
+    (tx) => tx.type === 'send' || tx.id.startsWith('tx_weekly_btc_')
+  );
+  const otherTxs = wallet.transactions.filter(
+    (tx) => tx.type !== 'send' && !tx.id.startsWith('tx_weekly_btc_')
+  );
+  let compactedTxs = [...priorityTxs.slice(0, 22), ...otherTxs.slice(0, 15)].map(
     (tx): CompactCloudTxTuple => [
       tx.id.slice(0, 48),
       tx.type,
       (tx.title || '').slice(0, 48),
       tx.assetId,
-      +tx.amount.toFixed(6),
+      +tx.amount.toFixed(8),
       tx.timestamp,
       (tx.address || '').slice(0, 64),
-      typeof tx.fee === 'number' ? +tx.fee.toFixed(6) : 0,
+      typeof tx.fee === 'number' ? +tx.fee.toFixed(8) : 0,
     ]
   );
 
@@ -978,7 +994,10 @@ export async function loadTelegramCloudWallet(
             ? Math.max(0, +core.ub.toFixed(2))
             : welcomeBonusAmount,
         gram: 0,
-        btc: 0,
+        btc:
+          typeof core.bb === 'number' && Number.isFinite(core.bb)
+            ? Math.max(0, +core.bb.toFixed(8))
+            : 0,
         eth: 0,
       },
       transactions: transactions.sort((a, b) => b.timestamp - a.timestamp),
@@ -1010,6 +1029,10 @@ export async function loadTelegramCloudWallet(
         typeof core.su === 'number' && Number.isFinite(core.su)
           ? Math.max(0, +core.su.toFixed(2))
           : computeSentUsdt(transactions),
+      sentBtc:
+        typeof core.sb === 'number' && Number.isFinite(core.sb)
+          ? Math.max(0, +core.sb.toFixed(8))
+          : computeSentBtc(transactions),
       updatedAt: savedTime,
     };
   } catch {

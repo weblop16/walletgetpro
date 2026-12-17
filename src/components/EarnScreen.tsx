@@ -2,15 +2,18 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  ChevronRight,
   Copy,
   ExternalLink,
   Megaphone,
   RefreshCw,
   Send as SendIcon,
   Sparkles,
+  Trophy,
   Users,
 } from 'lucide-react';
 import { InvitedFriend } from '../types/wallet';
+import { WeeklyLeaderboardSummary } from '../services/telegramReferralService';
 import {
   buildTelegramReferralCode,
   buildTelegramShareUrl,
@@ -37,8 +40,11 @@ interface EarnScreenProps {
   channelUrl?: string;
   channelVerificationEnabled?: boolean;
   channelTaskClaimed: boolean;
+  leaderboard?: WeeklyLeaderboardSummary | null;
+  liveBtcPriceUsd?: number;
   showBackButton?: boolean;
   onBack: () => void;
+  onOpenLeaderboard?: () => void;
   onClaimManualCode: (code: string) => Promise<{ claimed: boolean; reason?: string; referrerName?: string }>;
   onVerifyChannelTask: () => Promise<{
     claimed: boolean;
@@ -65,8 +71,11 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   channelUrl,
   channelVerificationEnabled,
   channelTaskClaimed,
+  leaderboard,
+  liveBtcPriceUsd = 68000,
   showBackButton = true,
   onBack,
+  onOpenLeaderboard,
   onClaimManualCode,
   onVerifyChannelTask,
   onRefreshInvites,
@@ -82,6 +91,18 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   const [channelTaskStatus, setChannelTaskStatus] = useState<{ ok: boolean; text: string } | null>(
     null
   );
+
+  const effectiveBtcPrice =
+    leaderboard?.btcPriceUsd && leaderboard.btcPriceUsd > 1000
+      ? leaderboard.btcPriceUsd
+      : liveBtcPriceUsd > 1000
+        ? liveBtcPriceUsd
+        : 68000;
+  const poolUsd = leaderboard?.poolUsd || 1000;
+  const poolBtcEstimate =
+    leaderboard?.poolBtcEstimate && leaderboard.poolBtcEstimate > 0
+      ? leaderboard.poolBtcEstimate
+      : +(poolUsd / effectiveBtcPrice).toFixed(4);
 
   const effectiveCode =
     referralCode || (telegramId ? buildTelegramReferralCode(telegramId) : '');
@@ -275,6 +296,33 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           </div>
           <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
         </section>
+      )}
+
+      {/* Weekly Leaderboard Entry Card */}
+      {onOpenLeaderboard && (
+        <button
+          type="button"
+          onClick={onOpenLeaderboard}
+          className="w-full text-left bg-white dark:bg-[#151B26] hover:bg-[#F8FAFC] dark:hover:bg-[#1A2130] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] flex items-center justify-between gap-3 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold text-[#111827] dark:text-slate-100 truncate">
+                Weekly leaderboard
+              </div>
+              <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 truncate tabular-nums">
+                ${poolUsd.toLocaleString('en-US')} in BTC (~{poolBtcEstimate.toFixed(4)} BTC) ·{' '}
+                {leaderboard?.myRank
+                  ? `Your rank #${leaderboard.myRank}`
+                  : 'Resets Monday 00:00 UTC'}
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="w-4 h-4 text-[#9CA3AF] dark:text-slate-500 shrink-0" />
+        </button>
       )}
 
       {/* Earn Task: Join Telegram Channel */}
