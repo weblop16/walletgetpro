@@ -12,9 +12,11 @@ import {
   computeAuthoritativeUserBtc,
   computeAuthoritativeUserUsdt,
   fetchLiveBtcPriceUsd,
+  fetchTelegramUserProfileViaBot,
   getChannelConfig,
   getRedisConfig,
   getTelegramWebhookInfo,
+  getWeekBounds,
   getWeeklyLeaderboardState,
   type LeaderboardSettlementRecord,
   markBotNotificationsDelivered,
@@ -1099,7 +1101,45 @@ async function startServer() {
     const now = Date.now();
     const btcPriceUsd = await fetchLiveBtcPriceUsd();
     let newlyCredited: WeeklyLeaderboardPayout[] = [];
-    const summary = await enqueueStoreMutation((store) => {
+    const summary = await enqueueStoreMutation(async (store) => {
+      if (botToken) {
+        const currentWeek = getWeekBounds(now);
+        for (const [referrerId, invites] of Object.entries(store.invitesByReferrer)) {
+          const hasWeekly = invites.some(
+            (inv) => inv.joinedAt >= currentWeek.weekStartAt && inv.joinedAt < currentWeek.weekEndAt
+          );
+          if (!hasWeekly) continue;
+          const existingUser = store.users[referrerId];
+          const isPlaceholder =
+            !existingUser ||
+            !existingUser.displayName ||
+            existingUser.displayName === 'Friend' ||
+            !existingUser.handle ||
+            /^@id\d+$/.test(existingUser.handle);
+          if (!isPlaceholder) continue;
+          const fetched = await fetchTelegramUserProfileViaBot(botToken, referrerId);
+          if (fetched) {
+            store.users[referrerId] = existingUser
+              ? {
+                  ...existingUser,
+                  displayName: fetched.displayName,
+                  handle: fetched.handle,
+                  updatedAt: now,
+                }
+              : {
+                  telegramId: referrerId,
+                  referralCode: `ref_tg_${referrerId}`,
+                  displayName: fetched.displayName,
+                  handle: fetched.handle,
+                  referredByCode: '',
+                  referredByTelegramId: '',
+                  referredByName: '',
+                  joinedAt: now,
+                  updatedAt: now,
+                };
+          }
+        }
+      }
       newlyCredited = settleCompletedWeeksInStore(store, now, btcPriceUsd);
       return buildWeeklyLeaderboardFromStore(store, currentTgId, now, btcPriceUsd);
     });

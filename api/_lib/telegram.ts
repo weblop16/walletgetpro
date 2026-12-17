@@ -1814,6 +1814,51 @@ interface RedisWeeklyEntry {
   lastInviteAt: number;
 }
 
+export async function fetchTelegramUserProfileViaBot(
+  botToken: string,
+  telegramId: string
+): Promise<{ displayName: string; handle: string } | null> {
+  if (!botToken || !/^\d+$/.test(telegramId)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1600);
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${encodeURIComponent(botToken)}/getChat`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: Number(telegramId) }),
+        signal: controller.signal,
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      result?: {
+        first_name?: string;
+        last_name?: string;
+        username?: string;
+      };
+    };
+    if (!data?.ok || !data.result) return null;
+    const firstName = String(data.result.first_name || '').trim().slice(0, 64);
+    const lastName = String(data.result.last_name || '').trim().slice(0, 64);
+    const username = String(data.result.username || '').replace(/^@/, '').trim().slice(0, 64);
+    const displayName =
+      [firstName, lastName].filter(Boolean).join(' ').trim() || username || '';
+    const handle = username ? `@${username}` : `@id${telegramId}`;
+    if (!displayName && !username) return null;
+    return {
+      displayName: (displayName || `User ${telegramId.slice(-4)}`).slice(0, 64),
+      handle: handle.slice(0, 64),
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function recordRedisWeeklyInvite(
   redisCfg: { url: string; token: string },
   referrer: TelegramUserRecord,
@@ -1853,6 +1898,149 @@ export async function recordRedisWeeklyInvite(
   }
   await redisCommand(redisCfg, ['HSET', weekKey, referrer.telegramId, JSON.stringify(entry)]);
   await redisCommand(redisCfg, ['SADD', 'gw:lb:active_weeks', bounds.weekId]);
+}
+
+export async function reconcileRedisUserWeeklyLeaderboard(
+  redisCfg: { url: string; token: string },
+  referrer: TelegramUserRecord,
+  invites: TelegramInviteRecord[],
+  now = Date.now()
+): Promise<void> {
+  if (!referrer.telegramId || invites.length === 0) return;
+
+  const currentWeek = getWeekBounds(now);
+  const grouped = new Map<string, { count: number; lastInviteAt: number }>();
+  for (const inv of invites) {
+    if (!inv || typeof inv.joinedAt !== 'number') continue;
+    const bounds = getWeekBounds(inv.joinedAt);
+    const prev = grouped.get(bounds.weekId);
+    if (prev) {
+      prev.count += 1;
+      if (inv.joinedAt > prev.lastInviteAt) prev.lastInviteAt = inv.joinedAt;
+    } else {
+      grouped.set(bounds.weekId, { count: 1, lastInviteAt: inv.joinedAt });
+    }
+  }
+
+  for (const [weekId, stats] of grouped.entries()) {
+    if (weekId < currentWeek.weekId) {
+      const alreadySettled = await redisCommand<string>(redisCfg, [
+        'GET',
+        `gw:lb:settled:${weekId}`,
+      ]);
+      if (alreadySettled) {
+        continue;
+      }
+    }
+    const weekKey = `gw:lb:week:${weekId}`;
+    const entry: RedisWeeklyEntry = {
+      telegramId: referrer.telegramId,
+      displayName: referrer.displayName || `User ${referrer.telegramId.slice(-4)}`,
+      handle: referrer.handle || `@id${referrer.telegramId}`,
+      count: stats.count,
+      lastInviteAt: stats.lastInviteAt,
+    };
+    await redisCommand(redisCfg, ['HSET', weekKey, referrer.telegramId, JSON.stringify(entry)]);
+    await redisCommand(redisCfg, ['SADD', 'gw:lb:active_weeks', weekId]);
+  }
+}
+
+export async function backfillRedisWeeklyLeaderboardIfNeeded(params: {
+  redisCfg: { url: string; token: string };
+  botToken?: string;
+  now?: number;
+}): Promise<void> {
+  const { redisCfg, botToken, now = Date.now() } = params;
+  const currentWeek = getWeekBounds(now);
+  const markerKey = `gw:lb:backfill:v1:${currentWeek.weekId}`;
+  const existingMarker = await redisCommand<string>(redisCfg, ['GET', markerKey]);
+  if (existingMarker) return;
+
+  const lockRes = await redisCommand<string>(redisCfg, [
+    'SET',
+    `gw:lb:backfill_lock:${currentWeek.weekId}`,
+    String(now),
+    'EX',
+    20,
+    'NX',
+  ]);
+  if (lockRes !== 'OK') return;
+
+  try {
+    const inviteKeys: string[] = [];
+    let cursor = '0';
+    for (let step = 0; step < 25; step += 1) {
+      const scanRes = await redisCommand<[string, string[]]>(redisCfg, [
+        'SCAN',
+        cursor,
+        'MATCH',
+        'gw:invites:*',
+        'COUNT',
+        100,
+      ]);
+      if (!Array.isArray(scanRes) || scanRes.length < 2) break;
+      const nextCursor = String(scanRes[0] ?? '0');
+      const keys = Array.isArray(scanRes[1]) ? scanRes[1] : [];
+      for (const k of keys) {
+        if (typeof k === 'string' && k.startsWith('gw:invites:')) {
+          inviteKeys.push(k);
+        }
+      }
+      cursor = nextCursor;
+      if (cursor === '0') break;
+    }
+
+    for (const key of inviteKeys) {
+      const referrerId = key.slice('gw:invites:'.length).trim();
+      if (!/^\d+$/.test(referrerId)) continue;
+      const rawInvites = await redisCommand(redisCfg, ['HGETALL', key]);
+      const invites = parseRedisHashInvites(rawInvites);
+      if (invites.length === 0) continue;
+
+      const userRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${referrerId}`]);
+      let userRecord: TelegramUserRecord = userRaw
+        ? (JSON.parse(userRaw) as TelegramUserRecord)
+        : {
+            telegramId: referrerId,
+            referralCode: `ref_tg_${referrerId}`,
+            displayName: 'Friend',
+            handle: `@id${referrerId}`,
+            referredByCode: '',
+            referredByTelegramId: '',
+            referredByName: '',
+            joinedAt: now,
+            updatedAt: now,
+          };
+
+      const isPlaceholder =
+        !userRecord.displayName ||
+        userRecord.displayName === 'Friend' ||
+        !userRecord.handle ||
+        /^@id\d+$/.test(userRecord.handle);
+      if (isPlaceholder && botToken) {
+        const fetched = await fetchTelegramUserProfileViaBot(botToken, referrerId);
+        if (fetched) {
+          userRecord = {
+            ...userRecord,
+            displayName: fetched.displayName,
+            handle: fetched.handle,
+            updatedAt: now,
+          };
+          await redisCommand(redisCfg, [
+            'SET',
+            `gw:user:${referrerId}`,
+            JSON.stringify(userRecord),
+          ]);
+        }
+      }
+
+      await reconcileRedisUserWeeklyLeaderboard(redisCfg, userRecord, invites, now);
+    }
+
+    await redisCommand(redisCfg, ['SET', markerKey, '1', 'EX', 120]);
+  } finally {
+    await redisCommand(redisCfg, ['DEL', `gw:lb:backfill_lock:${currentWeek.weekId}`]);
+  }
 }
 
 function parseRedisWeeklyHash(raw: unknown): RedisWeeklyEntry[] {
@@ -2036,6 +2224,7 @@ export async function getWeeklyLeaderboardState(params: {
 
   if (redisCfg) {
     try {
+      await backfillRedisWeeklyLeaderboardIfNeeded({ redisCfg, botToken, now });
       const newlyCredited = await settleCompletedWeeksRedis(redisCfg, now, btcPriceUsd);
       if (botToken && newlyCredited.length > 0) {
         void sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
@@ -2130,7 +2319,45 @@ export async function getWeeklyLeaderboardState(params: {
   }
 
   let newlyCredited: WeeklyLeaderboardPayout[] = [];
-  const summary = await enqueueStoreMutation((store) => {
+  const summary = await enqueueStoreMutation(async (store) => {
+    if (botToken) {
+      const currentWeek = getWeekBounds(now);
+      for (const [referrerId, invites] of Object.entries(store.invitesByReferrer)) {
+        const hasWeekly = invites.some(
+          (inv) => inv.joinedAt >= currentWeek.weekStartAt && inv.joinedAt < currentWeek.weekEndAt
+        );
+        if (!hasWeekly) continue;
+        const existingUser = store.users[referrerId];
+        const isPlaceholder =
+          !existingUser ||
+          !existingUser.displayName ||
+          existingUser.displayName === 'Friend' ||
+          !existingUser.handle ||
+          /^@id\d+$/.test(existingUser.handle);
+        if (!isPlaceholder) continue;
+        const fetched = await fetchTelegramUserProfileViaBot(botToken, referrerId);
+        if (fetched) {
+          store.users[referrerId] = existingUser
+            ? {
+                ...existingUser,
+                displayName: fetched.displayName,
+                handle: fetched.handle,
+                updatedAt: now,
+              }
+            : {
+                telegramId: referrerId,
+                referralCode: `ref_tg_${referrerId}`,
+                displayName: fetched.displayName,
+                handle: fetched.handle,
+                referredByCode: '',
+                referredByTelegramId: '',
+                referredByName: '',
+                joinedAt: now,
+                updatedAt: now,
+              };
+        }
+      }
+    }
     newlyCredited = settleCompletedWeeksInStore(store, now, btcPriceUsd);
     return buildWeeklyLeaderboardFromStore(store, currentTgId, now, btcPriceUsd);
   });
@@ -2644,7 +2871,7 @@ export async function processTelegramSessionMutation(params: {
             claimResult = { claimed: false, reason: 'You cannot refer yourself.' };
           } else {
             const refUserRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${referrerId}`]);
-            const referrer: TelegramUserRecord = refUserRaw
+            let referrer: TelegramUserRecord = refUserRaw
               ? (JSON.parse(refUserRaw) as TelegramUserRecord)
               : {
                   telegramId: referrerId,
@@ -2657,7 +2884,23 @@ export async function processTelegramSessionMutation(params: {
                   joinedAt: now,
                   updatedAt: now,
                 };
-            if (!refUserRaw) {
+            const isRefPlaceholder =
+              !referrer.displayName ||
+              referrer.displayName === 'Friend' ||
+              !referrer.handle ||
+              /^@id\d+$/.test(referrer.handle);
+            if (isRefPlaceholder && botToken) {
+              const fetched = await fetchTelegramUserProfileViaBot(botToken, referrerId);
+              if (fetched) {
+                referrer = {
+                  ...referrer,
+                  displayName: fetched.displayName,
+                  handle: fetched.handle,
+                  updatedAt: now,
+                };
+              }
+            }
+            if (!refUserRaw || isRefPlaceholder) {
               await redisCommand(redisCfg, [
                 'SET',
                 `gw:user:${referrerId}`,
@@ -2748,6 +2991,9 @@ export async function processTelegramSessionMutation(params: {
 
       const myInvitesRaw = await redisCommand(redisCfg, ['HGETALL', `gw:invites:${tgId}`]);
       const invitedFriendsList = parseRedisHashInvites(myInvitesRaw);
+      if (invitedFriendsList.length > 0) {
+        await reconcileRedisUserWeeklyLeaderboard(redisCfg, userRecord, invitedFriendsList, now);
+      }
       if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
         userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, invitedFriendsList);
       }

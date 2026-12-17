@@ -627,8 +627,11 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   ? 'rgba(148,163,184,0.12)'
                   : 'rgba(251,146,60,0.11)';
 
+              const hasRealHandle = Boolean(
+                row.handle && row.handle.startsWith('@') && !/^@id\d+$/.test(row.handle)
+              );
               const handleDisplay = row.isFilled
-                ? row.handle.startsWith('@')
+                ? hasRealHandle
                   ? row.handle
                   : row.displayName
                 : `Rank #${row.rank}`;
@@ -716,6 +719,9 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             <div className="space-y-1">
               {tableRows.map((row, index) => {
                 const isZebra = index % 2 === 1;
+                const hasRealRowHandle = Boolean(
+                  row.handle && row.handle.startsWith('@') && !/^@id\d+$/.test(row.handle)
+                );
                 return (
                   <div
                     key={`rank-row-${row.rank}`}
@@ -745,11 +751,13 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                         >
                           {row.isFilled ? row.displayName : `Open #${row.rank} tier`}
                         </span>
-                        {row.isFilled && row.handle && row.handle !== row.displayName && (
-                          <span className="hidden sm:inline text-[12px] text-[#64748B] dark:text-slate-400 truncate">
-                            {row.handle}
-                          </span>
-                        )}
+                        {row.isFilled &&
+                          hasRealRowHandle &&
+                          row.handle !== row.displayName && (
+                            <span className="hidden sm:inline text-[12px] text-[#64748B] dark:text-slate-400 truncate">
+                              {row.handle}
+                            </span>
+                          )}
                         {row.isCurrentUser && (
                           <span className="text-[11px] font-semibold text-[#2393F8] dark:text-[#60B4FF] shrink-0">
                             You
