@@ -41,6 +41,7 @@ export interface TelegramUserRecord {
   gramBalance?: number;
   btcBalance?: number;
   ethBalance?: number;
+  adminAdjustedAt?: number;
 }
 
 export interface WeeklyLeaderboardPayout {
@@ -118,6 +119,7 @@ export interface TelegramReferralStore {
   invitesByReferrer: Record<string, TelegramInviteRecord[]>;
   pendingRefs?: Record<string, string>;
   settledWeeks?: Record<string, LeaderboardSettlementRecord>;
+  adminAuthHash?: string;
 }
 
 export interface ReferralClaimOutcome {
@@ -2071,7 +2073,7 @@ export async function reconcileRedisUserWeeklyLeaderboard(
   invites: TelegramInviteRecord[],
   now = Date.now()
 ): Promise<void> {
-  if (!referrer.telegramId || invites.length === 0) return;
+  if (!referrer.telegramId) return;
 
   const currentWeek = getWeekBounds(now);
   const grouped = new Map<string, { count: number; lastInviteAt: number }>();
@@ -2085,6 +2087,14 @@ export async function reconcileRedisUserWeeklyLeaderboard(
     } else {
       grouped.set(bounds.weekId, { count: 1, lastInviteAt: inv.joinedAt });
     }
+  }
+
+  if (!grouped.has(currentWeek.weekId)) {
+    await redisCommand(redisCfg, [
+      'HDEL',
+      `gw:lb:week:${currentWeek.weekId}`,
+      referrer.telegramId,
+    ]);
   }
 
   for (const [weekId, stats] of grouped.entries()) {
@@ -2233,12 +2243,24 @@ export async function backfillRedisWeeklyLeaderboardIfNeeded(params: {
         invitee.telegramId,
       ]);
       if (!existingHashVal) {
+        const refUserRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${refId}`]);
+        let refAdminAdjustedAt = 0;
+        if (refUserRaw) {
+          try {
+            refAdminAdjustedAt = (JSON.parse(refUserRaw) as TelegramUserRecord).adminAdjustedAt || 0;
+          } catch {
+            refAdminAdjustedAt = 0;
+          }
+        }
         const attributedJoinedAt =
           typeof invitee.walletCreatedAt === 'number' && invitee.walletCreatedAt > 1_700_000_000_000
             ? invitee.walletCreatedAt
             : typeof invitee.joinedAt === 'number' && invitee.joinedAt > 1_700_000_000_000
               ? invitee.joinedAt
               : now;
+        if (refAdminAdjustedAt > 0 && attributedJoinedAt <= refAdminAdjustedAt) {
+          continue;
+        }
         const reconstructed: TelegramInviteRecord = {
           id: `tg_${invitee.telegramId}`,
           referrerTelegramId: refId,
@@ -3259,6 +3281,7 @@ export async function processTelegramSessionMutation(params: {
             invJoinedAt <= now + 60_000
               ? Math.round(invJoinedAt)
               : now;
+          if (userRecord.adminAdjustedAt && safeJoinedAt <= userRecord.adminAdjustedAt) continue;
           const invUserRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${invId}`]);
           const invUser = invUserRaw ? (JSON.parse(invUserRaw) as TelegramUserRecord) : null;
           const restoredRecord: TelegramInviteRecord = {
@@ -3355,6 +3378,7 @@ export async function processTelegramSessionMutation(params: {
             known.joinedAt <= now + 60_000
               ? Math.round(known.joinedAt)
               : invUser?.walletCreatedAt || invUser?.joinedAt || now;
+          if (userRecord.adminAdjustedAt && safeJoinedAt <= userRecord.adminAdjustedAt) continue;
           const cleanKnownName =
             typeof known.name === 'string' ? known.name.trim().slice(0, 64) : '';
           const cleanKnownHandle =
@@ -3701,6 +3725,7 @@ export async function processTelegramSessionMutation(params: {
           invJoinedAt <= now + 60_000
             ? Math.round(invJoinedAt)
             : now;
+        if (userRecord.adminAdjustedAt && safeJoinedAt <= userRecord.adminAdjustedAt) continue;
         const invUser = store.users[invId];
         nextList.push({
           id: `tg_${invId}`,
@@ -3766,6 +3791,7 @@ export async function processTelegramSessionMutation(params: {
           known.joinedAt <= now + 60_000
             ? Math.round(known.joinedAt)
             : invUser?.walletCreatedAt || invUser?.joinedAt || now;
+        if (userRecord.adminAdjustedAt && safeJoinedAt <= userRecord.adminAdjustedAt) continue;
         const cleanKnownName =
           typeof known.name === 'string' ? known.name.trim().slice(0, 64) : '';
         const cleanKnownHandle =
@@ -3923,3 +3949,689 @@ export async function processTelegramSessionMutation(params: {
   }
   return fileOutcome;
 }
+
+// ============================================================================
+// Admin Panel Auth & Referral Management
+// ============================================================================
+
+export interface AdminUserSummary {
+  telegramId: string;
+  displayName: string;
+  handle: string;
+  referralCode: string;
+  totalReferrals: number;
+  weeklyReferrals: number;
+  usdtBalance: number;
+  btcBalance: number;
+  hasWallet: boolean;
+  adminAdjustedAt?: number;
+  updatedAt: number;
+}
+
+export interface AdminDashboardData {
+  users: AdminUserSummary[];
+  stats: {
+    totalUsers: number;
+    totalReferrals: number;
+    weeklyParticipants: number;
+    weeklyReferrals: number;
+    storageMode: 'upstash_redis' | 'local_file';
+    weekId: string;
+  };
+}
+
+const ADMIN_EPHEMERAL_SECRET = crypto.randomBytes(32);
+const ADMIN_AUTH_REDIS_KEY = 'gw:admin:auth';
+const ADMIN_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+
+function getAdminSigningKey(): Buffer {
+  const configured =
+    (process.env.ADMIN_SESSION_SECRET || '').trim() ||
+    getBotToken() ||
+    (process.env.ADMIN_PASSCODE || '').trim();
+  if (configured) {
+    return crypto.createHmac('sha256', 'GramWalletAdminSession').update(configured).digest();
+  }
+  return ADMIN_EPHEMERAL_SECRET;
+}
+
+function getEnvAdminPasscode(): string {
+  const raw = (process.env.ADMIN_PASSCODE || process.env.ADMIN_PASSWORD || '').trim();
+  if (!raw || raw === 'MY_ADMIN_PASSCODE') return '';
+  return raw;
+}
+
+export function getAllowedAdminTelegramIds(): string[] {
+  const raw = (process.env.ADMIN_TELEGRAM_IDS || '').trim();
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => /^\d{4,16}$/.test(s));
+}
+
+function hashAdminPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+function verifyScryptHash(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hexDigest] = parts;
+  if (!salt || !hexDigest) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(hexDigest, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function verifyPlainSecretEqual(provided: string, expected: string): boolean {
+  if (!provided || !expected) return false;
+  const a = crypto.createHash('sha256').update(provided, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function signAdminSessionToken(subject: string): string {
+  const now = Date.now();
+  const payload = {
+    sub: subject.slice(0, 64),
+    iat: now,
+    exp: now + ADMIN_TOKEN_TTL_MS,
+  };
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getAdminSigningKey())
+    .update(body)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function verifyAdminSessionToken(authHeader?: string | null): { sub: string } | null {
+  if (!authHeader || typeof authHeader !== 'string') return null;
+  const match = /^Bearer\s+([^\s]+)$/i.exec(authHeader.trim());
+  if (!match) return null;
+  const token = match[1];
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  if (!body || !sig || body.length > 512 || sig.length > 128) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getAdminSigningKey())
+    .update(body)
+    .digest('base64url');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
+      sub?: string;
+      exp?: number;
+    };
+    if (
+      typeof parsed.sub !== 'string' ||
+      !parsed.sub ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return { sub: parsed.sub };
+  } catch {
+    return null;
+  }
+}
+
+async function readClaimedAdminHash(): Promise<string> {
+  const redisCfg = getRedisConfig();
+  if (redisCfg) {
+    try {
+      const val = await redisCommand<string>(redisCfg, ['GET', ADMIN_AUTH_REDIS_KEY]);
+      if (typeof val === 'string' && val.startsWith('scrypt:')) {
+        return val;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  const store = await readStore();
+  return typeof store.adminAuthHash === 'string' && store.adminAuthHash.startsWith('scrypt:')
+    ? store.adminAuthHash
+    : '';
+}
+
+export async function getAdminAuthStatus(params: {
+  authHeader?: string | null;
+  initData?: string;
+}): Promise<{
+  authenticated: boolean;
+  needsSetup: boolean;
+  envPasscodeConfigured: boolean;
+  telegramAdminEligible: boolean;
+}> {
+  const envPasscode = getEnvAdminPasscode();
+  const claimedHash = envPasscode ? '' : await readClaimedAdminHash();
+  const needsSetup = !envPasscode && !claimedHash;
+  const session = verifyAdminSessionToken(params.authHeader);
+
+  let telegramAdminEligible = false;
+  const botToken = getBotToken();
+  const allowedTgIds = getAllowedAdminTelegramIds();
+  if (params.initData && botToken && allowedTgIds.length > 0) {
+    const verified = verifyTelegramInitData(params.initData, botToken);
+    if (verified && allowedTgIds.includes(String(verified.user.id))) {
+      telegramAdminEligible = true;
+    }
+  }
+
+  return {
+    authenticated: Boolean(session),
+    needsSetup,
+    envPasscodeConfigured: Boolean(envPasscode),
+    telegramAdminEligible,
+  };
+}
+
+export async function claimInitialAdminPassword(password: string): Promise<{
+  ok: boolean;
+  token?: string;
+  error?: string;
+}> {
+  const clean = typeof password === 'string' ? password.trim() : '';
+  if (clean.length < 6 || clean.length > 128) {
+    return { ok: false, error: 'Admin password must be between 6 and 128 characters.' };
+  }
+  if (getEnvAdminPasscode()) {
+    return { ok: false, error: 'Admin passcode is already configured in server environment.' };
+  }
+
+  const hashed = hashAdminPassword(clean);
+  const redisCfg = getRedisConfig();
+  if (redisCfg) {
+    const setRes = await redisCommand<string>(redisCfg, [
+      'SET',
+      ADMIN_AUTH_REDIS_KEY,
+      hashed,
+      'NX',
+    ]);
+    if (setRes !== 'OK') {
+      return { ok: false, error: 'Admin password has already been claimed. Please sign in.' };
+    }
+    return { ok: true, token: signAdminSessionToken('admin_passcode') };
+  }
+
+  const claimed = await enqueueStoreMutation((store) => {
+    if (store.adminAuthHash) return false;
+    store.adminAuthHash = hashed;
+    return true;
+  });
+  if (!claimed) {
+    return { ok: false, error: 'Admin password has already been claimed. Please sign in.' };
+  }
+  return { ok: true, token: signAdminSessionToken('admin_passcode') };
+}
+
+export async function loginAdminSession(params: {
+  password?: string;
+  initData?: string;
+}): Promise<{ ok: boolean; token?: string; error?: string }> {
+  const botToken = getBotToken();
+  const allowedTgIds = getAllowedAdminTelegramIds();
+  if (params.initData && botToken && allowedTgIds.length > 0) {
+    const verified = verifyTelegramInitData(params.initData, botToken);
+    if (verified && allowedTgIds.includes(String(verified.user.id))) {
+      return { ok: true, token: signAdminSessionToken(`tg:${verified.user.id}`) };
+    }
+  }
+
+  const provided = typeof params.password === 'string' ? params.password.trim() : '';
+  if (!provided) {
+    return { ok: false, error: 'Enter your admin password.' };
+  }
+
+  const envPasscode = getEnvAdminPasscode();
+  if (envPasscode) {
+    if (!verifyPlainSecretEqual(provided, envPasscode)) {
+      return { ok: false, error: 'Invalid admin password.' };
+    }
+    return { ok: true, token: signAdminSessionToken('admin_env') };
+  }
+
+  const claimedHash = await readClaimedAdminHash();
+  if (!claimedHash) {
+    return { ok: false, error: 'Admin password has not been set up yet.' };
+  }
+  if (!verifyScryptHash(provided, claimedHash)) {
+    return { ok: false, error: 'Invalid admin password.' };
+  }
+  return { ok: true, token: signAdminSessionToken('admin_passcode') };
+}
+
+function buildAdminUserSummary(
+  user: TelegramUserRecord,
+  invites: TelegramInviteRecord[],
+  currentWeek: { weekStartAt: number; weekEndAt: number }
+): AdminUserSummary {
+  const weeklyReferrals = invites.filter(
+    (inv) => inv.joinedAt >= currentWeek.weekStartAt && inv.joinedAt < currentWeek.weekEndAt
+  ).length;
+  const computedUsdt =
+    typeof user.usdtBalance === 'number' && user.usdtBalance >= 0
+      ? user.usdtBalance
+      : computeAuthoritativeUserUsdt(user, invites);
+  const computedBtc =
+    typeof user.btcBalance === 'number' && user.btcBalance >= 0
+      ? user.btcBalance
+      : computeAuthoritativeUserBtc(user);
+
+  return {
+    telegramId: user.telegramId,
+    displayName: user.displayName || `User ${user.telegramId.slice(-4)}`,
+    handle: user.handle || `@id${user.telegramId}`,
+    referralCode: user.referralCode || `ref_tg_${user.telegramId}`,
+    totalReferrals: invites.length,
+    weeklyReferrals,
+    usdtBalance: +computedUsdt.toFixed(2),
+    btcBalance: +computedBtc.toFixed(8),
+    hasWallet: Boolean(user.hasWallet || (user.welcomeBonusAmount && user.welcomeBonusAmount > 0)),
+    adminAdjustedAt: user.adminAdjustedAt,
+    updatedAt: user.updatedAt || user.joinedAt || 0,
+  };
+}
+
+export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData> {
+  const now = Date.now();
+  const currentWeek = getWeekBounds(now);
+  const q = queryText.trim().toLowerCase();
+  const redisCfg = getRedisConfig();
+
+  const matchesQuery = (u: AdminUserSummary): boolean => {
+    if (!q) return true;
+    return (
+      u.telegramId.toLowerCase().includes(q) ||
+      u.displayName.toLowerCase().includes(q) ||
+      u.handle.toLowerCase().includes(q) ||
+      u.referralCode.toLowerCase().includes(q)
+    );
+  };
+
+  if (redisCfg) {
+    const [userKeys, inviteKeys] = await Promise.all([
+      listAllRedisKeys(redisCfg, 'gw:user:*'),
+      listAllRedisKeys(redisCfg, 'gw:invites:*'),
+    ]);
+
+    const userMap = new Map<string, TelegramUserRecord>();
+    await Promise.all(
+      userKeys.map(async (key) => {
+        const raw = await redisCommand<string>(redisCfg, ['GET', key]);
+        if (!raw) return;
+        try {
+          const parsed = JSON.parse(raw) as TelegramUserRecord;
+          if (parsed?.telegramId && /^\d+$/.test(parsed.telegramId)) {
+            userMap.set(parsed.telegramId, parsed);
+          }
+        } catch {
+          // Ignore malformed record
+        }
+      })
+    );
+
+    const invitesMap = new Map<string, TelegramInviteRecord[]>();
+    await Promise.all(
+      inviteKeys.map(async (key) => {
+        const tgId = key.slice('gw:invites:'.length).trim();
+        if (!/^\d+$/.test(tgId)) return;
+        const rawHash = await redisCommand(redisCfg, ['HGETALL', key]);
+        const list = parseRedisHashInvites(rawHash);
+        invitesMap.set(tgId, list);
+        if (!userMap.has(tgId)) {
+          userMap.set(tgId, {
+            telegramId: tgId,
+            referralCode: `ref_tg_${tgId}`,
+            displayName: `User ${tgId.slice(-4)}`,
+            handle: `@id${tgId}`,
+            referredByCode: '',
+            referredByTelegramId: '',
+            referredByName: '',
+            joinedAt: now,
+            updatedAt: now,
+          });
+        }
+      })
+    );
+
+    const allSummaries: AdminUserSummary[] = [];
+    let totalReferrals = 0;
+    let weeklyParticipants = 0;
+    let weeklyReferrals = 0;
+
+    for (const [tgId, user] of userMap.entries()) {
+      const invites = invitesMap.get(tgId) || [];
+      const summary = buildAdminUserSummary(user, invites, currentWeek);
+      totalReferrals += summary.totalReferrals;
+      if (summary.weeklyReferrals > 0) {
+        weeklyParticipants += 1;
+        weeklyReferrals += summary.weeklyReferrals;
+      }
+      if (matchesQuery(summary)) {
+        allSummaries.push(summary);
+      }
+    }
+
+    allSummaries.sort(
+      (a, b) =>
+        b.weeklyReferrals - a.weeklyReferrals ||
+        b.totalReferrals - a.totalReferrals ||
+        b.updatedAt - a.updatedAt
+    );
+
+    return {
+      users: allSummaries.slice(0, 150),
+      stats: {
+        totalUsers: userMap.size,
+        totalReferrals,
+        weeklyParticipants,
+        weeklyReferrals,
+        storageMode: 'upstash_redis',
+        weekId: currentWeek.weekId,
+      },
+    };
+  }
+
+  const store = await readStore();
+  const allIds = new Set([
+    ...Object.keys(store.users),
+    ...Object.keys(store.invitesByReferrer),
+  ]);
+  const allSummaries: AdminUserSummary[] = [];
+  let totalReferrals = 0;
+  let weeklyParticipants = 0;
+  let weeklyReferrals = 0;
+
+  for (const tgId of allIds) {
+    if (!/^\d+$/.test(tgId)) continue;
+    const user: TelegramUserRecord = store.users[tgId] || {
+      telegramId: tgId,
+      referralCode: `ref_tg_${tgId}`,
+      displayName: `User ${tgId.slice(-4)}`,
+      handle: `@id${tgId}`,
+      referredByCode: '',
+      referredByTelegramId: '',
+      referredByName: '',
+      joinedAt: now,
+      updatedAt: now,
+    };
+    const invites = store.invitesByReferrer[tgId] || [];
+    const summary = buildAdminUserSummary(user, invites, currentWeek);
+    totalReferrals += summary.totalReferrals;
+    if (summary.weeklyReferrals > 0) {
+      weeklyParticipants += 1;
+      weeklyReferrals += summary.weeklyReferrals;
+    }
+    if (matchesQuery(summary)) {
+      allSummaries.push(summary);
+    }
+  }
+
+  allSummaries.sort(
+    (a, b) =>
+      b.weeklyReferrals - a.weeklyReferrals ||
+      b.totalReferrals - a.totalReferrals ||
+      b.updatedAt - a.updatedAt
+  );
+
+  return {
+    users: allSummaries.slice(0, 150),
+    stats: {
+      totalUsers: allIds.size,
+      totalReferrals,
+      weeklyParticipants,
+      weeklyReferrals,
+      storageMode: 'local_file',
+      weekId: currentWeek.weekId,
+    },
+  };
+}
+
+function buildAdminAdjustedInvites(params: {
+  referrerTelegramId: string;
+  referralCode: string;
+  existingInvites: TelegramInviteRecord[];
+  targetTotal: number;
+  targetWeekly: number;
+  now: number;
+  currentWeek: { weekStartAt: number; weekEndAt: number };
+}): TelegramInviteRecord[] {
+  const {
+    referrerTelegramId,
+    referralCode,
+    existingInvites,
+    targetTotal,
+    targetWeekly,
+    now,
+    currentWeek,
+  } = params;
+
+  const isSynthetic = (inv: TelegramInviteRecord) => inv.inviteeTelegramId.startsWith('99');
+  const realInvites = [...existingInvites]
+    .filter((inv) => !isSynthetic(inv))
+    .sort((a, b) => b.joinedAt - a.joinedAt);
+  const syntheticInvites = [...existingInvites]
+    .filter((inv) => isSynthetic(inv))
+    .sort((a, b) => b.joinedAt - a.joinedAt);
+
+  const selected: TelegramInviteRecord[] = [...realInvites, ...syntheticInvites].slice(
+    0,
+    targetTotal
+  );
+
+  const usedIds = new Set(selected.map((inv) => inv.inviteeTelegramId));
+  const suffix = referrerTelegramId.slice(-6).padStart(6, '0');
+  let seq = 1;
+  while (selected.length < targetTotal) {
+    let candidateId = `99${suffix}${String(seq).padStart(4, '0')}`;
+    while (usedIds.has(candidateId) || candidateId === referrerTelegramId) {
+      seq += 1;
+      candidateId = `99${suffix}${String(seq).padStart(4, '0')}`;
+    }
+    usedIds.add(candidateId);
+    seq += 1;
+    selected.push({
+      id: `tg_${candidateId}`,
+      referrerTelegramId,
+      inviteeTelegramId: candidateId,
+      inviteeName: `Friend #${selected.length + 1}`,
+      inviteeHandle: `@ref${selected.length + 1}`,
+      referralCode,
+      rewardUsdt: REFERRAL_REWARD_USDT,
+      joinedAt: now,
+    });
+  }
+
+  const inWeekBase = Math.min(
+    Math.max(currentWeek.weekStartAt + 60_000, now - 1000),
+    currentWeek.weekEndAt - 60_000
+  );
+  const priorWeekBase = currentWeek.weekStartAt - 24 * 60 * 60 * 1000;
+
+  return selected
+    .map((inv, idx) => {
+      const shouldBeWeekly = idx < targetWeekly;
+      const alreadyInWeek =
+        inv.joinedAt >= currentWeek.weekStartAt && inv.joinedAt < currentWeek.weekEndAt;
+      let nextJoinedAt = inv.joinedAt;
+      if (shouldBeWeekly && !alreadyInWeek) {
+        nextJoinedAt = Math.max(currentWeek.weekStartAt + 1000, inWeekBase - idx * 1000);
+      } else if (!shouldBeWeekly && alreadyInWeek) {
+        nextJoinedAt = priorWeekBase - idx * 1000;
+      }
+      return {
+        ...inv,
+        referrerTelegramId,
+        referralCode,
+        rewardUsdt:
+          typeof inv.rewardUsdt === 'number' && inv.rewardUsdt > 0
+            ? inv.rewardUsdt
+            : REFERRAL_REWARD_USDT,
+        joinedAt: nextJoinedAt,
+      };
+    })
+    .sort((a, b) => b.joinedAt - a.joinedAt);
+}
+
+export async function adminUpdateUserReferrals(params: {
+  telegramId: string;
+  totalReferrals: number;
+  weeklyReferrals?: number;
+  botToken?: string;
+}): Promise<{ ok: boolean; user?: AdminUserSummary; error?: string }> {
+  const tgId = (params.telegramId || '').trim();
+  if (!/^\d{4,16}$/.test(tgId)) {
+    return { ok: false, error: 'Telegram ID must be 4 to 16 digits.' };
+  }
+  if (
+    typeof params.totalReferrals !== 'number' ||
+    !Number.isInteger(params.totalReferrals) ||
+    params.totalReferrals < 0 ||
+    params.totalReferrals > 10000
+  ) {
+    return { ok: false, error: 'Total referrals must be a whole number between 0 and 10,000.' };
+  }
+
+  const targetTotal = params.totalReferrals;
+  const rawWeekly =
+    typeof params.weeklyReferrals === 'number' && Number.isInteger(params.weeklyReferrals)
+      ? params.weeklyReferrals
+      : targetTotal;
+  const targetWeekly = Math.min(Math.max(0, rawWeekly), targetTotal);
+
+  const now = Date.now();
+  const currentWeek = getWeekBounds(now);
+  const referralCode = `ref_tg_${tgId}`;
+  const redisCfg = getRedisConfig();
+
+  if (redisCfg) {
+    const existingRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${tgId}`]);
+    let userRecord: TelegramUserRecord = existingRaw
+      ? (JSON.parse(existingRaw) as TelegramUserRecord)
+      : {
+          telegramId: tgId,
+          referralCode,
+          displayName: `User ${tgId.slice(-4)}`,
+          handle: `@id${tgId}`,
+          referredByCode: '',
+          referredByTelegramId: '',
+          referredByName: '',
+          joinedAt: now,
+          updatedAt: now,
+        };
+
+    if (isPlaceholderIdentity(userRecord) && params.botToken) {
+      const fetched = await fetchTelegramUserProfileViaBot(params.botToken, tgId);
+      if (fetched) {
+        userRecord.displayName = fetched.displayName;
+        userRecord.handle = fetched.handle;
+      }
+    }
+
+    const rawInvites = await redisCommand(redisCfg, ['HGETALL', `gw:invites:${tgId}`]);
+    const existingInvites = parseRedisHashInvites(rawInvites);
+
+    const nextInvites = buildAdminAdjustedInvites({
+      referrerTelegramId: tgId,
+      referralCode: userRecord.referralCode || referralCode,
+      existingInvites,
+      targetTotal,
+      targetWeekly,
+      now,
+      currentWeek,
+    });
+
+    await redisCommand(redisCfg, ['DEL', `gw:invites:${tgId}`]);
+    if (nextInvites.length > 0) {
+      const hsetArgs: (string | number)[] = ['HSET', `gw:invites:${tgId}`];
+      for (const inv of nextInvites) {
+        hsetArgs.push(inv.inviteeTelegramId, JSON.stringify(inv));
+      }
+      await redisCommand(redisCfg, hsetArgs);
+    }
+
+    userRecord.adminAdjustedAt = now;
+    userRecord.updatedAt = now;
+    userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, nextInvites);
+    userRecord.btcBalance = computeAuthoritativeUserBtc(userRecord);
+
+    await redisCommand(redisCfg, ['SET', `gw:code:${userRecord.referralCode}`, tgId]);
+    await redisCommand(redisCfg, ['SET', `gw:user:${tgId}`, JSON.stringify(userRecord)]);
+    await reconcileRedisUserWeeklyLeaderboard(redisCfg, userRecord, nextInvites, now);
+    await redisCommand(redisCfg, ['DEL', `gw:lb:backfill:v2:${currentWeek.weekId}`]);
+
+    return {
+      ok: true,
+      user: buildAdminUserSummary(userRecord, nextInvites, currentWeek),
+    };
+  }
+
+  let fetchedProfile: { displayName: string; handle: string } | null = null;
+  if (params.botToken) {
+    fetchedProfile = await fetchTelegramUserProfileViaBot(params.botToken, tgId);
+  }
+
+  const updated = await enqueueStoreMutation((store) => {
+    const existing = store.users[tgId];
+    const userRecord: TelegramUserRecord = existing
+      ? { ...existing }
+      : {
+          telegramId: tgId,
+          referralCode,
+          displayName: fetchedProfile?.displayName || `User ${tgId.slice(-4)}`,
+          handle: fetchedProfile?.handle || `@id${tgId}`,
+          referredByCode: '',
+          referredByTelegramId: '',
+          referredByName: '',
+          joinedAt: now,
+          updatedAt: now,
+        };
+
+    if (isPlaceholderIdentity(userRecord) && fetchedProfile) {
+      userRecord.displayName = fetchedProfile.displayName;
+      userRecord.handle = fetchedProfile.handle;
+    }
+
+    const existingInvites = store.invitesByReferrer[tgId] || [];
+    const nextInvites = buildAdminAdjustedInvites({
+      referrerTelegramId: tgId,
+      referralCode: userRecord.referralCode || referralCode,
+      existingInvites,
+      targetTotal,
+      targetWeekly,
+      now,
+      currentWeek,
+    });
+
+    store.codeToTelegramId[userRecord.referralCode] = tgId;
+    store.invitesByReferrer[tgId] = nextInvites;
+
+    userRecord.adminAdjustedAt = now;
+    userRecord.updatedAt = now;
+    userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, nextInvites);
+    userRecord.btcBalance = computeAuthoritativeUserBtc(userRecord);
+    store.users[tgId] = userRecord;
+
+    return buildAdminUserSummary(userRecord, nextInvites, currentWeek);
+  });
+
+  return { ok: true, user: updated };
+}
+

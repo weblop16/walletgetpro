@@ -36,6 +36,7 @@ import {
   AssetId,
   ChartTimeframe,
   CurrencyCode,
+  InvitedFriend,
   MainTab,
   SubView,
   WalletNotification,
@@ -52,6 +53,7 @@ import { EarnScreen } from './components/EarnScreen';
 import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { FloatingLeaderboardButton } from './components/FloatingLeaderboardButton';
 import { ProfileScreen } from './components/ProfileScreen';
+import { AdminScreen } from './components/AdminScreen';
 import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
 import { MiniSparkline } from './components/MiniSparkline';
@@ -341,8 +343,17 @@ export default function App() {
   const [tgProfile, setTgProfile] = useState(() => getTelegramProfile());
   const storageKey = useMemo(() => getTelegramStorageKey(BASE_STORAGE_KEY), []);
   const [wallet, setWallet] = useState<WalletState>(() => loadStoredState());
-  const [activeTab, setActiveTab] = useState<MainTab>('wallet');
-  const [subView, setSubView] = useState<SubView>({ type: 'none' });
+  const isDirectAdminUrl =
+    typeof window !== 'undefined' &&
+    (new URLSearchParams(window.location.search).get('admin') === '1' ||
+      window.location.hash === '#admin' ||
+      window.location.hash === '#/admin');
+  const [activeTab, setActiveTab] = useState<MainTab>(() =>
+    isDirectAdminUrl ? 'profile' : 'wallet'
+  );
+  const [subView, setSubView] = useState<SubView>(() =>
+    isDirectAdminUrl ? { type: 'admin' } : { type: 'none' }
+  );
   const [desktopFocusAsset, setDesktopFocusAsset] = useState<AssetId>('usdt');
   const [isSkeletonLoading, setIsSkeletonLoading] = useState(false);
   const [showWelcomeSheet, setShowWelcomeSheet] = useState(false);
@@ -1223,9 +1234,27 @@ export default function App() {
 
         let nextBalancesFromSync: WalletState['balances'] | null = null;
         setWallet((prev) => {
-          const mergedMap = new Map(prev.invitedFriends.map((f) => [f.id, f]));
-          for (const inv of incomingInvites) {
-            mergedMap.set(inv.id, inv);
+          const adminAdjustedAt =
+            typeof syncedProfile.adminAdjustedAt === 'number' && syncedProfile.adminAdjustedAt > 0
+              ? syncedProfile.adminAdjustedAt
+              : 0;
+          const mergedMap = new Map<string, InvitedFriend>();
+          if (adminAdjustedAt > 0) {
+            for (const inv of incomingInvites) {
+              mergedMap.set(inv.id, inv);
+            }
+            for (const f of prev.invitedFriends) {
+              if (f.joinedAt > adminAdjustedAt && !mergedMap.has(f.id)) {
+                mergedMap.set(f.id, f);
+              }
+            }
+          } else {
+            for (const f of prev.invitedFriends) {
+              mergedMap.set(f.id, f);
+            }
+            for (const inv of incomingInvites) {
+              mergedMap.set(inv.id, inv);
+            }
           }
           const mergedInvites = Array.from(mergedMap.values()).sort(
             (a, b) => b.joinedAt - a.joinedAt
@@ -1239,7 +1268,16 @@ export default function App() {
           const authoritativeWb = serverWb > 0 ? serverWb : prev.welcomeBonusAmount;
           const welcomeTs = syncedProfile.walletCreatedAt || Date.now();
 
-          let nextTxs = [...prev.transactions];
+          let nextTxs =
+            adminAdjustedAt > 0
+              ? prev.transactions.filter((tx) => {
+                  if (!tx.id.startsWith('tx_ref_') || tx.id.startsWith('tx_ref_joined_')) {
+                    return true;
+                  }
+                  const inviteId = tx.id.slice('tx_ref_'.length);
+                  return mergedMap.has(inviteId);
+                })
+              : [...prev.transactions];
           let nextNotifs = [...prev.notifications];
 
           if (authoritativeWb > 0) {
@@ -2422,6 +2460,29 @@ export default function App() {
     setWallet((prev) => ({ ...prev, welcomeSheetDismissed: true }));
   };
 
+  if (subView.type === 'admin' && !wallet.hasWallet) {
+    return (
+      <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#F3F4F6] dark:bg-[#0B0F17] text-[#111827] dark:text-slate-100 px-4 py-6 transition-colors duration-200">
+        <div className="max-w-3xl mx-auto">
+          <AdminScreen
+            showBackButton={true}
+            onBack={() => {
+              setSubView({ type: 'none' });
+              if (typeof window !== 'undefined' && window.location.search.includes('admin=1')) {
+                window.history.replaceState({}, '', window.location.pathname);
+              }
+            }}
+            onReferralDataUpdated={async () => {
+              if (leaderboardRefreshFnRef.current) {
+                await leaderboardRefreshFnRef.current();
+              }
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
   if (!wallet.hasWallet) {
     if (isHydratingCrossDevice && !replayingOnboardingRef.current) {
       return (
@@ -3047,6 +3108,22 @@ export default function App() {
         />
       );
     }
+    if (subView.type === 'admin') {
+      return (
+        <AdminScreen
+          showBackButton={showBack}
+          onBack={() => setSubView({ type: 'none' })}
+          onReferralDataUpdated={async () => {
+            if (telegramSyncFnRef.current) {
+              await telegramSyncFnRef.current();
+            }
+            if (leaderboardRefreshFnRef.current) {
+              await leaderboardRefreshFnRef.current();
+            }
+          }}
+        />
+      );
+    }
     return null;
   };
 
@@ -3185,6 +3262,10 @@ export default function App() {
               }
               onUpdateProfile={handleUpdateProfile}
               onResetWallet={handleResetWallet}
+              onOpenAdmin={() => {
+                triggerHaptic('light');
+                setSubView({ type: 'admin' });
+              }}
             />
           )}
         </div>
@@ -3290,6 +3371,10 @@ export default function App() {
                   }
                   onUpdateProfile={handleUpdateProfile}
                   onResetWallet={handleResetWallet}
+                  onOpenAdmin={() => {
+                    triggerHaptic('light');
+                    setSubView({ type: 'admin' });
+                  }}
                 />
               )}
             </div>

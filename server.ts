@@ -5,14 +5,17 @@ import dotenv from 'dotenv';
 import express from 'express';
 import {
   acquireNotifyLock,
+  adminUpdateUserReferrals,
   buildStartBotMessage,
   buildWeeklyLeaderboardFromStore,
   CHANNEL_TASK_REWARD_USDT,
+  claimInitialAdminPassword,
   claimTelegramChannelTask,
   computeAuthoritativeUserBtc,
   computeAuthoritativeUserUsdt,
   fetchLiveBtcPriceUsd,
   fetchTelegramUserProfileViaBot,
+  getAdminAuthStatus,
   getChannelConfig,
   getRedisConfig,
   getTelegramWebhookInfo,
@@ -20,6 +23,8 @@ import {
   getWeeklyLeaderboardState,
   type KnownInviteInput,
   type LeaderboardSettlementRecord,
+  listAdminUsers,
+  loginAdminSession,
   markBotNotificationsDelivered,
   processTelegramSessionMutation,
   recordBotStartReferral,
@@ -31,6 +36,7 @@ import {
   settleCompletedWeeksInStore,
   settleCompletedWeeksRedis,
   signSyncStateToken,
+  verifyAdminSessionToken,
   verifySyncStateToken,
   type WeeklyLeaderboardPayout,
 } from './api/_lib/telegram.js';
@@ -75,6 +81,7 @@ interface TelegramUserRecord {
   gramBalance?: number;
   btcBalance?: number;
   ethBalance?: number;
+  adminAdjustedAt?: number;
 }
 
 interface TelegramInviteRecord {
@@ -849,6 +856,7 @@ async function startServer() {
                 invJoinedAt <= now + 60_000
                   ? Math.round(invJoinedAt)
                   : now;
+              if (userRecord.adminAdjustedAt && safeJoinedAt <= userRecord.adminAdjustedAt) continue;
               const invUser = store.users[invId];
               nextList.push({
                 id: `tg_${invId}`,
@@ -914,6 +922,7 @@ async function startServer() {
                 known.joinedAt <= now + 60_000
                   ? Math.round(known.joinedAt)
                   : invUser?.walletCreatedAt || invUser?.joinedAt || now;
+              if (userRecord.adminAdjustedAt && safeJoinedAt <= userRecord.adminAdjustedAt) continue;
               const cleanKnownName =
                 typeof known.name === 'string' ? known.name.trim().slice(0, 64) : '';
               const cleanKnownHandle =
@@ -1286,6 +1295,99 @@ async function startServer() {
       await sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
     }
     res.json({ ok: true, ...summary });
+  });
+
+  app.get('/api/telegram/admin', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const authHeader = req.header('authorization');
+    const status = await getAdminAuthStatus({ authHeader });
+    res.json({ ok: true, ...status });
+  });
+
+  app.post('/api/telegram/admin', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body || {}) as {
+      action?: string;
+      password?: string;
+      initData?: string;
+      query?: string;
+      telegramId?: string;
+      totalReferrals?: number;
+      weeklyReferrals?: number;
+    };
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+
+    if (action === 'status') {
+      const authHeader = req.header('authorization');
+      const status = await getAdminAuthStatus({
+        authHeader,
+        initData: typeof body.initData === 'string' ? body.initData : undefined,
+      });
+      res.json({ ok: true, ...status });
+      return;
+    }
+
+    if (action === 'setup') {
+      const result = await claimInitialAdminPassword(
+        typeof body.password === 'string' ? body.password : ''
+      );
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
+    if (action === 'login') {
+      const result = await loginAdminSession({
+        password: typeof body.password === 'string' ? body.password : undefined,
+        initData: typeof body.initData === 'string' ? body.initData : undefined,
+      });
+      if (!result.ok) {
+        res.status(401).json(result);
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
+    const session = verifyAdminSessionToken(req.header('authorization'));
+    if (!session) {
+      res.status(401).json({ ok: false, error: 'Admin authentication required.' });
+      return;
+    }
+
+    if (action === 'list_users') {
+      const data = await listAdminUsers(typeof body.query === 'string' ? body.query : '');
+      res.json({ ok: true, ...data });
+      return;
+    }
+
+    if (action === 'update_user_referrals') {
+      const result = await adminUpdateUserReferrals({
+        telegramId: typeof body.telegramId === 'string' ? body.telegramId : '',
+        totalReferrals:
+          typeof body.totalReferrals === 'number'
+            ? body.totalReferrals
+            : Number(body.totalReferrals),
+        weeklyReferrals:
+          body.weeklyReferrals === undefined
+            ? undefined
+            : typeof body.weeklyReferrals === 'number'
+              ? body.weeklyReferrals
+              : Number(body.weeklyReferrals),
+        botToken: getBotToken(),
+      });
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
+    res.status(400).json({ ok: false, error: 'Unknown admin action.' });
   });
 
   app.post('/api/telegram/channel-task', async (req, res) => {

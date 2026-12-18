@@ -13,6 +13,7 @@ import {
   RotateCcw,
   ScanFace,
   Send,
+  ShieldCheck,
   Sun,
   X,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ interface ProfileScreenProps {
   onUpdateSettings: (partial: Partial<WalletSettings>) => void;
   onUpdateProfile?: (username: string, handle: string) => void;
   onResetWallet: () => void;
+  onOpenAdmin?: () => void;
 }
 
 const LANGUAGES = ['English', 'Spanish', 'Russian', 'Portuguese'];
@@ -79,6 +81,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onUpdateSettings,
   onUpdateProfile,
   onResetWallet,
+  onOpenAdmin,
 }) => {
   const [showCurrencyMenu, setShowCurrencyMenu] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
@@ -647,6 +650,37 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             >
               {isTelegramSynced ? 'Connected' : 'Telegram'}
             </span>
+          </div>
+        </section>
+      )}
+
+      {/* Admin Access */}
+      {onOpenAdmin && (
+        <section className="space-y-2">
+          <h3 className="px-1 text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
+            Administration
+          </h3>
+          <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] overflow-hidden">
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center">
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-[15.5px] font-medium text-[#111827] dark:text-slate-100">
+                    Admin Panel
+                  </div>
+                  <div className="text-[12px] text-[#6B7280] dark:text-slate-400">
+                    Edit user referrals &amp; leaderboard counts
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#9CA3AF] dark:text-slate-500" />
+            </button>
           </div>
         </section>
       )}

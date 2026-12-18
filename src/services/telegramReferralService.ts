@@ -37,6 +37,7 @@ export interface TelegramSyncProfile {
   gramBalance?: number;
   btcBalance?: number;
   ethBalance?: number;
+  adminAdjustedAt?: number;
 }
 
 export interface WeeklyLeaderboardPayout {
