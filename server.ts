@@ -770,6 +770,35 @@ async function startServer() {
             if (typeof parsedSyncState.sb === 'number' && parsedSyncState.sb > (userRecord.sentBtc || 0)) {
               userRecord.sentBtc = parsedSyncState.sb;
             }
+            if (Array.isArray(parsedSyncState.wr) && parsedSyncState.wr.length > 0) {
+              if (!Array.isArray(userRecord.weeklyRewards)) {
+                userRecord.weeklyRewards = [];
+              }
+              let addedWr = false;
+              for (const [weekId, rank, invitesCount, rewardUsd, rewardBtc, distributedAt] of parsedSyncState.wr) {
+                if (userRecord.weeklyRewards.some((r) => r.weekId === weekId)) continue;
+                const [yr, mo, dy] = weekId.split('-').map(Number);
+                const weekStartAt = Date.UTC(yr, (mo || 1) - 1, dy || 1, 0, 0, 0, 0);
+                userRecord.weeklyRewards.push({
+                  weekId,
+                  weekStartAt,
+                  weekEndAt: weekStartAt + 7 * 24 * 60 * 60 * 1000,
+                  rank,
+                  invitesCount,
+                  rewardUsd: +rewardUsd.toFixed(2),
+                  rewardBtc: +rewardBtc.toFixed(8),
+                  btcPriceUsd: rewardBtc > 0 ? +(rewardUsd / rewardBtc).toFixed(2) : 68000,
+                  distributedAt,
+                });
+                addedWr = true;
+              }
+              if (addedWr) {
+                const sumBtc = +userRecord.weeklyRewards
+                  .reduce((s, r) => s + (r.rewardBtc || 0), 0)
+                  .toFixed(8);
+                userRecord.btcRewardTotal = Math.max(userRecord.btcRewardTotal || 0, sumBtc);
+              }
+            }
           }
 
           if (hasWallet) {
@@ -1044,7 +1073,7 @@ async function startServer() {
 
     const appBase = getSafeAppUrl(req);
     if (localSettledWinners.length > 0 && botToken) {
-      void sendWeeklyWinnerNotifications({ botToken, winners: localSettledWinners, appBase });
+      await sendWeeklyWinnerNotifications({ botToken, winners: localSettledWinners, appBase });
     }
     let latestProfile = outcome.profile;
     let botStartedDelivered = Boolean(latestProfile.botStartedAt);
@@ -1254,7 +1283,7 @@ async function startServer() {
       return buildWeeklyLeaderboardFromStore(store, currentTgId, now, btcPriceUsd);
     });
     if (botToken && newlyCredited.length > 0) {
-      void sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
+      await sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
     }
     res.json({ ok: true, ...summary });
   });
@@ -1681,7 +1710,7 @@ async function startServer() {
         });
       }
       if (botToken && credited.length > 0) {
-        void sendWeeklyWinnerNotifications({ botToken, winners: credited });
+        await sendWeeklyWinnerNotifications({ botToken, winners: credited });
       }
     } catch (err) {
       console.error('Weekly leaderboard rollover check error:', err);

@@ -184,6 +184,7 @@ interface SyncStateTokenPayload {
   br?: number;
   sb?: number;
   iv?: Array<[string, number, string?]>;
+  wr?: Array<[string, number, number, number, number, number]>;
   t: number;
 }
 
@@ -211,6 +212,28 @@ export function signSyncStateToken(
             inv.inviteeTelegramId,
             Math.round(inv.joinedAt),
             inv.inviteeName ? inv.inviteeName.slice(0, 24) : undefined,
+          ])
+      : undefined;
+
+  const compactRewards: Array<[string, number, number, number, number, number]> | undefined =
+    Array.isArray(user.weeklyRewards) && user.weeklyRewards.length > 0
+      ? user.weeklyRewards
+          .filter(
+            (r) =>
+              r &&
+              typeof r.weekId === 'string' &&
+              /^\d{4}-\d{2}-\d{2}$/.test(r.weekId) &&
+              typeof r.rewardBtc === 'number' &&
+              r.rewardBtc > 0
+          )
+          .slice(0, 8)
+          .map((r): [string, number, number, number, number, number] => [
+            r.weekId,
+            Math.max(1, Math.round(r.rank || 1)),
+            Math.max(0, Math.round(r.invitesCount || 0)),
+            +(r.rewardUsd || 0).toFixed(2),
+            +(r.rewardBtc || 0).toFixed(8),
+            Math.round(r.distributedAt || Date.now()),
           ])
       : undefined;
 
@@ -247,6 +270,7 @@ export function signSyncStateToken(
         ? +user.sentBtc.toFixed(8)
         : undefined,
     iv: compactInvites && compactInvites.length > 0 ? compactInvites : undefined,
+    wr: compactRewards && compactRewards.length > 0 ? compactRewards : undefined,
     t: Date.now(),
   };
 
@@ -263,6 +287,19 @@ export function signSyncStateToken(
     if (body.length > 2000) {
       const { iv: _drop, ...withoutInvites } = basePayload;
       body = Buffer.from(JSON.stringify(withoutInvites), 'utf8').toString('base64url');
+    }
+  }
+  if (body.length > 2000 && basePayload.wr) {
+    let trimmedWr = [...basePayload.wr];
+    while (trimmedWr.length > 0) {
+      const candidate = { ...basePayload, iv: undefined, wr: trimmedWr };
+      body = Buffer.from(JSON.stringify(candidate), 'utf8').toString('base64url');
+      if (body.length <= 2000) break;
+      trimmedWr = trimmedWr.slice(0, trimmedWr.length - 1);
+    }
+    if (body.length > 2000) {
+      const { iv: _dropIv, wr: _dropWr, ...minimal } = basePayload;
+      body = Buffer.from(JSON.stringify(minimal), 'utf8').toString('base64url');
     }
   }
 
@@ -341,6 +378,27 @@ export function verifySyncStateToken(
           ])
       : undefined;
 
+    const safeWr: Array<[string, number, number, number, number, number]> | undefined = Array.isArray(
+      parsed.wr
+    )
+      ? parsed.wr
+          .filter(
+            (item): item is [string, number, number, number, number, number] =>
+              Array.isArray(item) &&
+              typeof item[0] === 'string' &&
+              /^\d{4}-\d{2}-\d{2}$/.test(item[0]) &&
+              typeof item[1] === 'number' &&
+              typeof item[2] === 'number' &&
+              typeof item[3] === 'number' &&
+              typeof item[4] === 'number' &&
+              Number.isFinite(item[4]) &&
+              item[4] > 0 &&
+              item[4] <= 100 &&
+              typeof item[5] === 'number'
+          )
+          .slice(0, 8)
+      : undefined;
+
     return {
       u: parsed.u,
       cc:
@@ -365,6 +423,7 @@ export function verifySyncStateToken(
       br: safeBr,
       sb: safeSb,
       iv: safeIv && safeIv.length > 0 ? safeIv : undefined,
+      wr: safeWr && safeWr.length > 0 ? safeWr : undefined,
       t: typeof parsed.t === 'number' ? parsed.t : Date.now(),
     };
   } catch {
@@ -1459,6 +1518,35 @@ function hydrateUserFromSyncState(
   if (typeof syncState.sb === 'number' && syncState.sb > (userRecord.sentBtc || 0)) {
     userRecord.sentBtc = syncState.sb;
   }
+  if (Array.isArray(syncState.wr) && syncState.wr.length > 0) {
+    if (!Array.isArray(userRecord.weeklyRewards)) {
+      userRecord.weeklyRewards = [];
+    }
+    let added = false;
+    for (const [weekId, rank, invitesCount, rewardUsd, rewardBtc, distributedAt] of syncState.wr) {
+      if (userRecord.weeklyRewards.some((r) => r.weekId === weekId)) continue;
+      const [yr, mo, dy] = weekId.split('-').map(Number);
+      const weekStartAt = Date.UTC(yr, (mo || 1) - 1, dy || 1, 0, 0, 0, 0);
+      userRecord.weeklyRewards.push({
+        weekId,
+        weekStartAt,
+        weekEndAt: weekStartAt + WEEK_MS,
+        rank,
+        invitesCount,
+        rewardUsd: +rewardUsd.toFixed(2),
+        rewardBtc: +rewardBtc.toFixed(8),
+        btcPriceUsd: rewardBtc > 0 ? +(rewardUsd / rewardBtc).toFixed(2) : FALLBACK_BTC_PRICE_USD,
+        distributedAt,
+      });
+      added = true;
+    }
+    if (added) {
+      const sumBtc = +userRecord.weeklyRewards
+        .reduce((s, r) => s + (r.rewardBtc || 0), 0)
+        .toFixed(8);
+      userRecord.btcRewardTotal = Math.max(userRecord.btcRewardTotal || 0, sumBtc);
+    }
+  }
 }
 
 export function computeAuthoritativeUserUsdt(
@@ -1640,7 +1728,8 @@ export function settleCompletedWeeksInStore(
       if (!inv || typeof inv.joinedAt !== 'number') continue;
       if (inv.joinedAt < currentWeek.weekStartAt) {
         const bounds = getWeekBounds(inv.joinedAt);
-        if (!store.settledWeeks[bounds.weekId]) {
+        const existingSettled = store.settledWeeks[bounds.weekId];
+        if (!existingSettled || !existingSettled.winners || existingSettled.winners.length === 0) {
           pastWeeks.set(bounds.weekId, {
             weekStartAt: bounds.weekStartAt,
             weekEndAt: bounds.weekEndAt,
@@ -1658,7 +1747,10 @@ export function settleCompletedWeeksInStore(
   const newlyCredited: WeeklyLeaderboardPayout[] = [];
 
   for (const [weekId, bounds] of sortedWeeks) {
-    if (store.settledWeeks[weekId]) continue;
+    const existingSettled = store.settledWeeks[weekId];
+    if (existingSettled && existingSettled.winners && existingSettled.winners.length > 0) {
+      continue;
+    }
 
     const candidates: RawLeaderboardCandidate[] = [];
     for (const [referrerId, invites] of Object.entries(store.invitesByReferrer)) {
@@ -1853,27 +1945,30 @@ export async function sendWeeklyWinnerNotifications(params: {
   const { botToken, winners, appBase } = params;
   if (!botToken || winners.length === 0) return;
 
-  for (const w of winners) {
-    if (!w.telegramId || w.rewardBtc <= 0) continue;
-    const text = [
-      '🏆 <b>Weekly Referral Leaderboard Payout!</b>',
-      '',
-      `You ranked <b>#${w.rank}</b> for the week of <b>${w.weekId}</b> with <b>${w.invitesCount}</b> referral${w.invitesCount === 1 ? '' : 's'}.`,
-      `Automatic BTC distribution credited: <b>+${w.rewardBtc.toFixed(6)} BTC</b> ($${w.rewardUsd.toFixed(2)} USD).`,
-    ].join('\n');
+  await Promise.allSettled(
+    winners
+      .filter((w) => w.telegramId && w.rewardBtc > 0)
+      .map((w) => {
+        const text = [
+          '🏆 <b>Weekly Referral Leaderboard Payout!</b>',
+          '',
+          `You ranked <b>#${w.rank}</b> for the week of <b>${w.weekId}</b> with <b>${w.invitesCount}</b> referral${w.invitesCount === 1 ? '' : 's'}.`,
+          `Automatic BTC distribution credited: <b>+${w.rewardBtc.toFixed(6)} BTC</b> ($${w.rewardUsd.toFixed(2)} USD).`,
+        ].join('\n');
 
-    const payload: Record<string, unknown> = {
-      chat_id: w.telegramId,
-      text,
-      parse_mode: 'HTML',
-    };
-    if (appBase && appBase.startsWith('https://')) {
-      payload.reply_markup = {
-        inline_keyboard: [[{ text: '💎 View BTC in Wallet', web_app: { url: appBase } }]],
-      };
-    }
-    await callTelegramBotApi(botToken, 'sendMessage', payload);
-  }
+        const payload: Record<string, unknown> = {
+          chat_id: w.telegramId,
+          text,
+          parse_mode: 'HTML',
+        };
+        if (appBase && appBase.startsWith('https://')) {
+          payload.reply_markup = {
+            inline_keyboard: [[{ text: '💎 View BTC in Wallet', web_app: { url: appBase } }]],
+          };
+        }
+        return callTelegramBotApi(botToken, 'sendMessage', payload);
+      })
+  );
 }
 
 interface RedisWeeklyEntry {
@@ -1994,12 +2089,19 @@ export async function reconcileRedisUserWeeklyLeaderboard(
 
   for (const [weekId, stats] of grouped.entries()) {
     if (weekId < currentWeek.weekId) {
-      const alreadySettled = await redisCommand<string>(redisCfg, [
+      const alreadySettledRaw = await redisCommand<string>(redisCfg, [
         'GET',
         `gw:lb:settled:${weekId}`,
       ]);
-      if (alreadySettled) {
-        continue;
+      if (alreadySettledRaw) {
+        try {
+          const parsedSettled = JSON.parse(alreadySettledRaw) as LeaderboardSettlementRecord;
+          if (parsedSettled.winners && parsedSettled.winners.length > 0) {
+            continue;
+          }
+        } catch {
+          continue;
+        }
       }
     }
     const weekKey = `gw:lb:week:${weekId}`;
@@ -2246,27 +2348,124 @@ function parseRedisWeeklyHash(raw: unknown): RedisWeeklyEntry[] {
   return list;
 }
 
+async function ensureWinnerRewardsSyncedFromSettlementRedis(
+  redisCfg: { url: string; token: string },
+  userRecord: TelegramUserRecord,
+  settlement: LeaderboardSettlementRecord,
+  now: number
+): Promise<boolean> {
+  if (!settlement?.winners || settlement.winners.length === 0) return false;
+  const match = settlement.winners.find((w) => w.telegramId === userRecord.telegramId && w.rewardBtc > 0);
+  if (!match) return false;
+  if (!Array.isArray(userRecord.weeklyRewards)) {
+    userRecord.weeklyRewards = [];
+  }
+  if (userRecord.weeklyRewards.some((r) => r.weekId === settlement.weekId)) {
+    return false;
+  }
+  userRecord.weeklyRewards = [
+    {
+      weekId: settlement.weekId,
+      weekStartAt: settlement.weekStartAt,
+      weekEndAt: settlement.weekEndAt,
+      rank: match.rank,
+      invitesCount: match.invitesCount,
+      rewardUsd: match.rewardUsd,
+      rewardBtc: match.rewardBtc,
+      btcPriceUsd: match.btcPriceUsd,
+      distributedAt: match.distributedAt || now,
+    },
+    ...userRecord.weeklyRewards,
+  ];
+  const rewardsSum = +userRecord.weeklyRewards
+    .reduce((s, r) => s + (r.rewardBtc || 0), 0)
+    .toFixed(8);
+  userRecord.btcRewardTotal = Math.max(
+    +((userRecord.btcRewardTotal || 0) + match.rewardBtc).toFixed(8),
+    rewardsSum
+  );
+  userRecord.btcBalance = computeAuthoritativeUserBtc(userRecord);
+  userRecord.updatedAt = now;
+  return true;
+}
+
+async function reconcileUserWeeklyPayoutsRedis(
+  redisCfg: { url: string; token: string },
+  userRecord: TelegramUserRecord,
+  now: number
+): Promise<boolean> {
+  let mutated = false;
+  const settledKeys = await listAllRedisKeys(redisCfg, 'gw:lb:settled:*');
+  for (const key of settledKeys) {
+    const raw = await redisCommand<string>(redisCfg, ['GET', key]);
+    if (!raw) continue;
+    try {
+      const settlement = JSON.parse(raw) as LeaderboardSettlementRecord;
+      if (await ensureWinnerRewardsSyncedFromSettlementRedis(redisCfg, userRecord, settlement, now)) {
+        mutated = true;
+      }
+    } catch {
+      // Skip malformed settlement record
+    }
+  }
+  if (mutated) {
+    await redisCommand(redisCfg, ['SET', `gw:user:${userRecord.telegramId}`, JSON.stringify(userRecord)]);
+  }
+  return mutated;
+}
+
 export async function settleCompletedWeeksRedis(
   redisCfg: { url: string; token: string },
   now: number,
   btcPriceUsd: number
 ): Promise<WeeklyLeaderboardPayout[]> {
   const currentWeek = getWeekBounds(now);
-  const activeWeeksRaw = await redisCommand<string[]>(redisCfg, ['SMEMBERS', 'gw:lb:active_weeks']);
-  if (!Array.isArray(activeWeeksRaw) || activeWeeksRaw.length === 0) return [];
+  const [activeWeeksRaw, weekKeysRaw] = await Promise.all([
+    redisCommand<string[]>(redisCfg, ['SMEMBERS', 'gw:lb:active_weeks']),
+    listAllRedisKeys(redisCfg, 'gw:lb:week:*'),
+  ]);
 
-  const pastWeeks = activeWeeksRaw
-    .filter((w) => typeof w === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w) && w < currentWeek.weekId)
-    .sort();
+  const candidateWeekIds = new Set<string>();
+  if (Array.isArray(activeWeeksRaw)) {
+    for (const w of activeWeeksRaw) {
+      if (typeof w === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(w) && w < currentWeek.weekId) {
+        candidateWeekIds.add(w);
+      }
+    }
+  }
+  for (const key of weekKeysRaw) {
+    const weekId = key.slice('gw:lb:week:'.length).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(weekId) && weekId < currentWeek.weekId) {
+      candidateWeekIds.add(weekId);
+    }
+  }
+
+  const pastWeeks = Array.from(candidateWeekIds).sort();
   if (pastWeeks.length === 0) return [];
 
   const newlyCredited: WeeklyLeaderboardPayout[] = [];
 
   for (const weekId of pastWeeks) {
-    const alreadySettled = await redisCommand<string>(redisCfg, ['GET', `gw:lb:settled:${weekId}`]);
-    if (alreadySettled) {
-      await redisCommand(redisCfg, ['SREM', 'gw:lb:active_weeks', weekId]);
-      continue;
+    const hashRawPre = await redisCommand(redisCfg, ['HGETALL', `gw:lb:week:${weekId}`]);
+    const preEntries = parseRedisWeeklyHash(hashRawPre);
+    const alreadySettledRaw = await redisCommand<string>(redisCfg, [
+      'GET',
+      `gw:lb:settled:${weekId}`,
+    ]);
+    if (alreadySettledRaw) {
+      let skipWeek = true;
+      try {
+        const parsedSettled = JSON.parse(alreadySettledRaw) as LeaderboardSettlementRecord;
+        if ((!parsedSettled.winners || parsedSettled.winners.length === 0) && preEntries.length > 0) {
+          skipWeek = false;
+        }
+      } catch {
+        skipWeek = true;
+      }
+      if (skipWeek) {
+        await redisCommand(redisCfg, ['SREM', 'gw:lb:active_weeks', weekId]);
+        continue;
+      }
     }
 
     const lockRes = await redisCommand<string>(redisCfg, [
@@ -2280,17 +2479,32 @@ export async function settleCompletedWeeksRedis(
     if (lockRes !== 'OK') continue;
 
     try {
-      const doubleCheck = await redisCommand<string>(redisCfg, ['GET', `gw:lb:settled:${weekId}`]);
-      if (doubleCheck) {
-        await redisCommand(redisCfg, ['SREM', 'gw:lb:active_weeks', weekId]);
-        continue;
+      const hashRaw = await redisCommand(redisCfg, ['HGETALL', `gw:lb:week:${weekId}`]);
+      const entries = parseRedisWeeklyHash(hashRaw);
+
+      const doubleCheckRaw = await redisCommand<string>(redisCfg, [
+        'GET',
+        `gw:lb:settled:${weekId}`,
+      ]);
+      if (doubleCheckRaw) {
+        let skipWeek = true;
+        try {
+          const parsedSettled = JSON.parse(doubleCheckRaw) as LeaderboardSettlementRecord;
+          if ((!parsedSettled.winners || parsedSettled.winners.length === 0) && entries.length > 0) {
+            skipWeek = false;
+          }
+        } catch {
+          skipWeek = true;
+        }
+        if (skipWeek) {
+          await redisCommand(redisCfg, ['SREM', 'gw:lb:active_weeks', weekId]);
+          continue;
+        }
       }
 
       const [yr, mo, dy] = weekId.split('-').map(Number);
       const weekStartAt = Date.UTC(yr, (mo || 1) - 1, dy || 1, 0, 0, 0, 0);
       const weekEndAt = weekStartAt + WEEK_MS;
-      const hashRaw = await redisCommand(redisCfg, ['HGETALL', `gw:lb:week:${weekId}`]);
-      const entries = parseRedisWeeklyHash(hashRaw);
 
       const ranked = allocateWeeklyPrizes(
         entries.map((e) => ({
@@ -2318,23 +2532,7 @@ export async function settleCompletedWeeksRedis(
         handle: w.handle,
       }));
 
-      const settlement: LeaderboardSettlementRecord = {
-        weekId,
-        weekStartAt,
-        weekEndAt,
-        btcPriceUsd,
-        totalPoolUsd: WEEKLY_POOL_USD,
-        totalDistributedUsd: +winners.reduce((s, w) => s + w.rewardUsd, 0).toFixed(2),
-        totalDistributedBtc: +winners.reduce((s, w) => s + w.rewardBtc, 0).toFixed(8),
-        distributedAt: now,
-        winners,
-      };
-
-      await redisCommand(redisCfg, ['SET', `gw:lb:settled:${weekId}`, JSON.stringify(settlement)]);
-      if (winners.length > 0) {
-        await redisCommand(redisCfg, ['SET', 'gw:lb:last_settled', JSON.stringify(settlement)]);
-      }
-
+      // Credit every winner BEFORE marking the week settled so partial failures safely retry
       for (const payout of winners) {
         const winnerId = payout.telegramId;
         if (!winnerId) continue;
@@ -2370,12 +2568,35 @@ export async function settleCompletedWeeksRedis(
             },
             ...userRec.weeklyRewards,
           ];
-          userRec.btcRewardTotal = +((userRec.btcRewardTotal || 0) + payout.rewardBtc).toFixed(8);
+          const rewardsSum = +userRec.weeklyRewards
+            .reduce((s, r) => s + (r.rewardBtc || 0), 0)
+            .toFixed(8);
+          userRec.btcRewardTotal = Math.max(
+            +((userRec.btcRewardTotal || 0) + payout.rewardBtc).toFixed(8),
+            rewardsSum
+          );
           userRec.btcBalance = computeAuthoritativeUserBtc(userRec);
           userRec.updatedAt = now;
           await redisCommand(redisCfg, ['SET', `gw:user:${winnerId}`, JSON.stringify(userRec)]);
           newlyCredited.push(payout);
         }
+      }
+
+      const settlement: LeaderboardSettlementRecord = {
+        weekId,
+        weekStartAt,
+        weekEndAt,
+        btcPriceUsd,
+        totalPoolUsd: WEEKLY_POOL_USD,
+        totalDistributedUsd: +winners.reduce((s, w) => s + w.rewardUsd, 0).toFixed(2),
+        totalDistributedBtc: +winners.reduce((s, w) => s + w.rewardBtc, 0).toFixed(8),
+        distributedAt: now,
+        winners,
+      };
+
+      await redisCommand(redisCfg, ['SET', `gw:lb:settled:${weekId}`, JSON.stringify(settlement)]);
+      if (winners.length > 0) {
+        await redisCommand(redisCfg, ['SET', 'gw:lb:last_settled', JSON.stringify(settlement)]);
       }
 
       await redisCommand(redisCfg, ['SREM', 'gw:lb:active_weeks', weekId]);
@@ -2412,7 +2633,7 @@ export async function getWeeklyLeaderboardState(params: {
 
       const newlyCredited = await settleCompletedWeeksRedis(redisCfg, now, btcPriceUsd);
       if (botToken && newlyCredited.length > 0) {
-        void sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
+        await sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
       }
 
       weekRaw = await redisCommand(redisCfg, ['HGETALL', `gw:lb:week:${currentWeek.weekId}`]);
@@ -2524,6 +2745,7 @@ export async function getWeeklyLeaderboardState(params: {
         if (userRaw) {
           try {
             const u = JSON.parse(userRaw) as TelegramUserRecord;
+            await reconcileUserWeeklyPayoutsRedis(redisCfg, u, now);
             myWeeklyRewards = u.weeklyRewards || [];
           } catch {
             myWeeklyRewards = [];
@@ -2598,7 +2820,7 @@ export async function getWeeklyLeaderboardState(params: {
     return buildWeeklyLeaderboardFromStore(store, currentTgId, now, btcPriceUsd);
   });
   if (botToken && newlyCredited.length > 0) {
-    void sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
+    await sendWeeklyWinnerNotifications({ botToken, winners: newlyCredited, appBase });
   }
   return summary;
 }
@@ -2951,7 +3173,7 @@ export async function processTelegramSessionMutation(params: {
     try {
       const newlySettled = await settleCompletedWeeksRedis(redisCfg, now, btcPriceForSettlement);
       if (newlySettled.length > 0) {
-        void sendWeeklyWinnerNotifications({ botToken, winners: newlySettled });
+        await sendWeeklyWinnerNotifications({ botToken, winners: newlySettled });
       }
       const existingRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${tgId}`]);
       const existing = existingRaw ? (JSON.parse(existingRaw) as TelegramUserRecord) : undefined;
@@ -3383,6 +3605,7 @@ export async function processTelegramSessionMutation(params: {
       if (invitedFriendsList.length > 0) {
         await reconcileRedisUserWeeklyLeaderboard(redisCfg, userRecord, invitedFriendsList, now);
       }
+      await reconcileUserWeeklyPayoutsRedis(redisCfg, userRecord, now);
       if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
         userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, invitedFriendsList);
       }

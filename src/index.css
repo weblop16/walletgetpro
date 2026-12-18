@@ -53,3 +53,29 @@
   background: linear-gradient(90deg, #1b2230 25%, #263043 50%, #1b2230 75%);
   background-size: 200% 100%;
 }
+
+@keyframes trophyFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-trophy-float {
+  animation: trophyFloat 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-trophy-float:hover,
+.animate-trophy-float:focus-visible {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-trophy-float {
+    animation: none;
+    will-change: auto;
+  }
+}

@@ -50,6 +50,7 @@ import { SendScreen } from './components/SendScreen';
 import { ReceiveScreen } from './components/ReceiveScreen';
 import { EarnScreen } from './components/EarnScreen';
 import { LeaderboardScreen } from './components/LeaderboardScreen';
+import { FloatingLeaderboardButton } from './components/FloatingLeaderboardButton';
 import { ProfileScreen } from './components/ProfileScreen';
 import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
@@ -403,6 +404,8 @@ export default function App() {
   const creditedInviteCountRef = useRef<number>(0);
   const walletRef = useRef(wallet);
   walletRef.current = wallet;
+  const cloudUserRef = useRef<FirebaseUser | null>(null);
+  cloudUserRef.current = cloudUser;
   const telegramSyncFnRef = useRef<(() => Promise<void>) | null>(null);
   const leaderboardRefreshFnRef = useRef<(() => Promise<void>) | null>(null);
   const writeAccessPromptedRef = useRef(false);
@@ -1218,6 +1221,7 @@ export default function App() {
         let newlyCreditedBtc = 0;
         let newlyCreditedBtcRank: number | null = null;
 
+        let nextBalancesFromSync: WalletState['balances'] | null = null;
         setWallet((prev) => {
           const mergedMap = new Map(prev.invitedFriends.map((f) => [f.id, f]));
           for (const inv of incomingInvites) {
@@ -1489,6 +1493,12 @@ export default function App() {
           const restoredName = prev.username || syncedProfile.displayName || 'Telegram User';
           const restoredHandle = prev.handle || syncedProfile.handle || '@user';
 
+          nextBalancesFromSync = {
+            ...prev.balances,
+            usdt: canonicalUsdt,
+            btc: canonicalBtc,
+          };
+
           return {
             ...prev,
             hasWallet: replayingOnboardingRef.current ? prev.hasWallet : true,
@@ -1497,11 +1507,7 @@ export default function App() {
             handle: restoredHandle,
             welcomeBonusAmount: authoritativeWb,
             welcomeSheetDismissed: prev.welcomeSheetDismissed || (!prev.hasWallet && serverHasWallet),
-            balances: {
-              ...prev.balances,
-              usdt: canonicalUsdt,
-              btc: canonicalBtc,
-            },
+            balances: nextBalancesFromSync,
             invitedFriends: mergedInvites,
             transactions: nextTxs.sort((a, b) => b.timestamp - a.timestamp),
             notifications: nextNotifs,
@@ -1513,6 +1519,9 @@ export default function App() {
           setClaimBanner(
             `Weekly Leaderboard #${newlyCreditedBtcRank ?? ''} payout! +${newlyCreditedBtc.toFixed(6)} BTC credited to your wallet.`
           );
+          if (cloudUserRef.current && nextBalancesFromSync) {
+            void syncCloudBalances(cloudUserRef.current.uid, nextBalancesFromSync);
+          }
         } else if (newlyCreditedUsdt > 0) {
           triggerHaptic('success');
           setClaimBanner(
@@ -1579,6 +1588,11 @@ export default function App() {
       if (summary.myWeeklyRewards.length > 0 && walletRef.current.hasWallet) {
         let unlockedBtc = 0;
         let topRank = 1;
+        let updatedBalancesForCloud: WalletState['balances'] | null = null;
+        const serverBtcRewardTotal = +summary.myWeeklyRewards
+          .reduce((sum, r) => sum + (r && r.rewardBtc > 0 ? r.rewardBtc : 0), 0)
+          .toFixed(8);
+
         setWallet((prev) => {
           let nextTxs = [...prev.transactions];
           let nextNotifs = [...prev.notifications];
@@ -1620,23 +1634,31 @@ export default function App() {
             ];
           }
 
-          if (!added) return prev;
           const sentBtc = computeSentBtc(nextTxs);
           const canonicalBtc = computeCanonicalBtcBalance({
             transactions: nextTxs,
+            serverBtcRewardTotal,
             sentBtc,
           });
+          const nextBtc = Math.max(prev.balances.btc || 0, canonicalBtc);
+          const balanceNeedsTopUp = nextBtc > (prev.balances.btc || 0) + 0.000000001;
+
+          if (!added && !balanceNeedsTopUp) return prev;
+          updatedBalancesForCloud = {
+            ...prev.balances,
+            btc: nextBtc,
+          };
           return {
             ...prev,
-            balances: {
-              ...prev.balances,
-              btc: Math.max(prev.balances.btc || 0, canonicalBtc),
-            },
+            balances: updatedBalancesForCloud,
             transactions: nextTxs.sort((a, b) => b.timestamp - a.timestamp),
             notifications: nextNotifs,
           };
         });
 
+        if (cloudUserRef.current && updatedBalancesForCloud) {
+          void syncCloudBalances(cloudUserRef.current.uid, updatedBalancesForCloud);
+        }
         if (unlockedBtc > 0) {
           triggerHaptic('success');
           setClaimBanner(
@@ -3078,7 +3100,7 @@ export default function App() {
               {renderRecentActivityPreview()}
             </div>
           ) : activeTab === 'activity' ? (
-            <div className="space-y-4">
+            <div className="space-y-4 pb-28">
               {renderUserTopRow()}
               {renderBalanceCard()}
               <ActivityList
@@ -3295,6 +3317,18 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* Floating Leaderboard Event Trophy (only visible on Wallet screen) */}
+      {subView.type === 'none' && activeTab === 'wallet' && !showWelcomeSheet && (
+        <FloatingLeaderboardButton
+          poolUsd={weeklyLeaderboard?.poolUsd ?? 1000}
+          onClick={() => {
+            triggerHaptic('light');
+            setActiveTab('leaderboard');
+            setSubView({ type: 'none' });
+          }}
+        />
+      )}
 
       {/* Mobile Fixed Bottom Navigation Bar (Only visible on mobile/tablet when not in a subview) */}
       {subView.type === 'none' && (
