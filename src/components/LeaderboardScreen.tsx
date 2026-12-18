@@ -58,6 +58,16 @@ function formatOrdinal(rank: number): string {
   return `${rank}th`;
 }
 
+function formatFirstName(displayName: string, rank: number): string {
+  const cleaned = (displayName || '').trim();
+  if (!cleaned) return `Rank #${rank}`;
+  if (/^(User \d+|Winner #\d+|Rank #\d+|Friend)$/i.test(cleaned)) {
+    return cleaned;
+  }
+  const firstToken = cleaned.split(/\s+/)[0] || cleaned;
+  return firstToken.replace(/^@/, '') || cleaned;
+}
+
 interface NormalizedRow {
   rank: number;
   displayName: string;
@@ -627,13 +637,8 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   ? 'rgba(148,163,184,0.12)'
                   : 'rgba(251,146,60,0.11)';
 
-              const hasRealHandle = Boolean(
-                row.handle && row.handle.startsWith('@') && !/^@id\d+$/.test(row.handle)
-              );
-              const handleDisplay = row.isFilled
-                ? hasRealHandle
-                  ? row.handle
-                  : row.displayName
+              const firstNameDisplay = row.isFilled
+                ? formatFirstName(row.displayName, row.rank)
                 : `Rank #${row.rank}`;
 
               return (
@@ -672,7 +677,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                           : 'text-[#64748B] dark:text-slate-400'
                       }`}
                     >
-                      {handleDisplay}
+                      {firstNameDisplay}
                       {row.isCurrentUser && (
                         <span className="ml-1 text-[#2393F8] dark:text-[#60B4FF]">· You</span>
                       )}
@@ -719,9 +724,6 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             <div className="space-y-1">
               {tableRows.map((row, index) => {
                 const isZebra = index % 2 === 1;
-                const hasRealRowHandle = Boolean(
-                  row.handle && row.handle.startsWith('@') && !/^@id\d+$/.test(row.handle)
-                );
                 return (
                   <div
                     key={`rank-row-${row.rank}`}
@@ -749,15 +751,8 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                               : 'text-[#64748B] dark:text-slate-400'
                           }`}
                         >
-                          {row.isFilled ? row.displayName : `Open #${row.rank}`}
+                          {row.isFilled ? formatFirstName(row.displayName, row.rank) : `Open #${row.rank}`}
                         </span>
-                        {row.isFilled &&
-                          hasRealRowHandle &&
-                          row.handle !== row.displayName && (
-                            <span className="hidden sm:inline text-[12px] text-[#64748B] dark:text-slate-400 truncate">
-                              {row.handle}
-                            </span>
-                          )}
                         {row.isCurrentUser && (
                           <span className="text-[11px] font-semibold text-[#2393F8] dark:text-[#60B4FF] shrink-0">
                             You
