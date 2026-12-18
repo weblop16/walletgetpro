@@ -3262,10 +3262,6 @@ export default function App() {
               }
               onUpdateProfile={handleUpdateProfile}
               onResetWallet={handleResetWallet}
-              onOpenAdmin={() => {
-                triggerHaptic('light');
-                setSubView({ type: 'admin' });
-              }}
             />
           )}
         </div>
@@ -3371,10 +3367,6 @@ export default function App() {
                   }
                   onUpdateProfile={handleUpdateProfile}
                   onResetWallet={handleResetWallet}
-                  onOpenAdmin={() => {
-                    triggerHaptic('light');
-                    setSubView({ type: 'admin' });
-                  }}
                 />
               )}
             </div>
