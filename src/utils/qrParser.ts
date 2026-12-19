@@ -10,10 +10,107 @@ export type ParseCryptoQrResult =
   | { ok: true; data: ParsedCryptoQr }
   | { ok: false; error: string };
 
+export const BTC_MIN_WITHDRAWAL_USD = 500;
+
 const BTC_ADDRESS_REGEX =
   /^(bc1[a-z0-9]{25,87}|tb1[a-z0-9]{25,87}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/i;
 const ETH_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/;
 const TON_ADDRESS_REGEX = /^(UQ|EQ|kQ|Ef|Uf)[a-zA-Z0-9_-]{46}$|^-?\d+:[a-fA-F0-9]{64}$/;
+
+const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+const BECH32_GENERATOR = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+
+function bech32Polymod(values: number[]): number {
+  let chk = 1;
+  for (const v of values) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) {
+      if ((top >>> i) & 1) chk ^= BECH32_GENERATOR[i];
+    }
+  }
+  return chk;
+}
+
+function bech32HrpExpand(hrp: string): number[] {
+  const expanded: number[] = [];
+  for (let i = 0; i < hrp.length; i++) expanded.push(hrp.charCodeAt(i) >>> 5);
+  expanded.push(0);
+  for (let i = 0; i < hrp.length; i++) expanded.push(hrp.charCodeAt(i) & 31);
+  return expanded;
+}
+
+export type BtcSegwitValidationResult =
+  | { valid: true; normalized: string }
+  | { valid: false; error: string };
+
+/**
+ * Validates that a string is a Bitcoin mainnet Native SegWit (Bech32 v0, bc1q...)
+ * address with a valid BIP-173 checksum and standard length (42 or 62 characters).
+ */
+export function validateBtcSegwitAddress(raw: string): BtcSegwitValidationResult {
+  const address = raw.trim();
+  if (!address) {
+    return { valid: false, error: '' };
+  }
+
+  const hasLower = /[a-z]/.test(address);
+  const hasUpper = /[A-Z]/.test(address);
+  if (hasLower && hasUpper) {
+    return {
+      valid: false,
+      error: 'SegWit address cannot mix uppercase and lowercase letters.',
+    };
+  }
+
+  const lower = address.toLowerCase();
+  if (
+    /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(address) ||
+    lower.startsWith('bc1p') ||
+    lower.startsWith('tb1')
+  ) {
+    return {
+      valid: false,
+      error: 'Only Bitcoin Native SegWit (bc1q...) addresses are supported for withdrawals.',
+    };
+  }
+
+  if (!lower.startsWith('bc1q')) {
+    return {
+      valid: false,
+      error: 'Only Bitcoin Native SegWit (bc1q...) addresses are supported for withdrawals.',
+    };
+  }
+
+  if (lower.length !== 42 && lower.length !== 62) {
+    return {
+      valid: false,
+      error: 'Enter a valid Bitcoin SegWit (bc1q...) address (42 or 62 characters).',
+    };
+  }
+
+  const dataPart = lower.slice(3);
+  const data: number[] = [];
+  for (let i = 0; i < dataPart.length; i++) {
+    const idx = BECH32_CHARSET.indexOf(dataPart[i]);
+    if (idx === -1) {
+      return {
+        valid: false,
+        error: 'Bitcoin SegWit address contains invalid characters.',
+      };
+    }
+    data.push(idx);
+  }
+
+  if (data[0] !== 0 || bech32Polymod([...bech32HrpExpand('bc'), ...data]) !== 1) {
+    return {
+      valid: false,
+      error: 'Invalid Bitcoin SegWit address checksum. Please double-check the address.',
+    };
+  }
+
+  return { valid: true, normalized: lower };
+}
 
 function sanitizeAmount(raw: string | null, divisor = 1): string | undefined {
   if (!raw) return undefined;

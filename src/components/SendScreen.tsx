@@ -5,7 +5,11 @@ import { ASSET_ORDER, ASSETS, formatCryptoAmount, formatFiat } from '../data/ass
 import { AssetConfig, AssetId, CurrencyCode } from '../types/wallet';
 import { AssetIcon } from './AssetIcons';
 import { QrScannerModal } from './QrScannerModal';
-import { parseCryptoQrPayload } from '../utils/qrParser';
+import {
+  BTC_MIN_WITHDRAWAL_USD,
+  parseCryptoQrPayload,
+  validateBtcSegwitAddress,
+} from '../utils/qrParser';
 import {
   canUseTelegramNativeQrScanner,
   scanQrWithTelegram,
@@ -77,15 +81,41 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const balance = balances[selectedAsset] ?? 0;
   const parsedAmount = parseFloat(amountInput);
   const numericAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
+  const isBtc = selectedAsset === 'btc';
   const remainingFriends = Math.max(0, 15 - invitedFriendsCount);
   const isUsdtBonusLocked = selectedAsset === 'usdt' && remainingFriends > 0;
   const isUsdtOpeningSoon = selectedAsset === 'usdt' && remainingFriends === 0;
 
+  const trimmedAddress = toAddress.trim();
+  const btcSegwitCheck = isBtc ? validateBtcSegwitAddress(trimmedAddress) : null;
+  const btcAddressError =
+    isBtc && trimmedAddress.length > 0 && btcSegwitCheck && !btcSegwitCheck.valid
+      ? btcSegwitCheck.error
+      : '';
+  const resolvedAddress =
+    isBtc && btcSegwitCheck && btcSegwitCheck.valid ? btcSegwitCheck.normalized : trimmedAddress;
+
+  const btcMinFactor = Math.pow(10, asset.decimals);
+  const btcMinAmount =
+    isBtc && asset.priceUsd > 0
+      ? Math.ceil((BTC_MIN_WITHDRAWAL_USD / asset.priceUsd) * btcMinFactor) / btcMinFactor
+      : 0;
+  const usdValue = numericAmount * asset.priceUsd;
+  const isBelowBtcMinimum =
+    isBtc && numericAmount > 0 && usdValue + 1e-6 < BTC_MIN_WITHDRAWAL_USD;
+
   const totalRequired =
     isUsdtBonusLocked || isUsdtOpeningSoon ? numericAmount : numericAmount + asset.fee;
   const hasInsufficient = numericAmount > 0 && totalRequired > balance + 1e-9;
-  const isAddressValid = toAddress.trim().length >= 8;
-  const canContinue = isAddressValid && numericAmount > 0 && !hasInsufficient && !isSending;
+  const isAddressValid = isBtc
+    ? Boolean(btcSegwitCheck && btcSegwitCheck.valid)
+    : trimmedAddress.length >= 8;
+  const canContinue =
+    isAddressValid &&
+    numericAmount > 0 &&
+    !hasInsufficient &&
+    !isBelowBtcMinimum &&
+    !isSending;
 
   const handleSelectAsset = (id: AssetId) => {
     setSelectedAsset(id);
@@ -109,8 +139,18 @@ export const SendScreen: React.FC<SendScreenProps> = ({
         showNotice('Your clipboard is empty');
         return;
       }
-      setToAddress(trimmed);
-      showNotice('Pasted from your clipboard');
+      if (selectedAsset === 'btc') {
+        const check = validateBtcSegwitAddress(trimmed);
+        setToAddress(check.valid ? check.normalized : trimmed);
+        showNotice(
+          check.valid
+            ? 'Pasted valid SegWit address'
+            : check.error || 'Only Bitcoin SegWit (bc1q...) addresses are supported'
+        );
+      } else {
+        setToAddress(trimmed);
+        showNotice('Pasted from your clipboard');
+      }
     } catch {
       addressInputRef.current?.focus();
       showNotice('Clipboard access blocked — paste directly into the address field');
@@ -127,12 +167,24 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     const targetAssetId = detectedAsset ?? selectedAsset;
     const targetAsset = assetsMap[targetAssetId];
 
+    if (targetAssetId === 'btc') {
+      const check = validateBtcSegwitAddress(address);
+      if (!check.valid) {
+        return {
+          accepted: false,
+          error:
+            check.error ||
+            'Only Bitcoin Native SegWit (bc1q...) addresses are supported for withdrawals.',
+        };
+      }
+    }
+
     if (detectedAsset && detectedAsset !== selectedAsset) {
       setSelectedAsset(detectedAsset);
       setDropdownOpen(false);
     }
 
-    setToAddress(address);
+    setToAddress(targetAssetId === 'btc' ? address.toLowerCase() : address);
     if (amount) {
       setAmountInput(amount);
     }
@@ -199,13 +251,17 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   };
 
   const handleConfirmSend = () => {
+    if (isBtc && (!btcSegwitCheck || !btcSegwitCheck.valid || isBelowBtcMinimum)) {
+      setStep('form');
+      return;
+    }
     if (transactionPinEnabled && pinInput !== savedPin) {
       setPinError('Incorrect 4-digit PIN. Try again.');
       return;
     }
     onExecuteSend({
       assetId: selectedAsset,
-      toAddress: toAddress.trim(),
+      toAddress: resolvedAddress,
       amount: numericAmount,
       fee: asset.fee,
     });
@@ -232,12 +288,14 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           <div className="mt-6 rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 text-left space-y-2.5 text-sm border border-black/[0.04] dark:border-white/[0.06]">
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">Network</span>
-              <span className="font-medium text-[#111827] dark:text-slate-100">{asset.network}</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100">
+                {isBtc ? 'Bitcoin (SegWit)' : asset.network}
+              </span>
             </div>
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">Recipient</span>
               <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[190px]">
-                {toAddress}
+                {resolvedAddress}
               </span>
             </div>
             <div className="flex justify-between gap-3">
@@ -293,12 +351,14 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">To</span>
               <span className="font-mono text-xs text-[#111827] dark:text-slate-100 break-all text-right max-w-[220px]">
-                {toAddress}
+                {resolvedAddress}
               </span>
             </div>
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">Network</span>
-              <span className="font-medium text-[#111827] dark:text-slate-100">{asset.network}</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100">
+                {isBtc ? 'Bitcoin (SegWit)' : asset.network}
+              </span>
             </div>
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">Amount</span>
@@ -430,9 +490,16 @@ export const SendScreen: React.FC<SendScreenProps> = ({
 
           {/* To Address Input */}
           <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
-            <label htmlFor="send-to-address" className="block text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-              To
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="send-to-address" className="block text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
+                To
+              </label>
+              {isBtc && (
+                <span className="text-[11.5px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
+                  SegWit (bc1q...) only
+                </span>
+              )}
+            </div>
             <div className="mt-1.5 flex items-center gap-2">
               <input
                 ref={addressInputRef}
@@ -440,7 +507,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 type="text"
                 value={toAddress}
                 onChange={(e) => setToAddress(e.target.value)}
-                placeholder="Address"
+                placeholder={isBtc ? 'bc1q... (SegWit address)' : 'Address'}
                 className="flex-1 min-w-0 bg-transparent text-[15px] text-[#111827] dark:text-slate-100 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none font-mono"
               />
               <button
@@ -460,11 +527,15 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 Paste
               </button>
             </div>
-            {statusNotice && (
+            {btcAddressError ? (
+              <div className="mt-2 text-xs font-medium text-red-600 dark:text-rose-400">
+                {btcAddressError}
+              </div>
+            ) : statusNotice ? (
               <div className="mt-2 text-xs text-[#2393F8] dark:text-[#60B4FF] font-medium">
                 {statusNotice}
               </div>
-            )}
+            ) : null}
           </div>
 
           {/* Amount Card */}
@@ -497,9 +568,19 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 </button>
               </div>
             </div>
-            <div className="mt-1 text-[13.5px] text-[#6B7280] dark:text-slate-400 tabular-nums">
-              ≈ {formatFiat(numericAmount * asset.priceUsd, currency)}
+            <div className="mt-1 flex items-center justify-between gap-2 text-[13.5px] text-[#6B7280] dark:text-slate-400 tabular-nums">
+              <span>≈ {formatFiat(usdValue, currency)}</span>
+              {isBtc && btcMinAmount > 0 && (
+                <span className="text-[12px] text-[#6B7280] dark:text-slate-400">
+                  Min: $500.00 USD (~{formatCryptoAmount(btcMinAmount, 'btc')} BTC)
+                </span>
+              )}
             </div>
+            {isBelowBtcMinimum && (
+              <div className="mt-2 text-xs font-medium text-red-600 dark:text-rose-400">
+                Minimum BTC withdrawal is $500 USD (~{formatCryptoAmount(btcMinAmount, 'btc')} BTC).
+              </div>
+            )}
             {hasInsufficient && (
               <div className="mt-2 text-xs font-medium text-red-600 dark:text-rose-400">
                 Insufficient {asset.symbol} balance (including {asset.fee} {asset.symbol} fee).

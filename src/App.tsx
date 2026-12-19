@@ -58,6 +58,7 @@ import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
 import { MiniSparkline } from './components/MiniSparkline';
 import { PlatinumWavePattern, SilverWavePattern } from './components/SilverWavePattern';
+import { BTC_MIN_WITHDRAWAL_USD, validateBtcSegwitAddress } from './utils/qrParser';
 import { auth } from './firebase';
 import {
   fetchLiveCurrencyRates,
@@ -2119,6 +2120,13 @@ export default function App() {
     fee: number;
   }) => {
     const asset = liveAssets[assetId];
+    let normalizedAddress = toAddress.trim();
+    if (assetId === 'btc') {
+      const segwitCheck = validateBtcSegwitAddress(normalizedAddress);
+      if (!segwitCheck.valid) return;
+      if (amount * asset.priceUsd + 1e-6 < BTC_MIN_WITHDRAWAL_USD) return;
+      normalizedAddress = segwitCheck.normalized;
+    }
     const now = Date.now();
     const txHash = `0x${Math.random().toString(16).slice(2, 18)}${now.toString(16)}`;
     const newTx: WalletTransaction = {
@@ -2129,7 +2137,7 @@ export default function App() {
       amount,
       fiatUsd: amount * asset.priceUsd,
       timestamp: now,
-      address: toAddress,
+      address: normalizedAddress,
       fee,
       txHash,
       status: 'Confirmed',
