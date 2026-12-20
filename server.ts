@@ -434,7 +434,9 @@ function sendFriendJoinedNotification(params: {
     text,
   };
 
-  if (appBase && appBase.startsWith('https://') && inviteRecord) {
+  const resolvedAppBase =
+    appBase && appBase.startsWith('https://') ? appBase : getSafeAppUrl();
+  if (resolvedAppBase && resolvedAppBase.startsWith('https://') && inviteRecord) {
     const proof = signInviteProof(inviteRecord, botToken);
     payload.reply_markup = {
       inline_keyboard: [
@@ -444,7 +446,7 @@ function sendFriendJoinedNotification(params: {
               rewardUsdt > 0
                 ? `Open Wallet (+${rewardUsdt.toFixed(2)} USDT)`
                 : 'Open Gram Wallet',
-            web_app: { url: `${appBase}/?invite_proof=${encodeURIComponent(proof)}` },
+            web_app: { url: `${resolvedAppBase}/?invite_proof=${encodeURIComponent(proof)}` },
           },
         ],
       ],
@@ -1801,7 +1803,11 @@ async function startServer() {
         });
       }
       if (botToken && credited.length > 0) {
-        await sendWeeklyWinnerNotifications({ botToken, winners: credited });
+        await sendWeeklyWinnerNotifications({
+          botToken,
+          winners: credited,
+          appBase: getSafeAppUrl(),
+        });
       }
     } catch (err) {
       console.error('Weekly leaderboard rollover check error:', err);

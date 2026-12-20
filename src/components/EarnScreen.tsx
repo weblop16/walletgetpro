@@ -248,30 +248,30 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       )}
 
       {/* Referral Program Hero Card */}
-      <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-[#D0D4DC] via-[#E5E7EC] to-[#C8CCD4] dark:from-[#2F323A] dark:via-[#252A36] dark:to-[#171920] p-5 text-[#181C24] dark:text-white border border-[#9DA4B2]/55 dark:border-white/[0.16] ring-1 ring-inset ring-white/75 dark:ring-white/[0.08] shadow-[0_14px_32px_-12px_rgba(17,24,39,0.20)] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]">
+      <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-[#4B3D78] via-[#6CC6C2] to-[#E94AD6] dark:from-[#2F323A] dark:via-[#252A36] dark:to-[#171920] p-5 text-white border border-white/65 dark:border-white/[0.16] ring-1 ring-inset ring-white/45 dark:ring-white/[0.08] shadow-[0_16px_38px_-14px_rgba(62,34,114,0.34)] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]">
         <SilverWavePattern />
         <PlatinumWavePattern />
 
         <div className="relative flex items-center justify-between">
-          <span className="text-[14px] text-[#4B5563] dark:text-slate-300/85 font-medium">Telegram referral program</span>
-          <Users className="w-5 h-5 text-[#4B5563] dark:text-slate-300/80" />
+          <span className="text-[14px] text-white/90 dark:text-slate-300/85 font-medium drop-shadow-[0_1px_4px_rgba(30,20,56,0.22)]">Telegram referral program</span>
+          <Users className="w-5 h-5 text-white/90 dark:text-slate-300/80" />
         </div>
 
-        <div className="relative mt-2 font-display text-[34px] font-bold tracking-tight leading-none tabular-nums text-[#181C24] dark:text-white">
+        <div className="relative mt-2 font-display text-[34px] font-bold tracking-tight leading-none tabular-nums text-white drop-shadow-[0_2px_10px_rgba(32,20,66,0.22)]">
           +10 USDT
         </div>
-        <div className="relative mt-1.5 text-[14.5px] text-[#374151] dark:text-slate-300/90">
+        <div className="relative mt-1.5 text-[14.5px] text-white/90 dark:text-slate-300/90 drop-shadow-[0_1px_3px_rgba(30,20,56,0.18)]">
           for every friend who opens your Telegram link
         </div>
 
-        <div className="relative mt-4 h-1.5 w-full rounded-full bg-black/10 dark:bg-white/15 overflow-hidden">
+        <div className="relative mt-4 h-1.5 w-full rounded-full bg-white/25 dark:bg-white/15 overflow-hidden">
           <div
-            className="h-full rounded-full bg-[#181C24] dark:bg-white transition-all duration-300"
+            className="h-full rounded-full bg-white transition-all duration-300"
             style={{ width: `${Math.max(4, progressPct)}%` }}
           />
         </div>
 
-        <div className="relative mt-2 flex items-center justify-between gap-2 text-[13px] text-[#4B5563] dark:text-slate-300/85 tabular-nums">
+        <div className="relative mt-2 flex items-center justify-between gap-2 text-[13px] text-white/90 dark:text-slate-300/85 tabular-nums drop-shadow-[0_1px_3px_rgba(30,20,56,0.18)]">
           <span>
             {totalInvited >= maxFriends
               ? `${totalInvited} friends (${count}/${maxFriends} qualified)`

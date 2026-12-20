@@ -5,54 +5,47 @@ interface WavePatternProps {
 }
 
 /**
- * Flowing white guilloché / topographic ribbon lines for Light Mode metallic silver cards.
+ * Iridescent violet/mint/magenta aurora mesh with delicate deep-indigo wireframe ribbon for Light Mode cards.
  */
 export const SilverWavePattern: React.FC<WavePatternProps> = ({ className = '' }) => {
   const paths = useMemo(() => {
-    const count = 54;
+    const count = 26;
     const result: { d: string; opacity: number }[] = [];
 
     for (let i = 0; i < count; i++) {
       const t = i / (count - 1);
+      const fan = t - 0.5;
 
-      const x0 = -16;
-      const y0 = 38 + t * 178;
+      // Sweeps from the bottom-left edge up through a pinched loop at upper-left,
+      // then flares gently across the middle-left behind the balance figure.
+      const x0 = 18 + t * 52;
+      const y0 = 236;
 
-      const cx1 = 54 + Math.sin(t * Math.PI) * 14;
-      const cy1 = 104 + t * 112;
+      const cx1 = -28 + t * 88;
+      const cy1 = 162 - fan * 34;
 
-      const cx2 = 82 + t * 24;
-      const cy2 = 12 + t * 140;
+      const cx2 = -12 + Math.sin(t * Math.PI) * 32;
+      const cy2 = 64 + t * 54;
 
-      const xMid1 = 104 + t * 28;
-      const yMid1 = 22 + t * 172;
+      const xMid = 48 + t * 56;
+      const yMid = 12 + t * 38;
 
-      const cx3 = 166 + t * 18;
-      const cy3 = 48 + t * 168 - Math.sin(t * Math.PI) * 28;
+      const cx3 = 112 + t * 92;
+      const cy3 = -18 + t * 84;
 
-      const cx4 = 228 - t * 22;
-      const cy4 = 16 + t * 155 + Math.cos(t * Math.PI * 1.1) * 18;
+      const cx4 = 168 + t * 68;
+      const cy4 = 58 + t * 96 - Math.sin(t * Math.PI) * 24;
 
-      const xMid2 = 285 + t * 20;
-      const yMid2 = 54 + t * 158;
-
-      const cx5 = 335 + t * 14;
-      const cy5 = 78 + t * 138 - Math.sin(t * Math.PI) * 24;
-
-      const cx6 = 378 + t * 12;
-      const cy6 = 32 + t * 150;
-
-      const xEnd = 420;
-      const yEnd = 46 + t * 162;
+      const xEnd = 104 + Math.cos(t * Math.PI * 0.9) * 96;
+      const yEnd = 228 + t * 14;
 
       const d = [
         `M ${x0.toFixed(1)} ${y0.toFixed(1)}`,
-        `C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${xMid1.toFixed(1)} ${yMid1.toFixed(1)}`,
-        `C ${cx3.toFixed(1)} ${cy3.toFixed(1)}, ${cx4.toFixed(1)} ${cy4.toFixed(1)}, ${xMid2.toFixed(1)} ${yMid2.toFixed(1)}`,
-        `C ${cx5.toFixed(1)} ${cy5.toFixed(1)}, ${cx6.toFixed(1)} ${cy6.toFixed(1)}, ${xEnd.toFixed(1)} ${yEnd.toFixed(1)}`,
+        `C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${xMid.toFixed(1)} ${yMid.toFixed(1)}`,
+        `C ${cx3.toFixed(1)} ${cy3.toFixed(1)}, ${cx4.toFixed(1)} ${cy4.toFixed(1)}, ${xEnd.toFixed(1)} ${yEnd.toFixed(1)}`,
       ].join(' ');
 
-      const edgeFade = 0.42 + 0.34 * Math.sin(t * Math.PI);
+      const edgeFade = 0.28 + 0.44 * Math.sin(t * Math.PI);
       result.push({ d, opacity: Number(edgeFade.toFixed(2)) });
     }
 
@@ -64,15 +57,27 @@ export const SilverWavePattern: React.FC<WavePatternProps> = ({ className = '' }
       className={`pointer-events-none absolute inset-0 overflow-hidden select-none dark:hidden ${className}`}
       aria-hidden="true"
     >
-      <div className="absolute -top-14 -left-10 w-56 h-56 rounded-full bg-white/35 blur-2xl" />
-      <div className="absolute -bottom-16 -right-8 w-64 h-52 rounded-full bg-[#E5DEC9]/45 blur-2xl" />
+      {/* Multi-stop iridescent aurora mesh matching the sample banner */}
+      <div
+        className="absolute inset-0"
+        style={{
+          backgroundImage: [
+            'radial-gradient(62% 72% at 14% 26%, rgba(62, 34, 114, 0.88) 0%, rgba(88, 66, 134, 0.56) 42%, rgba(88, 66, 134, 0) 78%)',
+            'radial-gradient(58% 68% at 92% 96%, rgba(235, 42, 212, 0.92) 0%, rgba(232, 92, 220, 0.58) 38%, rgba(232, 92, 220, 0) 72%)',
+            'radial-gradient(56% 70% at 88% 12%, rgba(146, 240, 224, 0.88) 0%, rgba(118, 216, 206, 0.55) 48%, rgba(118, 216, 206, 0) 82%)',
+            'radial-gradient(54% 62% at 18% 92%, rgba(132, 228, 220, 0.72) 0%, rgba(132, 228, 220, 0) 74%)',
+            'linear-gradient(128deg, #4B3D78 0%, #5F799A 34%, #6CC6C2 68%, #D858CF 100%)',
+          ].join(', '),
+        }}
+      />
 
-      <svg viewBox="0 0 400 220" preserveAspectRatio="none" className="w-full h-full">
+      {/* Subtle violet wireframe ribbon sweeping down the left side */}
+      <svg viewBox="0 0 400 220" preserveAspectRatio="none" className="relative w-full h-full">
         <defs>
-          <linearGradient id="silverWaveStroke" x1="0" y1="0" x2="1" y2="0.4">
-            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
-            <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.82" />
-            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0.68" />
+          <linearGradient id="auroraRibbonStroke" x1="0" y1="0" x2="0.6" y2="1">
+            <stop offset="0%" stopColor="#2E1172" stopOpacity="0.9" />
+            <stop offset="55%" stopColor="#432394" stopOpacity="0.72" />
+            <stop offset="100%" stopColor="#3B2B8C" stopOpacity="0.55" />
           </linearGradient>
         </defs>
         {paths.map((item, idx) => (
@@ -80,12 +85,18 @@ export const SilverWavePattern: React.FC<WavePatternProps> = ({ className = '' }
             key={idx}
             d={item.d}
             fill="none"
-            stroke="url(#silverWaveStroke)"
-            strokeWidth="0.9"
+            stroke="url(#auroraRibbonStroke)"
+            strokeWidth="0.7"
             strokeOpacity={item.opacity}
           />
         ))}
       </svg>
+
+      {/* Subtle soft scrim so white balance & controls stay ultra-crisp */}
+      <div className="absolute inset-0 bg-gradient-to-b from-[#1E1438]/12 via-[#1E1438]/8 to-[#22143B]/18" />
+
+      {/* Top edge metallic glass reflection */}
+      <div className="absolute inset-x-6 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-white/85 to-transparent" />
     </div>
   );
 };

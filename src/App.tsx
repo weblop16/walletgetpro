@@ -2531,7 +2531,7 @@ export default function App() {
   const isLongBalance = !hideBalances && formattedTotalBalance.length > 11;
 
   const renderBalanceCard = () => (
-    <section className="relative rounded-[24px] bg-gradient-to-br from-[#D0D4DC] via-[#E5E7EC] to-[#C8CCD4] dark:from-[#2F323A] dark:via-[#252A36] dark:to-[#171920] p-5 text-[#181C24] dark:text-white border border-[#9DA4B2]/55 dark:border-white/[0.16] ring-1 ring-inset ring-white/75 dark:ring-white/[0.08] shadow-[0_14px_32px_-12px_rgba(17,24,39,0.20)] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]">
+    <section className="relative rounded-[24px] bg-gradient-to-br from-[#4B3D78] via-[#6CC6C2] to-[#E94AD6] dark:from-[#2F323A] dark:via-[#252A36] dark:to-[#171920] p-5 text-white border border-white/65 dark:border-white/[0.16] ring-1 ring-inset ring-white/45 dark:ring-white/[0.08] shadow-[0_16px_38px_-14px_rgba(62,34,114,0.34)] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]">
       {/* Clipped inner background layer so the currency dropdown can overflow cleanly */}
       <div className="pointer-events-none absolute inset-0 rounded-[24px] overflow-hidden" aria-hidden="true">
         <SilverWavePattern />
@@ -2540,7 +2540,7 @@ export default function App() {
 
       <div className="relative flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <span className="text-[13.5px] font-medium text-[#4B5563] dark:text-slate-300/85">Total balance</span>
+          <span className="text-[13.5px] font-medium text-white/90 dark:text-slate-300/85 drop-shadow-[0_1px_4px_rgba(30,20,56,0.22)]">Total balance</span>
           <button
             type="button"
             onClick={() =>
@@ -2549,7 +2549,7 @@ export default function App() {
                 settings: { ...prev.settings, hideBalances: !prev.settings.hideBalances },
               }))
             }
-            className="w-8 h-8 rounded-full hover:bg-black/[0.06] dark:hover:bg-white/10 flex items-center justify-center text-[#4B5563] dark:text-slate-300/85 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full hover:bg-white/15 dark:hover:bg-white/10 flex items-center justify-center text-white/90 dark:text-slate-300/85 transition-colors cursor-pointer"
             aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
           >
             {hideBalances ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -2561,7 +2561,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowCurrencyDropdown((v) => !v)}
-            className="h-7 px-2.5 rounded-full bg-white/55 hover:bg-white/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-[#6B7280]/25 dark:border-white/[0.16] text-[#181C24] dark:text-slate-100 text-[12px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap backdrop-blur-xs"
+            className="h-7 px-2.5 rounded-full bg-white/20 hover:bg-white/30 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-white/45 dark:border-white/[0.16] text-white dark:text-slate-100 text-[12px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap backdrop-blur-xs shadow-[0_1px_4px_rgba(30,20,56,0.12)]"
           >
             <span>{currency}</span>
             <ChevronDown className="w-3.5 h-3.5" />
@@ -2593,15 +2593,15 @@ export default function App() {
       </div>
 
       {/* Main Balance Amount with optical integer/decimal hierarchy */}
-      <div className="relative mt-2 font-display font-bold tracking-tight leading-none tabular-nums flex items-baseline flex-wrap">
+      <div className="relative mt-2 font-display font-bold tracking-tight leading-none tabular-nums flex items-baseline flex-wrap drop-shadow-[0_2px_10px_rgba(32,20,66,0.22)]">
         {isSkeletonLoading ? (
-          <span className="text-[40px] text-[#181C24] dark:text-white">$0.00</span>
+          <span className="text-[40px] text-white">$0.00</span>
         ) : (
           <>
             <span
               className={`${
                 isLongBalance ? 'text-[30px] sm:text-[36px]' : 'text-[40px]'
-              } text-[#181C24] dark:text-white`}
+              } text-white`}
             >
               {balanceWholePart}
             </span>
@@ -2609,7 +2609,7 @@ export default function App() {
               <span
                 className={`${
                   isLongBalance ? 'text-[20px] sm:text-[23px]' : 'text-[25px]'
-                } font-semibold text-[#5B6370] dark:text-[#9CA3AF]`}
+                } font-semibold text-white/80 dark:text-[#9CA3AF]`}
               >
                 {balanceDecimalPart}
               </span>
@@ -2619,7 +2619,7 @@ export default function App() {
       </div>
 
       {/* 24h Performance */}
-      <div className="relative mt-2 flex items-center gap-1.5 text-[13px] font-medium text-[#374151] dark:text-slate-300/90 tabular-nums">
+      <div className="relative mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/18 dark:bg-transparent border border-white/25 dark:border-transparent text-[12.5px] font-medium text-white/95 dark:text-slate-300/90 tabular-nums backdrop-blur-xs">
         {isSkeletonLoading ? (
           <span>+$0.00 (0.00%) today</span>
         ) : hideBalances ? (
@@ -2627,12 +2627,12 @@ export default function App() {
         ) : (
           <>
             <span>
-              {portfolio24hChangeUsd >= 0 ? '▲' : '▼'}{' '}
-              {formatFiat(Math.abs(portfolio24hChangeUsd), currency, false)} (
+              {portfolio24hChangeUsd >= 0 ? '↑' : '↓'}{' '}
+              {formatFiat(Math.abs(portfolio24hChangeUsd), currency, false)} ·{' '}
               {portfolio24hPct >= 0 ? '+' : ''}
-              {portfolio24hPct.toFixed(2)}%)
+              {portfolio24hPct.toFixed(2)}%
             </span>
-            <span className="text-[#6B7280] dark:text-slate-400">today</span>
+            <span className="text-white/75 dark:text-slate-400">today</span>
           </>
         )}
       </div>
@@ -2644,10 +2644,10 @@ export default function App() {
           onClick={() => handleOpenSend('usdt')}
           className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-[15px] bg-white/60 group-hover:bg-white/85 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-black/[0.07] dark:border-white/[0.14] shadow-[0_1px_2px_rgba(16,24,40,0.06)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs">
+          <span className="w-11 h-11 rounded-[15px] bg-white/22 group-hover:bg-white/32 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-white/35 dark:border-white/[0.14] shadow-[0_2px_8px_rgba(32,20,66,0.14)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs text-white">
             <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.2} />
           </span>
-          <span className="text-[12px] font-medium text-[#1F2937] dark:text-slate-200 whitespace-nowrap">Send</span>
+          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">Send</span>
         </button>
 
         <button
@@ -2655,10 +2655,10 @@ export default function App() {
           onClick={() => handleOpenReceive('gram')}
           className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-[15px] bg-white/60 group-hover:bg-white/85 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-black/[0.07] dark:border-white/[0.14] shadow-[0_1px_2px_rgba(16,24,40,0.06)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs">
+          <span className="w-11 h-11 rounded-[15px] bg-white/22 group-hover:bg-white/32 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-white/35 dark:border-white/[0.14] shadow-[0_2px_8px_rgba(32,20,66,0.14)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs text-white">
             <ArrowDown className="w-[18px] h-[18px]" strokeWidth={2.2} />
           </span>
-          <span className="text-[12px] font-medium text-[#1F2937] dark:text-slate-200 whitespace-nowrap">Receive</span>
+          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">Receive</span>
         </button>
 
         <button
@@ -2670,10 +2670,10 @@ export default function App() {
           }}
           className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-[15px] bg-white/60 group-hover:bg-white/85 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-black/[0.07] dark:border-white/[0.14] shadow-[0_1px_2px_rgba(16,24,40,0.06)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs">
+          <span className="w-11 h-11 rounded-[15px] bg-white/22 group-hover:bg-white/32 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-white/35 dark:border-white/[0.14] shadow-[0_2px_8px_rgba(32,20,66,0.14)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs text-white">
             <Clock className="w-[18px] h-[18px]" strokeWidth={2.1} />
           </span>
-          <span className="text-[12px] font-medium text-[#1F2937] dark:text-slate-200 whitespace-nowrap">History</span>
+          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">History</span>
         </button>
 
         <button
@@ -2685,10 +2685,10 @@ export default function App() {
           }}
           className="group flex flex-col items-center gap-1.5 cursor-pointer"
         >
-          <span className="w-11 h-11 rounded-[15px] bg-white/60 group-hover:bg-white/85 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-black/[0.07] dark:border-white/[0.14] shadow-[0_1px_2px_rgba(16,24,40,0.06)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs">
+          <span className="w-11 h-11 rounded-[15px] bg-white/22 group-hover:bg-white/32 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-white/35 dark:border-white/[0.14] shadow-[0_2px_8px_rgba(32,20,66,0.14)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs text-white">
             <DollarSign className="w-[18px] h-[18px]" strokeWidth={2.2} />
           </span>
-          <span className="text-[12px] font-medium text-[#1F2937] dark:text-slate-200 whitespace-nowrap">Earn</span>
+          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">Earn</span>
         </button>
       </div>
     </section>

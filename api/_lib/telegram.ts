@@ -1026,12 +1026,11 @@ export async function sendBotStartNotification(params: {
     ? '\n\n🎁 <b>Invite link detected!</b> Create your wallet in the Mini App to unlock your welcome bonus + <b>10.00 USDT</b> referral reward.'
     : '';
   const text = `${buildStartBotMessage()}${extraLine}`;
-  const webAppUrl =
-    appBase && appBase.startsWith('https://')
-      ? pendingReferralCode
-        ? `${appBase}/?startapp=${encodeURIComponent(pendingReferralCode)}`
-        : appBase
-      : '';
+  const resolvedAppBase =
+    appBase && appBase.startsWith('https://') ? appBase : getSafeAppUrl();
+  const webAppUrl = pendingReferralCode
+    ? `${resolvedAppBase}/?startapp=${encodeURIComponent(pendingReferralCode)}`
+    : resolvedAppBase;
 
   const payload: Record<string, unknown> = {
     chat_id: telegramId,
@@ -1115,13 +1114,15 @@ export async function sendWelcomeBonusNotification(params: {
     parse_mode: 'HTML',
   };
 
-  if (appBase && appBase.startsWith('https://')) {
+  const resolvedAppBase =
+    appBase && appBase.startsWith('https://') ? appBase : getSafeAppUrl();
+  if (resolvedAppBase && resolvedAppBase.startsWith('https://')) {
     payload.reply_markup = {
       inline_keyboard: [
         [
           {
             text: '💎 Open Wallet',
-            web_app: { url: appBase },
+            web_app: { url: resolvedAppBase },
           },
         ],
       ],
@@ -1167,13 +1168,15 @@ export async function sendInviteeReferralBonusNotification(params: {
     parse_mode: 'HTML',
   };
 
-  if (appBase && appBase.startsWith('https://')) {
+  const resolvedAppBase =
+    appBase && appBase.startsWith('https://') ? appBase : getSafeAppUrl();
+  if (resolvedAppBase && resolvedAppBase.startsWith('https://')) {
     payload.reply_markup = {
       inline_keyboard: [
         [
           {
             text: '💎 Open Wallet',
-            web_app: { url: appBase },
+            web_app: { url: resolvedAppBase },
           },
         ],
       ],
@@ -1198,7 +1201,9 @@ export async function sendFriendJoinedNotification(params: {
     text,
   };
 
-  if (appBase && appBase.startsWith('https://') && inviteRecord) {
+  const resolvedAppBase =
+    appBase && appBase.startsWith('https://') ? appBase : getSafeAppUrl();
+  if (resolvedAppBase && resolvedAppBase.startsWith('https://') && inviteRecord) {
     const proof = signInviteProof(inviteRecord, botToken);
     payload.reply_markup = {
       inline_keyboard: [
@@ -1208,7 +1213,7 @@ export async function sendFriendJoinedNotification(params: {
               rewardUsdt > 0
                 ? `Open Wallet (+${rewardUsdt.toFixed(2)} USDT)`
                 : 'Open Gram Wallet',
-            web_app: { url: `${appBase}/?invite_proof=${encodeURIComponent(proof)}` },
+            web_app: { url: `${resolvedAppBase}/?invite_proof=${encodeURIComponent(proof)}` },
           },
         ],
       ],
@@ -1961,9 +1966,11 @@ export async function sendWeeklyWinnerNotifications(params: {
           text,
           parse_mode: 'HTML',
         };
-        if (appBase && appBase.startsWith('https://')) {
+        const resolvedAppBase =
+          appBase && appBase.startsWith('https://') ? appBase : getSafeAppUrl();
+        if (resolvedAppBase && resolvedAppBase.startsWith('https://')) {
           payload.reply_markup = {
-            inline_keyboard: [[{ text: '💎 View BTC in Wallet', web_app: { url: appBase } }]],
+            inline_keyboard: [[{ text: '💎 View BTC in Wallet', web_app: { url: resolvedAppBase } }]],
           };
         }
         return callTelegramBotApi(botToken, 'sendMessage', payload);
@@ -3193,7 +3200,11 @@ export async function processTelegramSessionMutation(params: {
     try {
       const newlySettled = await settleCompletedWeeksRedis(redisCfg, now, btcPriceForSettlement);
       if (newlySettled.length > 0) {
-        await sendWeeklyWinnerNotifications({ botToken, winners: newlySettled });
+        await sendWeeklyWinnerNotifications({
+          botToken,
+          winners: newlySettled,
+          appBase: getSafeAppUrl(),
+        });
       }
       const existingRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${tgId}`]);
       const existing = existingRaw ? (JSON.parse(existingRaw) as TelegramUserRecord) : undefined;
@@ -3943,7 +3954,11 @@ export async function processTelegramSessionMutation(params: {
     };
   });
   if (fileStoreSettledWinners.length > 0) {
-    void sendWeeklyWinnerNotifications({ botToken, winners: fileStoreSettledWinners });
+    void sendWeeklyWinnerNotifications({
+      botToken,
+      winners: fileStoreSettledWinners,
+      appBase: getSafeAppUrl(),
+    });
   }
   return fileOutcome;
 }
