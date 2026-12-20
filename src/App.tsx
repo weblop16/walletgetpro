@@ -427,11 +427,6 @@ export default function App() {
   const hasHydratedCloudRef = useRef(
     !(typeof window !== 'undefined' && (isInsideTelegramClient() || Boolean(getTelegramProfile().telegramId)))
   );
-  const [isHydratingCrossDevice, setIsHydratingCrossDevice] = useState<boolean>(() => {
-    if (wallet.hasWallet || wallet.bonusClaimed) return false;
-    const tg = getTelegramProfile();
-    return Boolean(tg.isTelegram || tg.telegramId || isInsideTelegramClient());
-  });
   const tgSyncMetaRef = useRef(tgSyncMeta);
   tgSyncMetaRef.current = tgSyncMeta;
 
@@ -476,7 +471,6 @@ export default function App() {
       const failsafeTimer = window.setTimeout(() => {
         if (!cancelled) {
           hasHydratedCloudRef.current = true;
-          setIsHydratingCrossDevice(false);
         }
       }, 2800);
 
@@ -666,7 +660,6 @@ export default function App() {
             channelTaskClaimed: Boolean(cloudSnapshot.channelTaskClaimed || m.channelTaskClaimed),
           }));
           hasHydratedCloudRef.current = true;
-          setIsHydratingCrossDevice(false);
         } else if (cloudLockedRef) {
           savePendingReferralCode(cloudLockedRef);
           setPendingReferralCode(cloudLockedRef);
@@ -700,11 +693,6 @@ export default function App() {
       if (cancelled) return;
       setTgBotConfig(cfg);
       setTgBotConfigLoaded(true);
-
-      // If no Telegram server auth or not inside Telegram, finish hydration screen now
-      if (!cfg.telegramServerAuthEnabled || !freshTg.telegramId || !getTelegramInitData()) {
-        setIsHydratingCrossDevice(false);
-      }
     };
 
     void hydrateCrossDevice();
@@ -895,7 +883,6 @@ export default function App() {
               welcomeSheetDismissed: true,
             };
           });
-          setIsHydratingCrossDevice(false);
           return;
         }
 
@@ -1581,7 +1568,6 @@ export default function App() {
         isTelegramSyncInFlightRef.current = false;
         if (!cancelled) {
           hasHydratedCloudRef.current = true;
-          setIsHydratingCrossDevice(false);
           if (telegramSyncQueuedRef.current) {
             telegramSyncQueuedRef.current = false;
             void runTelegramSync();
@@ -2492,19 +2478,6 @@ export default function App() {
   }
 
   if (!wallet.hasWallet) {
-    if (isHydratingCrossDevice && !replayingOnboardingRef.current) {
-      return (
-        <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#F3F4F6] dark:bg-[#0B0F17] flex flex-col items-center justify-center p-6 transition-colors duration-200">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#34A4FC] to-[#1778E6] flex items-center justify-center shadow-lg shadow-[#2393F8]/25 animate-pulse">
-            <WalletIcon className="w-6 h-6 text-white" />
-          </div>
-          <p className="mt-4 text-[14px] font-medium text-[#6B7280] dark:text-slate-400">
-            Restoring your AI Wallet…
-          </p>
-        </div>
-      );
-    }
-
     return (
       <OnboardingScreen
         bonusClaimed={wallet.bonusClaimed}
