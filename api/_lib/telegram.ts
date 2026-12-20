@@ -656,29 +656,27 @@ function parseRedisHashInvites(raw: unknown): TelegramInviteRecord[] {
   return list.sort((a, b) => b.joinedAt - a.joinedAt);
 }
 
-export function getSafeAppUrl(req: IncomingMessage): string {
+export const DEFAULT_APP_URL = 'https://getwallet.pro';
+
+export function getSafeAppUrl(_req?: IncomingMessage): string {
   const configured = (process.env.APP_URL || '').trim();
   if (configured && configured !== 'MY_APP_URL') {
     try {
       const parsed = new URL(configured);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      const host = parsed.hostname.toLowerCase();
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        host !== 'walletgetpro.vercel.app' &&
+        !host.endsWith('.run.app')
+      ) {
         return parsed.origin;
       }
     } catch {
-      // Fallback to request headers
+      // Fallback to default app URL
     }
   }
 
-  const vercelUrl = (process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').trim();
-  const protoRaw = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
-  const safeProto = protoRaw === 'http' ? 'http' : 'https';
-  const hostRaw = String(
-    req.headers['x-forwarded-host'] || req.headers.host || vercelUrl || 'localhost:3000'
-  )
-    .split(',')[0]
-    .trim();
-  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(hostRaw) ? hostRaw : 'localhost:3000';
-  return `${safeProto}://${safeHost}`;
+  return DEFAULT_APP_URL;
 }
 
 export function sendJson(res: ServerResponse, statusCode: number, data: unknown): void {

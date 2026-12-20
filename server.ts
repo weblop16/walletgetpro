@@ -138,27 +138,26 @@ function getAppShortName(): string {
   ).trim();
 }
 
-function getSafeAppUrl(req: express.Request): string {
+const DEFAULT_APP_URL = 'https://getwallet.pro';
+
+function getSafeAppUrl(_req?: express.Request): string {
   const configured = (process.env.APP_URL || '').trim();
   if (configured && configured !== 'MY_APP_URL') {
     try {
       const parsed = new URL(configured);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      const host = parsed.hostname.toLowerCase();
+      if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        host !== 'walletgetpro.vercel.app' &&
+        !host.endsWith('.run.app')
+      ) {
         return parsed.origin;
       }
     } catch {
-      // Fallback to request host
+      // Fallback to default app URL
     }
   }
-  const protoHeader = (req.header('x-forwarded-proto') || req.protocol || 'https')
-    .split(',')[0]
-    .trim();
-  const safeProto = protoHeader === 'http' ? 'http' : 'https';
-  const hostHeader = (req.header('x-forwarded-host') || req.get('host') || 'localhost:3000')
-    .split(',')[0]
-    .trim();
-  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(hostHeader) ? hostHeader : 'localhost:3000';
-  return `${safeProto}://${safeHost}`;
+  return DEFAULT_APP_URL;
 }
 
 function verifyTelegramInitData(
@@ -559,17 +558,7 @@ async function startServer() {
   app.use(express.json({ limit: '64kb' }));
 
   const handleTonConnectManifest = (req: express.Request, res: express.Response) => {
-    const hostHeader = (req.header('x-forwarded-host') || req.get('host') || '')
-      .split(',')[0]
-      .trim();
-    const protoHeader = (req.header('x-forwarded-proto') || req.protocol || 'https')
-      .split(',')[0]
-      .trim();
-    const safeProto = protoHeader === 'http' ? 'http' : 'https';
-    const origin =
-      hostHeader && /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(hostHeader)
-        ? `${safeProto}://${hostHeader}`
-        : getSafeAppUrl(req);
+    const origin = getSafeAppUrl(req);
 
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
