@@ -44,6 +44,7 @@ import {
   deriveUserGramWallet,
   fetchLiveGramPriceUsd,
   fetchTonAddressBalance,
+  fetchTonIncomingDeposits,
   getUserGramDepositAddress,
   GRAM_TREASURY_ADDRESS,
   isGramWalletMasterConfigured,
@@ -1564,13 +1565,17 @@ async function startServer() {
     }
 
     if (action === 'info') {
-      const balance = await fetchTonAddressBalance(derived.address);
+      const [balance, depositsRes] = await Promise.all([
+        fetchTonAddressBalance(derived.address),
+        fetchTonIncomingDeposits(derived.address, 25),
+      ]);
       res.json({
         ok: true,
         configured: true,
         address: derived.address,
         balanceTon: balance.ok ? balance.balanceTon : 0,
         nanotons: balance.ok ? balance.nanotons : '0',
+        deposits: depositsRes.ok ? depositsRes.deposits : [],
         balanceError: balance.ok ? undefined : balance.error,
       });
       return;

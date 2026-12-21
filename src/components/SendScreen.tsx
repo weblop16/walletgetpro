@@ -40,6 +40,7 @@ import {
 } from '../utils/telegram';
 import {
   fetchMyGramWallet,
+  OnChainGramDeposit,
   payEarlyAccessFromMyGramWallet,
   withdrawMyGramWallet,
 } from '../services/telegramReferralService';
@@ -55,7 +56,11 @@ interface SendScreenProps {
   invitedFriendsCount: number;
   usdtEarlyAccessUnlocked?: boolean;
   gramDepositAddress?: string;
-  onGramBalanceChange?: (balanceTon: number, address?: string) => void;
+  onGramBalanceChange?: (
+    balanceTon: number,
+    address?: string,
+    deposits?: OnChainGramDeposit[]
+  ) => void;
   transactionPinEnabled: boolean;
   savedPin: string;
   showBackButton?: boolean;
@@ -148,7 +153,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           const bal = typeof info.balanceTon === 'number' ? info.balanceTon : 0;
           setBotWalletBalance(bal);
           if (!info.balanceError) {
-            onGramBalanceChange?.(bal, info.address);
+            onGramBalanceChange?.(bal, info.address, info.deposits);
           }
         }
       }

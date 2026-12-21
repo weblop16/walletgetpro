@@ -398,12 +398,23 @@ export async function fetchWeeklyLeaderboard(
   }
 }
 
+export interface OnChainGramDeposit {
+  hash: string;
+  amountTon: number;
+  nanotons: string;
+  timestamp: number;
+  fromAddress: string;
+  toAddress: string;
+  comment?: string;
+}
+
 export interface GramWalletInfoResponse {
   ok: boolean;
   configured?: boolean;
   address?: string;
   balanceTon?: number;
   nanotons?: string;
+  deposits?: OnChainGramDeposit[];
   balanceError?: string;
   error?: string;
 }

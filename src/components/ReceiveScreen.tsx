@@ -14,7 +14,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { ASSETS } from '../data/assets';
 import { AssetId } from '../types/wallet';
 import { AssetIcon } from './AssetIcons';
-import { fetchMyGramWallet } from '../services/telegramReferralService';
+import { fetchMyGramWallet, OnChainGramDeposit } from '../services/telegramReferralService';
 import {
   copyTextToClipboard,
   getTelegramInitData,
@@ -25,7 +25,11 @@ import {
 interface ReceiveScreenProps {
   initialAssetId: AssetId;
   gramDepositAddress?: string;
-  onGramBalanceChange?: (balanceTon: number, address?: string) => void;
+  onGramBalanceChange?: (
+    balanceTon: number,
+    address?: string,
+    deposits?: OnChainGramDeposit[]
+  ) => void;
   showBackButton?: boolean;
   onBack: () => void;
 }
@@ -64,7 +68,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
         const bal = typeof info.balanceTon === 'number' ? info.balanceTon : 0;
         setPersonalGramBalance(bal);
         if (!info.balanceError) {
-          onGramBalanceChange?.(bal, info.address);
+          onGramBalanceChange?.(bal, info.address, info.deposits);
         } else {
           setGramWalletError(info.balanceError);
         }

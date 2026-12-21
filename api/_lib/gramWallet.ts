@@ -159,6 +159,154 @@ export async function fetchTonAddressBalance(addressRaw: string): Promise<{
   }
 }
 
+export interface OnChainGramDeposit {
+  hash: string;
+  amountTon: number;
+  nanotons: string;
+  timestamp: number;
+  fromAddress: string;
+  toAddress: string;
+  comment?: string;
+}
+
+function normalizeHashToHex(rawHash: string): string {
+  const trimmed = rawHash.trim();
+  if (/^[a-fA-F0-9]{64}$/.test(trimmed)) return trimmed.toLowerCase();
+  try {
+    const buf = Buffer.from(trimmed, 'base64');
+    if (buf.length === 32) {
+      return buf.toString('hex');
+    }
+  } catch {
+    // Fallback below
+  }
+  return trimmed.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+}
+
+export async function fetchTonIncomingDeposits(
+  addressRaw: string,
+  limit = 25
+): Promise<{
+  ok: boolean;
+  deposits: OnChainGramDeposit[];
+  error?: string;
+}> {
+  if (!isValidTonAddress(addressRaw)) {
+    return { ok: false, deposits: [], error: 'Invalid TON address.' };
+  }
+
+  const normalized = Address.parse(addressRaw.trim()).toString({
+    bounceable: false,
+    urlSafe: true,
+    testOnly: false,
+  });
+  const safeLimit = Math.max(1, Math.min(50, Math.floor(limit) || 25));
+  const apiKey = getTonCenterApiKey();
+  const headers: Record<string, string> = {};
+  if (apiKey) {
+    headers['X-API-Key'] = apiKey;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(
+      `${TONCENTER_BASE}/getTransactions?address=${encodeURIComponent(normalized)}&limit=${safeLimit}`,
+      { headers, signal: controller.signal }
+    );
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      return { ok: false, deposits: [], error: `TonCenter returned HTTP ${res.status}.` };
+    }
+
+    const payload = (await res.json()) as {
+      ok?: boolean;
+      result?: Array<{
+        utime?: number;
+        transaction_id?: { hash?: string };
+        in_msg?: {
+          source?: string;
+          destination?: string;
+          value?: string;
+          message?: string;
+        };
+      }>;
+      error?: string;
+    };
+
+    if (!payload.ok || !Array.isArray(payload.result)) {
+      return {
+        ok: false,
+        deposits: [],
+        error: payload.error || 'Could not load on-chain transactions.',
+      };
+    }
+
+    const deposits: OnChainGramDeposit[] = [];
+    const seen = new Set<string>();
+
+    for (const tx of payload.result) {
+      const inMsg = tx?.in_msg;
+      const rawSource = typeof inMsg?.source === 'string' ? inMsg.source.trim() : '';
+      const rawValue = typeof inMsg?.value === 'string' ? inMsg.value.trim() : '';
+      const rawHash = typeof tx?.transaction_id?.hash === 'string' ? tx.transaction_id.hash : '';
+
+      if (!rawSource || !/^\d+$/.test(rawValue) || !rawHash) continue;
+      const nano = BigInt(rawValue);
+      if (nano <= 0n) continue;
+
+      const hash = normalizeHashToHex(rawHash);
+      if (!hash || seen.has(hash)) continue;
+      seen.add(hash);
+
+      let fromAddress = rawSource;
+      try {
+        fromAddress = Address.parse(rawSource).toString({
+          bounceable: false,
+          urlSafe: true,
+          testOnly: false,
+        });
+      } catch {
+        // Keep rawSource if unparseable
+      }
+
+      if (fromAddress === normalized) continue;
+
+      const amountTon = Number(nano) / 1e9;
+      if (!Number.isFinite(amountTon) || amountTon <= 0) continue;
+
+      const timestamp =
+        typeof tx.utime === 'number' && Number.isFinite(tx.utime) && tx.utime > 0
+          ? Math.round(tx.utime * 1000)
+          : Date.now();
+      const comment =
+        typeof inMsg?.message === 'string' && inMsg.message.trim()
+          ? inMsg.message.trim().slice(0, 80)
+          : undefined;
+
+      deposits.push({
+        hash,
+        amountTon: +amountTon.toFixed(6),
+        nanotons: rawValue,
+        timestamp,
+        fromAddress,
+        toAddress: normalized,
+        ...(comment ? { comment } : {}),
+      });
+    }
+
+    deposits.sort((a, b) => b.timestamp - a.timestamp);
+    return { ok: true, deposits };
+  } catch {
+    return {
+      ok: false,
+      deposits: [],
+      error: 'Network timeout while loading on-chain deposits.',
+    };
+  }
+}
+
 export async function fetchLiveGramPriceUsd(): Promise<number> {
   const tryFetch = async (url: string, extractor: (data: unknown) => number | undefined) => {
     try {

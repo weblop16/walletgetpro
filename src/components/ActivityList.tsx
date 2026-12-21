@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Gift, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, ExternalLink, Gift, Users, X } from 'lucide-react';
 import { ASSETS, formatCryptoAmount, formatFiat } from '../data/assets';
 import { AssetConfig, AssetId, CurrencyCode, WalletTransaction } from '../types/wallet';
+import { copyTextToClipboard, triggerHaptic } from '../utils/telegram';
 
 interface ActivityListProps {
   transactions: WalletTransaction[];
@@ -17,7 +18,17 @@ export const ActivityList: React.FC<ActivityListProps> = ({
   hideBalances,
 }) => {
   const [selectedTx, setSelectedTx] = useState<WalletTransaction | null>(null);
+  const [copiedHash, setCopiedHash] = useState(false);
   const visibleTransactions = [...transactions].sort((a, b) => b.timestamp - a.timestamp);
+
+  const handleCopyHash = async (hash: string) => {
+    const ok = await copyTextToClipboard(hash);
+    triggerHaptic(ok ? 'success' : 'warning');
+    if (ok) {
+      setCopiedHash(true);
+      window.setTimeout(() => setCopiedHash(false), 1800);
+    }
+  };
 
   return (
     <div className="space-y-2.5 pb-24">
@@ -151,7 +162,11 @@ export const ActivityList: React.FC<ActivityListProps> = ({
               {selectedTx.address && (
                 <div className="flex justify-between gap-4">
                   <span className="text-[#6B7280] dark:text-slate-400">
-                    {selectedTx.type === 'referral' ? 'Referral' : 'Address'}
+                    {selectedTx.type === 'referral'
+                      ? 'Referral'
+                      : selectedTx.id.startsWith('tx_gram_dep_')
+                      ? 'From'
+                      : 'Address'}
                   </span>
                   <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[200px]">
                     {selectedTx.address}
@@ -166,13 +181,40 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                   </span>
                 </div>
               )}
-              <div className="flex justify-between gap-4">
+              <div className="flex items-center justify-between gap-3">
                 <span className="text-[#6B7280] dark:text-slate-400">Hash</span>
-                <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[200px]">
-                  {selectedTx.txHash}
-                </span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[175px]">
+                    {selectedTx.txHash}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyHash(selectedTx.txHash)}
+                    className="p-1 rounded-md hover:bg-black/5 dark:hover:bg-white/10 text-[#6B7280] dark:text-slate-400 cursor-pointer shrink-0"
+                    aria-label="Copy transaction hash"
+                  >
+                    {copiedHash ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
+
+            {selectedTx.id.startsWith('tx_gram_dep_') &&
+              /^[a-fA-F0-9]{64}$/.test(selectedTx.txHash) && (
+                <a
+                  href={`https://tonviewer.com/transaction/${encodeURIComponent(selectedTx.txHash)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full h-11 rounded-2xl bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  <span>View on Tonviewer</span>
+                </a>
+              )}
           </div>
         </div>
       )}

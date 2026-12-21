@@ -84,6 +84,7 @@ import {
   fetchMyGramWallet,
   fetchTelegramBotConfig,
   fetchWeeklyLeaderboard,
+  OnChainGramDeposit,
   syncTelegramSession,
   TelegramBotPublicConfig,
   WeeklyLeaderboardPayout,
@@ -283,7 +284,11 @@ function loadStoredState(): WalletState {
           eth: 0,
         };
         for (const tx of parsed.transactions || []) {
-          if (tx.type === 'receive' && tx.assetId in simReceiveTotals) {
+          if (
+            tx.type === 'receive' &&
+            !tx.id?.startsWith('tx_gram_dep_') &&
+            tx.assetId in simReceiveTotals
+          ) {
             simReceiveTotals[tx.assetId] += tx.amount || 0;
           }
         }
@@ -298,7 +303,7 @@ function loadStoredState(): WalletState {
         );
         const cleanedTransactions = (parsed.transactions || []).filter(
           (tx) =>
-            tx.type !== 'receive' &&
+            (tx.type !== 'receive' || tx.id?.startsWith('tx_gram_dep_')) &&
             !tx.id?.startsWith('tx_sim_') &&
             !tx.id?.startsWith('tx_referral_sim_')
         );
@@ -330,7 +335,9 @@ function loadStoredState(): WalletState {
           ),
           transactions: cleanedTransactions,
           notifications: (parsed.notifications || []).filter(
-            (n) => n.type !== 'receive' && !n.id?.startsWith('notif_sim_')
+            (n) =>
+              (n.type !== 'receive' || n.id?.startsWith('notif_gram_dep_')) &&
+              !n.id?.startsWith('notif_sim_')
           ),
         };
       }
@@ -1709,61 +1716,106 @@ export default function App() {
     };
   }, [tgBotConfigLoaded, tgProfile.telegramId, wallet.invitedFriends.length]);
 
-  const applyOnChainGramBalance = React.useCallback((balanceTon: number, address?: string) => {
-    const safeBal = Number.isFinite(balanceTon) && balanceTon >= 0 ? +balanceTon.toFixed(6) : 0;
-    const prevKnown = lastKnownOnChainGramRef.current;
-    lastKnownOnChainGramRef.current = safeBal;
+  const applyOnChainGramBalance = React.useCallback(
+    (balanceTon: number, address?: string, deposits?: OnChainGramDeposit[]) => {
+      const safeBal = Number.isFinite(balanceTon) && balanceTon >= 0 ? +balanceTon.toFixed(6) : 0;
+      const prevKnown = lastKnownOnChainGramRef.current;
+      const isInitialSync = prevKnown === null;
+      lastKnownOnChainGramRef.current = safeBal;
 
-    if (address) {
-      setTgSyncMeta((prev) =>
-        prev.gramDepositAddress === address ? prev : { ...prev, gramDepositAddress: address }
-      );
-    }
+      if (address) {
+        setTgSyncMeta((prev) =>
+          prev.gramDepositAddress === address ? prev : { ...prev, gramDepositAddress: address }
+        );
+      }
 
-    const prevWalletBal = walletRef.current.balances.gram ?? 0;
-    const depositDiff = prevKnown !== null ? +(safeBal - prevKnown).toFixed(6) : 0;
-    const changed = Math.abs(safeBal - prevWalletBal) > 0.000001;
+      const prevWalletBal = walletRef.current.balances.gram ?? 0;
+      const depositDiff = !isInitialSync ? +(safeBal - prevKnown).toFixed(6) : 0;
+      const changed = Math.abs(safeBal - prevWalletBal) > 0.000001;
+      const incomingDeposits = Array.isArray(deposits) ? deposits : [];
 
-    if (changed || depositDiff > 0.0001) {
-      const nextBalances: WalletState['balances'] = {
-        ...walletRef.current.balances,
-        gram: safeBal,
-      };
-      setWallet((prev) => {
-        const nextNotifs =
-          depositDiff > 0.0001
-            ? [
-                {
-                  id: `notif_gram_deposit_${Date.now()}`,
-                  type: 'bonus' as const,
-                  title: 'GRAM Deposit Received',
-                  amountText: `+${depositDiff.toFixed(4)} GRAM`,
-                  timestamp: Date.now(),
-                  read: false,
-                  assetId: 'gram' as const,
-                },
-                ...prev.notifications,
-              ]
-            : prev.notifications;
-        return {
-          ...prev,
-          balances: {
-            ...prev.balances,
-            gram: safeBal,
-          },
-          notifications: nextNotifs,
+      const existingTxIds = new Set(walletRef.current.transactions.map((t) => t.id));
+      const existingNotifIds = new Set(walletRef.current.notifications.map((n) => n.id));
+      const gramPriceUsd = liveAssets.gram.priceUsd || ASSETS.gram.priceUsd;
+
+      const newDepositTxs: WalletTransaction[] = [];
+      const newDepositNotifs: WalletNotification[] = [];
+
+      for (const dep of incomingDeposits) {
+        if (!dep?.hash || !Number.isFinite(dep.amountTon) || dep.amountTon <= 0) continue;
+        const txId = `tx_gram_dep_${dep.hash}`;
+        if (!existingTxIds.has(txId)) {
+          existingTxIds.add(txId);
+          newDepositTxs.push({
+            id: txId,
+            type: 'receive',
+            title: 'GRAM Deposit',
+            assetId: 'gram',
+            amount: +dep.amountTon.toFixed(6),
+            fiatUsd: +(dep.amountTon * gramPriceUsd).toFixed(2),
+            timestamp: dep.timestamp || Date.now(),
+            address: dep.fromAddress,
+            txHash: dep.hash,
+            status: 'Confirmed',
+          });
+        }
+        const notifId = `notif_gram_dep_${dep.hash}`;
+        if (!existingNotifIds.has(notifId)) {
+          existingNotifIds.add(notifId);
+          newDepositNotifs.push({
+            id: notifId,
+            type: 'receive',
+            title: 'GRAM Deposit Received',
+            amountText: `+${dep.amountTon.toFixed(4)} GRAM`,
+            timestamp: dep.timestamp || Date.now(),
+            read: isInitialSync,
+            assetId: 'gram',
+          });
+        }
+      }
+
+      if (changed || newDepositTxs.length > 0 || newDepositNotifs.length > 0 || depositDiff > 0.0001) {
+        const nextBalances: WalletState['balances'] = {
+          ...walletRef.current.balances,
+          gram: safeBal,
         };
-      });
+        setWallet((prev) => {
+          const prevTxIdSet = new Set(prev.transactions.map((t) => t.id));
+          const prevNotifIdSet = new Set(prev.notifications.map((n) => n.id));
+          const dedupedTxs = newDepositTxs.filter((t) => !prevTxIdSet.has(t.id));
+          const dedupedNotifs = newDepositNotifs.filter((n) => !prevNotifIdSet.has(n.id));
 
-      if (depositDiff > 0.0001) {
-        triggerHaptic('success');
-        setClaimBanner(`+${depositDiff.toFixed(4)} GRAM deposit confirmed in your wallet!`);
+          return {
+            ...prev,
+            balances: {
+              ...prev.balances,
+              gram: safeBal,
+            },
+            transactions:
+              dedupedTxs.length > 0
+                ? [...dedupedTxs, ...prev.transactions].sort((a, b) => b.timestamp - a.timestamp)
+                : prev.transactions,
+            notifications:
+              dedupedNotifs.length > 0
+                ? [...dedupedNotifs, ...prev.notifications].sort((a, b) => b.timestamp - a.timestamp)
+                : prev.notifications,
+          };
+        });
+
+        const freshLiveDeposit = !isInitialSync
+          ? newDepositTxs[0]?.amount ?? (depositDiff > 0.0001 ? depositDiff : 0)
+          : 0;
+        if (freshLiveDeposit > 0.0001) {
+          triggerHaptic('success');
+          setClaimBanner(`+${freshLiveDeposit.toFixed(4)} GRAM deposit confirmed in your wallet!`);
+        }
+        if (cloudUserRef.current && changed) {
+          void syncCloudBalances(cloudUserRef.current.uid, nextBalances);
+        }
       }
-      if (cloudUserRef.current && changed) {
-        void syncCloudBalances(cloudUserRef.current.uid, nextBalances);
-      }
-    }
-  }, []);
+    },
+    [liveAssets.gram.priceUsd]
+  );
 
   useEffect(() => {
     if (!wallet.hasWallet) return;
@@ -1778,7 +1830,7 @@ export default function App() {
         const info = await fetchMyGramWallet(initData);
         if (cancelled || !info.ok || !info.configured || info.balanceError) return;
         if (typeof info.balanceTon === 'number') {
-          applyOnChainGramBalance(info.balanceTon, info.address);
+          applyOnChainGramBalance(info.balanceTon, info.address, info.deposits);
         }
       } finally {
         inFlight = false;
