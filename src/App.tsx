@@ -58,7 +58,11 @@ import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
 import { MiniSparkline } from './components/MiniSparkline';
 import { PlatinumWavePattern, SilverWavePattern } from './components/SilverWavePattern';
-import { BTC_MIN_WITHDRAWAL_USD, validateBtcSegwitAddress } from './utils/qrParser';
+import {
+  BTC_MIN_WITHDRAWAL_USD,
+  validateBtcSegwitAddress,
+  validateTonAddress,
+} from './utils/qrParser';
 import { auth } from './firebase';
 import {
   fetchLiveCurrencyRates,
@@ -545,7 +549,7 @@ export default function App() {
                 fiatUsd: delta,
                 timestamp: cloudSnapshot.updatedAt || Date.now(),
                 txHash: `sync_send_${Math.round(maxSent * 100)}`,
-                status: 'Confirmed',
+                status: prev.usdtEarlyAccessUnlocked ? 'Pending' : 'Confirmed',
               });
             }
 
@@ -1323,7 +1327,7 @@ export default function App() {
                 fiatUsd: diff,
                 timestamp: Date.now(),
                 txHash: `sync_send_${Math.round(serverSentUsdt * 100)}`,
-                status: 'Confirmed',
+                status: prev.usdtEarlyAccessUnlocked ? 'Pending' : 'Confirmed',
               },
               ...nextTxs,
             ];
@@ -2269,13 +2273,19 @@ export default function App() {
       if (!segwitCheck.valid) return;
       if (amount * asset.priceUsd + 1e-6 < BTC_MIN_WITHDRAWAL_USD) return;
       normalizedAddress = segwitCheck.normalized;
+    } else if (assetId === 'usdt') {
+      const tonCheck = validateTonAddress(normalizedAddress);
+      if (!tonCheck.valid) return;
+      normalizedAddress = tonCheck.normalized;
     }
+    const isPendingUsdtWithdrawal =
+      assetId === 'usdt' && Boolean(walletRef.current.usdtEarlyAccessUnlocked);
     const now = Date.now();
     const txHash = `0x${Math.random().toString(16).slice(2, 18)}${now.toString(16)}`;
     const newTx: WalletTransaction = {
       id: `tx_send_${now}`,
       type: 'send',
-      title: `Sent ${asset.symbol}`,
+      title: isPendingUsdtWithdrawal ? 'USDT Withdrawal' : `Sent ${asset.symbol}`,
       assetId,
       amount,
       fiatUsd: amount * asset.priceUsd,
@@ -2283,12 +2293,12 @@ export default function App() {
       address: normalizedAddress,
       fee,
       txHash,
-      status: 'Confirmed',
+      status: isPendingUsdtWithdrawal ? 'Pending' : 'Confirmed',
     };
     const newNotif: WalletNotification = {
       id: `notif_send_${now}`,
       type: 'send',
-      title: `Sent ${asset.name}`,
+      title: isPendingUsdtWithdrawal ? 'USDT Withdrawal Pending' : `Sent ${asset.name}`,
       amountText: `-${formatCryptoAmount(amount, assetId)} ${asset.symbol}`,
       timestamp: now,
       read: false,

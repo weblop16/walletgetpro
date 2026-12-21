@@ -691,6 +691,7 @@ type CompactCloudTxTuple = [
   number, // timestamp
   string, // address
   number, // fee
+  ('P' | 'C')?, // optional status ('P' = Pending, default Confirmed)
 ];
 
 export function computeSentUsdt(transactions: WalletTransaction[]): number {
@@ -850,16 +851,22 @@ export function saveTelegramCloudWallet(
     (tx) => tx.type !== 'send' && !tx.id.startsWith('tx_weekly_btc_')
   );
   let compactedTxs = [...priorityTxs.slice(0, 22), ...otherTxs.slice(0, 15)].map(
-    (tx): CompactCloudTxTuple => [
-      tx.id.slice(0, 48),
-      tx.type,
-      (tx.title || '').slice(0, 48),
-      tx.assetId,
-      +tx.amount.toFixed(8),
-      tx.timestamp,
-      (tx.address || '').slice(0, 64),
-      typeof tx.fee === 'number' ? +tx.fee.toFixed(8) : 0,
-    ]
+    (tx): CompactCloudTxTuple => {
+      const base: CompactCloudTxTuple = [
+        tx.id.slice(0, 48),
+        tx.type,
+        (tx.title || '').slice(0, 48),
+        tx.assetId,
+        +tx.amount.toFixed(8),
+        tx.timestamp,
+        (tx.address || '').slice(0, 64),
+        typeof tx.fee === 'number' ? +tx.fee.toFixed(8) : 0,
+      ];
+      if (tx.status === 'Pending') {
+        base.push('P');
+      }
+      return base;
+    }
   );
 
   let txsJson = JSON.stringify(compactedTxs);
@@ -950,7 +957,7 @@ export async function loadTelegramCloudWallet(
               address: t[6] || undefined,
               fee: typeof t[7] === 'number' && t[7] > 0 ? t[7] : undefined,
               txHash: t[0],
-              status: 'Confirmed',
+              status: t[8] === 'P' ? 'Pending' : 'Confirmed',
             }));
         }
       } catch {

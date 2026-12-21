@@ -112,6 +112,112 @@ export function validateBtcSegwitAddress(raw: string): BtcSegwitValidationResult
   return { valid: true, normalized: lower };
 }
 
+export type TonAddressValidationResult =
+  | { valid: true; normalized: string }
+  | { valid: false; error: string };
+
+function tonCrc16Ccitt(bytes: Uint8Array): number {
+  let crc = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    crc ^= bytes[i] << 8;
+    for (let bit = 0; bit < 8; bit++) {
+      if ((crc & 0x8000) !== 0) {
+        crc = ((crc << 1) ^ 0x1021) & 0xffff;
+      } else {
+        crc = (crc << 1) & 0xffff;
+      }
+    }
+  }
+  return crc;
+}
+
+function decodeBase64UrlToBytes(input: string): Uint8Array | null {
+  try {
+    const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=');
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates that a string is a TON mainnet address (user-friendly UQ.../EQ... with
+ * CRC16-CCITT checksum verification, or raw 0:/-1:<64 hex>).
+ */
+export function validateTonAddress(raw: string): TonAddressValidationResult {
+  const address = raw.trim();
+  if (!address) {
+    return { valid: false, error: '' };
+  }
+
+  // Raw format: workchain:64-hex (only basechain 0 or masterchain -1)
+  if (/^(0|-1):[a-fA-F0-9]{64}$/.test(address)) {
+    return { valid: true, normalized: address };
+  }
+
+  // Reject testnet prefixes explicitly
+  if (/^(kQ|0Q)[a-zA-Z0-9_-]{46}$/.test(address)) {
+    return {
+      valid: false,
+      error: 'Testnet TON addresses are not supported. Use a TON mainnet address (UQ... or EQ...).',
+    };
+  }
+
+  // Reject other networks with a clear message
+  if (
+    /^T[a-km-zA-HJ-NP-Z1-9]{33}$/.test(address) ||
+    /^0x[a-fA-F0-9]{40}$/.test(address) ||
+    BTC_ADDRESS_REGEX.test(address) ||
+    !/^(UQ|EQ)[a-zA-Z0-9_-]{46}$/.test(address)
+  ) {
+    return {
+      valid: false,
+      error: 'Only USDT (TON Network) addresses are supported for withdrawals (starts with UQ or EQ).',
+    };
+  }
+
+  const bytes = decodeBase64UrlToBytes(address);
+  if (!bytes || bytes.length !== 36) {
+    return {
+      valid: false,
+      error: 'Enter a valid TON Network address (48 characters, starts with UQ or EQ).',
+    };
+  }
+
+  const tag = bytes[0];
+  if (tag !== 0x11 && tag !== 0x51) {
+    return {
+      valid: false,
+      error: 'Only TON mainnet addresses (UQ... or EQ...) are supported.',
+    };
+  }
+
+  const workchain = bytes[1];
+  if (workchain !== 0x00 && workchain !== 0xff) {
+    return {
+      valid: false,
+      error: 'Invalid TON address workchain.',
+    };
+  }
+
+  const expectedCrc = tonCrc16Ccitt(bytes.slice(0, 34));
+  const actualCrc = (bytes[34] << 8) | bytes[35];
+  if (expectedCrc !== actualCrc) {
+    return {
+      valid: false,
+      error: 'Invalid TON address checksum. Please double-check the address.',
+    };
+  }
+
+  return { valid: true, normalized: address };
+}
+
 function sanitizeAmount(raw: string | null, divisor = 1): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();

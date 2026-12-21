@@ -30,6 +30,7 @@ import {
   BTC_MIN_WITHDRAWAL_USD,
   parseCryptoQrPayload,
   validateBtcSegwitAddress,
+  validateTonAddress,
 } from '../utils/qrParser';
 import {
   canUseTelegramNativeQrScanner,
@@ -186,9 +187,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const useBotGramWallet = isGram && botWalletConfigured && Boolean(botWalletAddress);
   const effectiveFee = useBotGramWallet ? GRAM_GAS_RESERVE : asset.fee;
   const balance =
-    useBotGramWallet && botWalletBalance !== null
-      ? botWalletBalance
-      : balances[selectedAsset] ?? 0;
+    useBotGramWallet && botWalletBalance !== null ? botWalletBalance : balances[selectedAsset] ?? 0;
   const parsedAmount = parseFloat(amountInput);
   const numericAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
   const isBtc = selectedAsset === 'btc';
@@ -231,12 +230,21 @@ export const SendScreen: React.FC<SendScreenProps> = ({
 
   const trimmedAddress = toAddress.trim();
   const btcSegwitCheck = isBtc ? validateBtcSegwitAddress(trimmedAddress) : null;
+  const usdtTonCheck = isUsdt ? validateTonAddress(trimmedAddress) : null;
   const btcAddressError =
     isBtc && trimmedAddress.length > 0 && btcSegwitCheck && !btcSegwitCheck.valid
       ? btcSegwitCheck.error
       : '';
+  const usdtAddressError =
+    isUsdt && trimmedAddress.length > 0 && usdtTonCheck && !usdtTonCheck.valid
+      ? usdtTonCheck.error
+      : '';
   const resolvedAddress =
-    isBtc && btcSegwitCheck && btcSegwitCheck.valid ? btcSegwitCheck.normalized : trimmedAddress;
+    isBtc && btcSegwitCheck && btcSegwitCheck.valid
+      ? btcSegwitCheck.normalized
+      : isUsdt && usdtTonCheck && usdtTonCheck.valid
+      ? usdtTonCheck.normalized
+      : trimmedAddress;
 
   const btcMinFactor = Math.pow(10, asset.decimals);
   const btcMinAmount =
@@ -252,6 +260,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const hasInsufficient = numericAmount > 0 && totalRequired > balance + 1e-9;
   const isAddressValid = isBtc
     ? Boolean(btcSegwitCheck && btcSegwitCheck.valid)
+    : isUsdt
+    ? Boolean(usdtTonCheck && usdtTonCheck.valid)
     : trimmedAddress.length >= 8;
   const canContinue =
     isAddressValid &&
@@ -292,6 +302,14 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             ? 'Pasted valid SegWit address'
             : check.error || 'Only Bitcoin SegWit (bc1q...) addresses are supported'
         );
+      } else if (selectedAsset === 'usdt') {
+        const check = validateTonAddress(trimmed);
+        setToAddress(check.valid ? check.normalized : trimmed);
+        showNotice(
+          check.valid
+            ? 'Pasted valid USDT (TON Network) address'
+            : check.error || 'Only USDT (TON Network) addresses (UQ... or EQ...) are supported'
+        );
       } else {
         setToAddress(trimmed);
         showNotice('Pasted from your clipboard');
@@ -320,6 +338,18 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           error:
             check.error ||
             'Only Bitcoin Native SegWit (bc1q...) addresses are supported for withdrawals.',
+        };
+      }
+    }
+
+    if (targetAssetId === 'usdt') {
+      const check = validateTonAddress(address);
+      if (!check.valid) {
+        return {
+          accepted: false,
+          error:
+            check.error ||
+            'Only USDT (TON Network) addresses are supported for withdrawals (starts with UQ or EQ).',
         };
       }
     }
@@ -542,6 +572,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       setStep('form');
       return;
     }
+    if (isUsdt && (!usdtTonCheck || !usdtTonCheck.valid)) {
+      setStep('form');
+      return;
+    }
     if (transactionPinEnabled && pinInput !== savedPin) {
       setPinError('Incorrect 4-digit PIN. Try again.');
       return;
@@ -592,14 +626,25 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   };
 
   if (step === 'success') {
+    const isPendingUsdtWithdrawal = isUsdt && usdtEarlyAccessUnlocked;
     return (
       <div className="space-y-4 pb-8">
         <div className="bg-white dark:bg-[#151B26] rounded-[24px] p-6 text-center shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
-          <div className="w-14 h-14 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-8 h-8" />
+          <div
+            className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto ${
+              isPendingUsdtWithdrawal
+                ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+            }`}
+          >
+            {isPendingUsdtWithdrawal ? (
+              <Clock className="w-8 h-8" />
+            ) : (
+              <CheckCircle2 className="w-8 h-8" />
+            )}
           </div>
           <h2 className="mt-4 font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
-            Transfer sent
+            {isPendingUsdtWithdrawal ? 'Withdrawal pending' : 'Transfer sent'}
           </h2>
           <div className="mt-2 text-[30px] font-bold text-[#111827] dark:text-slate-100 tabular-nums">
             -{formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
@@ -610,9 +655,25 @@ export const SendScreen: React.FC<SendScreenProps> = ({
 
           <div className="mt-6 rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 text-left space-y-2.5 text-sm border border-black/[0.04] dark:border-white/[0.06]">
             <div className="flex justify-between gap-3">
+              <span className="text-[#6B7280] dark:text-slate-400">Status</span>
+              <span
+                className={`font-semibold ${
+                  isPendingUsdtWithdrawal
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {isPendingUsdtWithdrawal ? 'Pending' : 'Confirmed'}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">Network</span>
               <span className="font-medium text-[#111827] dark:text-slate-100">
-                {isBtc ? 'Bitcoin (SegWit)' : asset.network}
+                {isBtc
+                  ? 'Bitcoin (SegWit)'
+                  : isUsdt
+                  ? 'USDT (TON Network)'
+                  : asset.network}
               </span>
             </div>
             <div className="flex justify-between gap-3">
@@ -624,10 +685,17 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">Network fee</span>
               <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
-                {asset.fee} {asset.symbol}
+                {effectiveFee} {asset.symbol}
               </span>
             </div>
           </div>
+
+          {isPendingUsdtWithdrawal && (
+            <p className="mt-3 text-xs text-[#6B7280] dark:text-slate-400 leading-relaxed">
+              Your USDT withdrawal on the TON Network is now pending and visible in your transaction
+              activity.
+            </p>
+          )}
 
           <button
             type="button"
@@ -680,9 +748,21 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">Network</span>
               <span className="font-medium text-[#111827] dark:text-slate-100">
-                {isBtc ? 'Bitcoin (SegWit)' : asset.network}
+                {isBtc
+                  ? 'Bitcoin (SegWit)'
+                  : isUsdt
+                  ? 'USDT (TON Network)'
+                  : asset.network}
               </span>
             </div>
+            {isUsdt && usdtEarlyAccessUnlocked && (
+              <div className="flex justify-between gap-3">
+                <span className="text-[#6B7280] dark:text-slate-400">Status</span>
+                <span className="font-semibold text-amber-600 dark:text-amber-400">
+                  Pending after submit
+                </span>
+              </div>
+            )}
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">Amount</span>
               <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
@@ -854,6 +934,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   SegWit (bc1q...) only
                 </span>
               )}
+              {isUsdt && (
+                <span className="text-[11.5px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
+                  TON Network (UQ... / EQ...) only
+                </span>
+              )}
             </div>
             <div className="mt-1.5 flex items-center gap-2">
               <input
@@ -862,7 +947,13 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 type="text"
                 value={toAddress}
                 onChange={(e) => setToAddress(e.target.value)}
-                placeholder={isBtc ? 'bc1q... (SegWit address)' : 'Address'}
+                placeholder={
+                  isBtc
+                    ? 'bc1q... (SegWit address)'
+                    : isUsdt
+                    ? 'UQ... or EQ... (TON Network)'
+                    : 'Address'
+                }
                 className="flex-1 min-w-0 bg-transparent text-[15px] text-[#111827] dark:text-slate-100 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none font-mono"
               />
               <button
@@ -882,9 +973,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 Paste
               </button>
             </div>
-            {btcAddressError ? (
+            {btcAddressError || usdtAddressError ? (
               <div className="mt-2 text-xs font-medium text-red-600 dark:text-rose-400">
-                {btcAddressError}
+                {btcAddressError || usdtAddressError}
               </div>
             ) : statusNotice ? (
               <div className="mt-2 text-xs text-[#2393F8] dark:text-[#60B4FF] font-medium">
@@ -962,7 +1053,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   Early access active
                 </div>
                 <div className="text-emerald-700 dark:text-emerald-300/90 mt-0.5">
-                  USDT withdrawals are unlocked on your account.
+                  USDT withdrawals are unlocked (TON Network only). Submitted withdrawals appear as
+                  Pending in your transaction activity.
                 </div>
               </div>
             </div>
@@ -980,8 +1072,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   </div>
                   <div className="text-[#4B5563] dark:text-slate-300 mt-0.5">
                     {isUsdtOpeningSoon
-                      ? 'You qualified with 15+ referrals. Free withdrawals open soon — or deposit $50.00 in GRAM to your personal GRAM wallet to unlock now.'
-                      : 'Deposit $50.00 USD in GRAM to your personal GRAM wallet to unlock instant USDT withdrawals.'}
+                      ? 'You qualified with 15+ referrals. Free withdrawals open soon — or deposit $50.00 in GRAM to your personal GRAM wallet to unlock USDT (TON Network) withdrawals.'
+                      : 'Deposit $50.00 USD in GRAM to your personal GRAM wallet to unlock USDT (TON Network) withdrawals.'}
                   </div>
                 </div>
               </div>

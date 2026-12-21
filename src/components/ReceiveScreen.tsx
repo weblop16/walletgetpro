@@ -102,6 +102,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
   };
 
   const handleCopyAddress = async () => {
+    if (!displayAddress) return;
     const ok = await copyTextToClipboard(displayAddress);
     triggerHaptic(ok ? 'success' : 'warning');
     if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
@@ -124,6 +125,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
   };
 
   const handleShareDetails = async () => {
+    if (!displayAddress) return;
     triggerHaptic('light');
     const shareText = `${asset.name} (${asset.symbol}) Deposit\nNetwork: ${asset.network}\nAddress: ${displayAddress}\nMinimum deposit: ${asset.minDeposit} ${asset.symbol}`;
     const result = await shareViaTelegramOrBrowser('', shareText);
@@ -290,8 +292,9 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
           </div>
           <button
             type="button"
+            disabled={!displayAddress}
             onClick={() => void handleCopyAddress()}
-            className="w-10 h-10 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            className="w-10 h-10 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             aria-label="Copy wallet address"
           >
             {copied ? (
@@ -358,8 +361,9 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
       {/* Primary Share Action */}
       <button
         type="button"
+        disabled={!displayAddress}
         onClick={handleShareDetails}
-        className="w-full h-[52px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+        className="w-full h-[52px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
       >
         <Share2 className="w-4 h-4" />
         <span>Share deposit details</span>

@@ -61,7 +61,7 @@ export interface WalletTransaction {
   address?: string;
   fee?: number;
   txHash: string;
-  status: 'Confirmed';
+  status: 'Confirmed' | 'Pending';
 }
 
 export interface WalletNotification {

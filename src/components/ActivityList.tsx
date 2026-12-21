@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, ExternalLink, Gift, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Clock, Copy, ExternalLink, Gift, Users, X } from 'lucide-react';
 import { ASSETS, formatCryptoAmount, formatFiat } from '../data/assets';
 import { AssetConfig, AssetId, CurrencyCode, WalletTransaction } from '../types/wallet';
 import { copyTextToClipboard, triggerHaptic } from '../utils/telegram';
@@ -63,14 +63,18 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                 <div className="flex items-center gap-3 min-w-0">
                   <div
                     className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                      tx.type === 'bonus' || tx.type === 'referral'
+                      tx.status === 'Pending'
+                        ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                        : tx.type === 'bonus' || tx.type === 'referral'
                         ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                         : tx.type === 'receive'
                         ? 'bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF]'
                         : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-slate-300'
                     }`}
                   >
-                    {tx.type === 'bonus' ? (
+                    {tx.status === 'Pending' ? (
+                      <Clock className="w-5 h-5" />
+                    ) : tx.type === 'bonus' ? (
                       <Gift className="w-5 h-5" />
                     ) : tx.type === 'referral' ? (
                       <Users className="w-5 h-5" />
@@ -86,6 +90,14 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                     </div>
                     <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 tabular-nums">
                       {timeStr} · {dateStr}
+                      {tx.status === 'Pending' && (
+                        <>
+                          {' · '}
+                          <span className="font-semibold text-amber-600 dark:text-amber-400">
+                            Pending
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -149,14 +161,22 @@ export const ActivityList: React.FC<ActivityListProps> = ({
             <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 space-y-2.5 text-sm border border-black/[0.04] dark:border-white/[0.06]">
               <div className="flex justify-between">
                 <span className="text-[#6B7280] dark:text-slate-400">Status</span>
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                <span
+                  className={`font-semibold ${
+                    selectedTx.status === 'Pending'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                  }`}
+                >
                   {selectedTx.status}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#6B7280] dark:text-slate-400">Network</span>
                 <span className="font-medium text-[#111827] dark:text-slate-100">
-                  {assetsMap[selectedTx.assetId].network}
+                  {selectedTx.assetId === 'usdt'
+                    ? 'USDT (TON Network)'
+                    : assetsMap[selectedTx.assetId].network}
                 </span>
               </div>
               {selectedTx.address && (
@@ -202,6 +222,17 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                 </div>
               </div>
             </div>
+
+            {selectedTx.status === 'Pending' && (
+              <div className="rounded-2xl bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-400/25 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2 leading-snug">
+                <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                <span>
+                  {selectedTx.assetId === 'usdt'
+                    ? 'Your USDT withdrawal is pending processing on the TON Network.'
+                    : 'This transaction is currently pending confirmation.'}
+                </span>
+              </div>
+            )}
 
             {selectedTx.id.startsWith('tx_gram_dep_') &&
               /^[a-fA-F0-9]{64}$/.test(selectedTx.txHash) && (
