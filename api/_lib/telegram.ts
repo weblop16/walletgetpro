@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { getUserGramDepositAddress, isGramWalletMasterConfigured } from './gramWallet.js';
 
 export interface TelegramVerifiedUser {
   id: number;
@@ -41,6 +42,7 @@ export interface TelegramUserRecord {
   gramBalance?: number;
   btcBalance?: number;
   ethBalance?: number;
+  gramDepositAddress?: string;
   adminAdjustedAt?: number;
 }
 
@@ -3977,6 +3979,7 @@ export interface AdminUserSummary {
   usdtBalance: number;
   btcBalance: number;
   hasWallet: boolean;
+  gramDepositAddress?: string;
   adminAdjustedAt?: number;
   updatedAt: number;
 }
@@ -3990,6 +3993,7 @@ export interface AdminDashboardData {
     weeklyReferrals: number;
     storageMode: 'upstash_redis' | 'local_file';
     weekId: string;
+    gramWalletsConfigured: boolean;
   };
 }
 
@@ -4257,6 +4261,7 @@ function buildAdminUserSummary(
     usdtBalance: +computedUsdt.toFixed(2),
     btcBalance: +computedBtc.toFixed(8),
     hasWallet: Boolean(user.hasWallet || (user.welcomeBonusAmount && user.welcomeBonusAmount > 0)),
+    gramDepositAddress: getUserGramDepositAddress(user.telegramId),
     adminAdjustedAt: user.adminAdjustedAt,
     updatedAt: user.updatedAt || user.joinedAt || 0,
   };
@@ -4358,6 +4363,7 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
         weeklyReferrals,
         storageMode: 'upstash_redis',
         weekId: currentWeek.weekId,
+        gramWalletsConfigured: isGramWalletMasterConfigured(),
       },
     };
   }
@@ -4413,6 +4419,7 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
       weeklyReferrals,
       storageMode: 'local_file',
       weekId: currentWeek.weekId,
+      gramWalletsConfigured: isGramWalletMasterConfigured(),
     },
   };
 }

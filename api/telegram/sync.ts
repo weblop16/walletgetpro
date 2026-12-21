@@ -16,6 +16,7 @@ import {
   signSyncStateToken,
   verifyTelegramInitData,
 } from '../_lib/telegram.js';
+import { getUserGramDepositAddress } from '../_lib/gramWallet.js';
 
 export default async function handler(
   req: IncomingMessage & { body?: unknown },
@@ -174,7 +175,10 @@ export default async function handler(
   sendJson(res, 200, {
     ok: true,
     configured: true,
-    profile: latestProfile,
+    profile: {
+      ...latestProfile,
+      gramDepositAddress: getUserGramDepositAddress(latestProfile.telegramId),
+    },
     invitedFriends: outcome.invitedFriends,
     newlyClaimed: outcome.claimResult.claimed,
     referrerName: outcome.claimResult.referrerName,

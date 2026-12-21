@@ -1,6 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, CheckCircle2, ChevronDown, ChevronUp, Clock, Gift, Lock, ScanLine } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Gift,
+  Lock,
+  RefreshCw,
+  ScanLine,
+  Wallet,
+  Zap,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import {
+  useTonAddress,
+  useTonConnectModal,
+  useTonConnectUI,
+  useTonWallet,
+} from '@tonconnect/ui-react';
 import { ASSET_ORDER, ASSETS, formatCryptoAmount, formatFiat } from '../data/assets';
 import { AssetConfig, AssetId, CurrencyCode } from '../types/wallet';
 import { AssetIcon } from './AssetIcons';
@@ -12,9 +31,18 @@ import {
 } from '../utils/qrParser';
 import {
   canUseTelegramNativeQrScanner,
+  getTelegramInitData,
   scanQrWithTelegram,
   triggerHaptic,
 } from '../utils/telegram';
+import {
+  fetchMyGramWallet,
+  payEarlyAccessFromMyGramWallet,
+  withdrawMyGramWallet,
+} from '../services/telegramReferralService';
+
+const USDT_EARLY_ACCESS_USD = 50;
+const GRAM_GAS_RESERVE = 0.012;
 
 interface SendScreenProps {
   initialAssetId: AssetId;
@@ -22,11 +50,21 @@ interface SendScreenProps {
   balances: Record<AssetId, number>;
   currency: CurrencyCode;
   invitedFriendsCount: number;
+  usdtEarlyAccessUnlocked?: boolean;
+  gramDepositAddress?: string;
   transactionPinEnabled: boolean;
   savedPin: string;
   showBackButton?: boolean;
   onBack: () => void;
   onInviteFriends: () => void;
+  onUnlockUsdtEarlyAccess?: (payload: {
+    method: 'ton_connect' | 'in_app' | 'bot_wallet';
+    amountGram: number;
+    fiatUsd: number;
+    toAddress: string;
+    txBoc?: string;
+    fromAddress?: string;
+  }) => void;
   onExecuteSend: (payload: {
     assetId: AssetId;
     toAddress: string;
@@ -41,13 +79,21 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   balances,
   currency,
   invitedFriendsCount,
+  usdtEarlyAccessUnlocked = false,
+  gramDepositAddress,
   transactionPinEnabled,
   savedPin,
   showBackButton = true,
   onBack,
   onInviteFriends,
+  onUnlockUsdtEarlyAccess,
   onExecuteSend,
 }) => {
+  const [tonConnectUI] = useTonConnectUI();
+  const { open: openTonConnectModal } = useTonConnectModal();
+  const tonWallet = useTonWallet();
+  const tonAddress = useTonAddress(true);
+
   const [selectedAsset, setSelectedAsset] = useState<AssetId>(initialAssetId);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [toAddress, setToAddress] = useState('');
@@ -55,14 +101,55 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const [step, setStep] = useState<'form' | 'confirm' | 'success'>('form');
   const [isSending, setIsSending] = useState(false);
   const [showAlmostThereSheet, setShowAlmostThereSheet] = useState(false);
-  const [showOpenSoonSheet, setShowOpenSoonSheet] = useState(false);
+  const [showEarlyAccessSheet, setShowEarlyAccessSheet] = useState(false);
+  const [isPayingEarlyAccess, setIsPayingEarlyAccess] = useState(false);
+  const [earlyAccessError, setEarlyAccessError] = useState('');
+  const [earlyAccessPinInput, setEarlyAccessPinInput] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [statusNotice, setStatusNotice] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [botWalletAddress, setBotWalletAddress] = useState(gramDepositAddress || '');
+  const [botWalletBalance, setBotWalletBalance] = useState<number | null>(null);
+  const [botWalletConfigured, setBotWalletConfigured] = useState(Boolean(gramDepositAddress));
+  const [loadingBotWallet, setLoadingBotWallet] = useState(false);
+  const [isGramMax, setIsGramMax] = useState(false);
+  const [isBroadcastingGram, setIsBroadcastingGram] = useState(false);
+  const [gramSendError, setGramSendError] = useState('');
   const sendTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (gramDepositAddress) {
+      setBotWalletAddress(gramDepositAddress);
+      setBotWalletConfigured(true);
+    }
+  }, [gramDepositAddress]);
+
+  const refreshBotGramWallet = async () => {
+    const initData = getTelegramInitData();
+    if (!initData) return;
+    setLoadingBotWallet(true);
+    try {
+      const info = await fetchMyGramWallet(initData);
+      if (info.ok) {
+        setBotWalletConfigured(Boolean(info.configured));
+        if (info.address) setBotWalletAddress(info.address);
+        if (info.configured) {
+          setBotWalletBalance(typeof info.balanceTon === 'number' ? info.balanceTon : 0);
+        }
+      }
+    } finally {
+      setLoadingBotWallet(false);
+    }
+  };
+
+  useEffect(() => {
+    if (selectedAsset === 'gram' || showEarlyAccessSheet) {
+      void refreshBotGramWallet();
+    }
+  }, [selectedAsset, showEarlyAccessSheet]);
 
   useEffect(() => {
     return () => {
@@ -78,13 +165,39 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   };
 
   const asset = assetsMap[selectedAsset];
-  const balance = balances[selectedAsset] ?? 0;
+  const isGram = selectedAsset === 'gram';
+  const useBotGramWallet = isGram && botWalletConfigured && Boolean(botWalletAddress);
+  const effectiveFee = useBotGramWallet ? GRAM_GAS_RESERVE : asset.fee;
+  const balance =
+    useBotGramWallet && botWalletBalance !== null
+      ? botWalletBalance
+      : balances[selectedAsset] ?? 0;
   const parsedAmount = parseFloat(amountInput);
   const numericAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
   const isBtc = selectedAsset === 'btc';
+  const isUsdt = selectedAsset === 'usdt';
   const remainingFriends = Math.max(0, 15 - invitedFriendsCount);
-  const isUsdtBonusLocked = selectedAsset === 'usdt' && remainingFriends > 0;
-  const isUsdtOpeningSoon = selectedAsset === 'usdt' && remainingFriends === 0;
+  const isUsdtBonusLocked = isUsdt && !usdtEarlyAccessUnlocked && remainingFriends > 0;
+  const isUsdtOpeningSoon = isUsdt && !usdtEarlyAccessUnlocked && remainingFriends === 0;
+
+  const gramAsset = assetsMap.gram;
+  const gramBalance = balances.gram ?? 0;
+  const shortBotWalletAddress =
+    botWalletAddress && botWalletAddress.length > 14
+      ? `${botWalletAddress.slice(0, 6)}...${botWalletAddress.slice(-4)}`
+      : botWalletAddress;
+  const earlyAccessGramAmount =
+    gramAsset.priceUsd > 0
+      ? Math.ceil((USDT_EARLY_ACCESS_USD / gramAsset.priceUsd) * 10000) / 10000
+      : 0;
+  const earlyAccessNanotons =
+    earlyAccessGramAmount > 0 ? BigInt(Math.ceil(earlyAccessGramAmount * 1e9)).toString() : '0';
+  const hasEnoughInAppGram = earlyAccessGramAmount > 0 && gramBalance + 1e-9 >= earlyAccessGramAmount;
+  const shortTonAddress =
+    tonAddress && tonAddress.length > 14
+      ? `${tonAddress.slice(0, 6)}...${tonAddress.slice(-4)}`
+      : tonAddress;
+  const isTonTestnet = tonWallet?.account?.chain === '-3';
 
   const trimmedAddress = toAddress.trim();
   const btcSegwitCheck = isBtc ? validateBtcSegwitAddress(trimmedAddress) : null;
@@ -105,7 +218,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     isBtc && numericAmount > 0 && usdValue + 1e-6 < BTC_MIN_WITHDRAWAL_USD;
 
   const totalRequired =
-    isUsdtBonusLocked || isUsdtOpeningSoon ? numericAmount : numericAmount + asset.fee;
+    isUsdtBonusLocked || isUsdtOpeningSoon ? numericAmount : numericAmount + effectiveFee;
   const hasInsufficient = numericAmount > 0 && totalRequired > balance + 1e-9;
   const isAddressValid = isBtc
     ? Boolean(btcSegwitCheck && btcSegwitCheck.valid)
@@ -121,6 +234,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     setSelectedAsset(id);
     setDropdownOpen(false);
     setAmountInput('');
+    setIsGramMax(false);
+    setGramSendError('');
     setStatusNotice('');
   };
 
@@ -219,23 +334,153 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     if (isUsdtBonusLocked || isUsdtOpeningSoon) {
       const formatted = Number(balance.toFixed(asset.decimals)).toString();
       setAmountInput(formatted);
+      setIsGramMax(false);
       setStatusNotice('');
       return;
     }
-    const maxSpendable = Math.max(0, balance - asset.fee);
+    const maxSpendable = Math.max(0, balance - effectiveFee);
     if (maxSpendable <= 0) {
       setAmountInput('0');
-      setStatusNotice(`Balance is below network fee (${asset.fee} ${asset.symbol})`);
+      setIsGramMax(false);
+      setStatusNotice(`Balance is below network fee (${effectiveFee} ${asset.symbol})`);
       return;
     }
     const formatted = Number(maxSpendable.toFixed(asset.decimals)).toString();
     setAmountInput(formatted);
+    setIsGramMax(useBotGramWallet);
     setStatusNotice('');
+  };
+
+  const handleOpenEarlyAccess = () => {
+    setEarlyAccessError('');
+    setEarlyAccessPinInput('');
+    setShowEarlyAccessSheet(true);
+  };
+
+  const handlePayEarlyAccessWithTonConnect = async () => {
+    if (!onUnlockUsdtEarlyAccess) return;
+    if (!tonWallet || !tonAddress) {
+      setEarlyAccessError('');
+      try {
+        await openTonConnectModal();
+      } catch {
+        setEarlyAccessError('Could not open wallet selector. Please try again.');
+      }
+      return;
+    }
+    if (earlyAccessNanotons === '0' || !gramAsset.address) {
+      setEarlyAccessError('Unable to calculate the GRAM payment amount right now.');
+      return;
+    }
+
+    setEarlyAccessError('');
+    setIsPayingEarlyAccess(true);
+    triggerHaptic('light');
+    try {
+      const result = await tonConnectUI.sendTransaction({
+        validUntil: Math.floor(Date.now() / 1000) + 300,
+        messages: [
+          {
+            address: gramAsset.address,
+            amount: earlyAccessNanotons,
+          },
+        ],
+      });
+      if (!result?.boc) {
+        setEarlyAccessError('Transaction was not confirmed by your wallet.');
+        return;
+      }
+      onUnlockUsdtEarlyAccess({
+        method: 'ton_connect',
+        amountGram: earlyAccessGramAmount,
+        fiatUsd: USDT_EARLY_ACCESS_USD,
+        toAddress: gramAsset.address,
+        txBoc: result.boc,
+        fromAddress: tonAddress,
+      });
+      triggerHaptic('success');
+      setShowEarlyAccessSheet(false);
+      showNotice('USDT withdrawal early access unlocked!');
+    } catch (err) {
+      triggerHaptic('warning');
+      const message = err instanceof Error ? err.message.toLowerCase() : '';
+      if (message.includes('reject') || message.includes('cancel') || message.includes('abort')) {
+        setEarlyAccessError('Transaction cancelled in your connected wallet.');
+      } else {
+        setEarlyAccessError(
+          `Could not complete transaction. Ensure your connected wallet has at least ~${formatCryptoAmount(earlyAccessGramAmount, 'gram')} GRAM plus network fee.`
+        );
+      }
+    } finally {
+      setIsPayingEarlyAccess(false);
+    }
+  };
+
+  const handlePayEarlyAccessInApp = () => {
+    if (!onUnlockUsdtEarlyAccess) return;
+    if (!hasEnoughInAppGram) {
+      setEarlyAccessError(
+        `Insufficient in-app GRAM balance. Need ${formatCryptoAmount(earlyAccessGramAmount, 'gram')} GRAM ($50.00 USD).`
+      );
+      return;
+    }
+    if (transactionPinEnabled && earlyAccessPinInput !== savedPin) {
+      setEarlyAccessError('Incorrect 4-digit PIN. Try again.');
+      return;
+    }
+    setEarlyAccessError('');
+    onUnlockUsdtEarlyAccess({
+      method: 'in_app',
+      amountGram: earlyAccessGramAmount,
+      fiatUsd: USDT_EARLY_ACCESS_USD,
+      toAddress: gramAsset.address,
+    });
+    triggerHaptic('success');
+    setShowEarlyAccessSheet(false);
+    setEarlyAccessPinInput('');
+    showNotice('USDT withdrawal early access unlocked!');
+  };
+
+  const handlePayEarlyAccessFromBotWallet = async () => {
+    if (!onUnlockUsdtEarlyAccess) return;
+    const initData = getTelegramInitData();
+    if (!initData) {
+      setEarlyAccessError('Open inside Telegram to pay from your personal bot GRAM wallet.');
+      return;
+    }
+    setEarlyAccessError('');
+    setIsPayingEarlyAccess(true);
+    triggerHaptic('light');
+    try {
+      const res = await payEarlyAccessFromMyGramWallet(initData);
+      if (!res.ok) {
+        triggerHaptic('warning');
+        setEarlyAccessError(
+          res.error ||
+            `Could not deduct GRAM from your bot wallet. Deposit at least ~${formatCryptoAmount(earlyAccessGramAmount, 'gram')} GRAM plus gas.`
+        );
+        return;
+      }
+      onUnlockUsdtEarlyAccess({
+        method: 'bot_wallet',
+        amountGram: res.amountTon ?? earlyAccessGramAmount,
+        fiatUsd: res.fiatUsd ?? USDT_EARLY_ACCESS_USD,
+        toAddress: res.toAddress || gramAsset.address,
+        fromAddress: res.fromAddress || botWalletAddress,
+        txBoc: typeof res.seqno === 'number' ? `ton:seqno:${res.seqno}` : undefined,
+      });
+      triggerHaptic('success');
+      setShowEarlyAccessSheet(false);
+      showNotice('USDT withdrawal early access unlocked!');
+      void refreshBotGramWallet();
+    } finally {
+      setIsPayingEarlyAccess(false);
+    }
   };
 
   const handleContinueClick = () => {
     if (isUsdtOpeningSoon) {
-      setShowOpenSoonSheet(true);
+      handleOpenEarlyAccess();
       return;
     }
     if (!canContinue) return;
@@ -247,10 +492,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       }, 1100);
       return;
     }
+    setGramSendError('');
     setStep('confirm');
   };
 
-  const handleConfirmSend = () => {
+  const handleConfirmSend = async () => {
     if (isBtc && (!btcSegwitCheck || !btcSegwitCheck.valid || isBelowBtcMinimum)) {
       setStep('form');
       return;
@@ -259,6 +505,42 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       setPinError('Incorrect 4-digit PIN. Try again.');
       return;
     }
+
+    if (useBotGramWallet) {
+      const initData = getTelegramInitData();
+      if (!initData) {
+        setGramSendError('Open inside Telegram to withdraw from your personal GRAM wallet.');
+        return;
+      }
+      setGramSendError('');
+      setIsBroadcastingGram(true);
+      try {
+        const res = await withdrawMyGramWallet({
+          initData,
+          toAddress: resolvedAddress,
+          amountTon: isGramMax ? undefined : numericAmount,
+          sendMax: isGramMax,
+        });
+        if (!res.ok) {
+          triggerHaptic('error');
+          setGramSendError(res.error || 'Could not broadcast GRAM withdrawal.');
+          return;
+        }
+        triggerHaptic('success');
+        onExecuteSend({
+          assetId: selectedAsset,
+          toAddress: res.toAddress || resolvedAddress,
+          amount: res.amountTon ?? numericAmount,
+          fee: effectiveFee,
+        });
+        void refreshBotGramWallet();
+        setStep('success');
+      } finally {
+        setIsBroadcastingGram(false);
+      }
+      return;
+    }
+
     onExecuteSend({
       assetId: selectedAsset,
       toAddress: resolvedAddress,
@@ -369,7 +651,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">Network fee</span>
               <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
-                ~{asset.fee} {asset.symbol}
+                ~{effectiveFee} {asset.symbol}
               </span>
             </div>
             <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] flex justify-between gap-3 font-semibold">
@@ -379,6 +661,12 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               </span>
             </div>
           </div>
+
+          {gramSendError && (
+            <div className="rounded-xl bg-red-50 dark:bg-rose-500/12 border border-red-200 dark:border-rose-500/25 px-3 py-2 text-xs font-medium text-red-700 dark:text-rose-300">
+              {gramSendError}
+            </div>
+          )}
 
           {transactionPinEnabled && (
             <div className="space-y-1.5">
@@ -405,17 +693,19 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           <div className="flex gap-2.5">
             <button
               type="button"
+              disabled={isBroadcastingGram}
               onClick={() => setStep('form')}
-              className="flex-1 h-12 rounded-[14px] bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 font-semibold text-[15px] transition-colors cursor-pointer"
+              className="flex-1 h-12 rounded-[14px] bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 font-semibold text-[15px] transition-colors cursor-pointer disabled:opacity-50"
             >
               Edit
             </button>
             <button
               type="button"
-              onClick={handleConfirmSend}
-              className="flex-[2] h-12 rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] text-white font-semibold text-[15px] transition-colors cursor-pointer"
+              disabled={isBroadcastingGram}
+              onClick={() => void handleConfirmSend()}
+              className="flex-[2] h-12 rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] disabled:opacity-60 text-white font-semibold text-[15px] transition-colors cursor-pointer"
             >
-              Confirm &amp; Send
+              {isBroadcastingGram ? 'Broadcasting…' : 'Confirm & Send'}
             </button>
           </div>
         </div>
@@ -488,6 +778,30 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </AnimatePresence>
           </div>
 
+          {useBotGramWallet && (
+            <div className="rounded-[18px] bg-[#F0F7FF] dark:bg-[#2393F8]/10 border border-[#2393F8]/20 dark:border-[#2393F8]/25 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[12px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
+                  Personal Bot GRAM Wallet
+                </div>
+                <div className="text-[12.5px] font-mono text-[#111827] dark:text-slate-200 truncate">
+                  {shortBotWalletAddress}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={loadingBotWallet}
+                onClick={() => void refreshBotGramWallet()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-white/[0.08] text-[12px] font-semibold text-[#111827] dark:text-slate-100 cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingBotWallet ? 'animate-spin' : ''}`} />
+                <span className="tabular-nums">
+                  {botWalletBalance !== null ? `${botWalletBalance.toFixed(4)} GRAM` : 'Sync'}
+                </span>
+              </button>
+            </div>
+          )}
+
           {/* To Address Input */}
           <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
             <div className="flex items-center justify-between gap-2">
@@ -551,7 +865,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 step="any"
                 min="0"
                 value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
+                onChange={(e) => {
+                  setAmountInput(e.target.value);
+                  setIsGramMax(false);
+                }}
                 placeholder="0.00"
                 className="flex-1 min-w-0 bg-transparent text-[28px] font-bold text-[#111827] dark:text-slate-100 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-600 focus:outline-none tabular-nums"
               />
@@ -583,7 +900,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             )}
             {hasInsufficient && (
               <div className="mt-2 text-xs font-medium text-red-600 dark:text-rose-400">
-                Insufficient {asset.symbol} balance (including {asset.fee} {asset.symbol} fee).
+                Insufficient {asset.symbol} balance (including {effectiveFee} {asset.symbol} fee).
               </div>
             )}
           </div>
@@ -592,21 +909,66 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           <div className="px-1 flex items-center justify-between text-[13.5px] text-[#6B7280] dark:text-slate-400">
             <span>Network fee</span>
             <span className="font-medium text-[#111827] dark:text-slate-200 tabular-nums">
-              ~{asset.fee} {asset.symbol}
+              ~{effectiveFee} {asset.symbol}
             </span>
           </div>
 
-          {isUsdtOpeningSoon && (
-            <div className="rounded-[18px] bg-[#EBF5FF] dark:bg-[#2393F8]/12 border border-[#2393F8]/20 dark:border-[#2393F8]/30 px-4 py-3 flex items-start gap-3">
-              <Clock className="w-5 h-5 text-[#2393F8] dark:text-[#60B4FF] shrink-0 mt-0.5" />
+          {isUsdt && usdtEarlyAccessUnlocked && (
+            <div className="rounded-[18px] bg-emerald-50 dark:bg-emerald-500/12 border border-emerald-200 dark:border-emerald-500/25 px-4 py-3 flex items-center gap-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <div className="text-[13px] leading-snug">
-                <div className="font-semibold text-[#111827] dark:text-slate-100">
-                  USDT withdrawal opening soon
+                <div className="font-semibold text-emerald-900 dark:text-emerald-200">
+                  Early access active
                 </div>
-                <div className="text-[#4B5563] dark:text-slate-300 mt-0.5">
-                  You&apos;ve reached 15 referrals and qualified. USDT withdrawals will open soon.
+                <div className="text-emerald-700 dark:text-emerald-300/90 mt-0.5">
+                  USDT withdrawals are unlocked on your account.
                 </div>
               </div>
+            </div>
+          )}
+
+          {isUsdt && !usdtEarlyAccessUnlocked && (
+            <div className="rounded-[18px] bg-[#EBF5FF] dark:bg-[#2393F8]/12 border border-[#2393F8]/20 dark:border-[#2393F8]/30 p-4 space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#2393F8]/15 dark:bg-[#2393F8]/20 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center shrink-0">
+                  <Zap className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 text-[13px] leading-snug">
+                  <div className="font-semibold text-[#111827] dark:text-slate-100">
+                    USDT Withdrawal Early Access
+                  </div>
+                  <div className="text-[#4B5563] dark:text-slate-300 mt-0.5">
+                    {isUsdtOpeningSoon
+                      ? 'You qualified with 15+ referrals. Free withdrawals open soon — or unlock instant access now for $50.00 in GRAM.'
+                      : 'Unlock instant USDT withdrawals now for $50.00 USD in GRAM deducted from your connected wallet.'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[12px] pt-2 border-t border-[#2393F8]/15 dark:border-[#2393F8]/25">
+                <span className="text-[#4B5563] dark:text-slate-300 tabular-nums">
+                  Fee: <strong className="text-[#111827] dark:text-slate-100">$50.00</strong> (~
+                  {formatCryptoAmount(earlyAccessGramAmount, 'gram')} GRAM)
+                </span>
+                <span
+                  className={
+                    tonAddress
+                      ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                      : 'text-[#6B7280] dark:text-slate-400'
+                  }
+                >
+                  {tonAddress ? `Connected: ${shortTonAddress}` : 'Wallet not connected'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleOpenEarlyAccess}
+                className="w-full h-10 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>Unlock Early Access · $50 in GRAM</span>
+              </button>
             </div>
           )}
 
@@ -628,7 +990,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             {isUsdtOpeningSoon ? (
               <>
                 <Clock className="w-4 h-4" />
-                <span>Opening soon</span>
+                <span>Opening soon · Get Early Access</span>
               </>
             ) : isSending ? (
               'Sending...'
@@ -686,6 +1048,18 @@ export const SendScreen: React.FC<SendScreenProps> = ({
 
                     <button
                       type="button"
+                      onClick={() => {
+                        setShowAlmostThereSheet(false);
+                        handleOpenEarlyAccess();
+                      }}
+                      className="w-full h-[46px] rounded-[14px] bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] font-semibold text-[14.5px] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      <Zap className="w-4 h-4" />
+                      <span>Unlock Early Access · $50 in GRAM</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setShowAlmostThereSheet(false)}
                       className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
                     >
@@ -697,16 +1071,18 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             )}
           </AnimatePresence>
 
-          {/* Opening Soon Bottom Sheet (when 15+ referrals reached) */}
+          {/* Early Access Payment Bottom Sheet */}
           <AnimatePresence>
-            {showOpenSoonSheet && (
+            {showEarlyAccessSheet && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
                 className="fixed inset-0 z-50 bg-black/35 dark:bg-black/65 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
-                onClick={() => setShowOpenSoonSheet(false)}
+                onClick={() => {
+                  if (!isPayingEarlyAccess) setShowEarlyAccessSheet(false);
+                }}
               >
                 <motion.div
                   initial={{ y: '100%' }}
@@ -714,30 +1090,146 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   exit={{ y: '100%' }}
                   transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md bg-white dark:bg-[#151B26] border-t sm:border border-transparent dark:border-white/[0.08] rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 shadow-2xl text-center"
+                  className="w-full max-w-md bg-white dark:bg-[#151B26] border-t sm:border border-transparent dark:border-white/[0.08] rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 shadow-2xl"
                 >
                   <div className="w-10 h-1 bg-slate-200 dark:bg-white/15 rounded-full mx-auto mb-5" />
 
                   <div className="w-14 h-14 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center mx-auto">
-                    <Clock className="w-7 h-7" />
+                    <Zap className="w-7 h-7" />
                   </div>
 
-                  <h3 className="mt-4 font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
-                    Opening soon
+                  <h3 className="mt-4 font-display text-[21px] font-bold text-[#111827] dark:text-slate-100 text-center">
+                    USDT Withdrawal Early Access
                   </h3>
 
-                  <p className="mt-2.5 text-[15px] text-[#6B7280] dark:text-slate-400 leading-relaxed max-w-[320px] mx-auto">
-                    You&apos;ve reached 15 referrals! USDT withdrawal is qualified and will be open
-                    soon.
+                  <p className="mt-2 text-[14px] text-[#6B7280] dark:text-slate-400 leading-relaxed text-center max-w-[330px] mx-auto">
+                    Pay <strong className="text-[#111827] dark:text-slate-100">$50.00 USD</strong> worth of GRAM from your connected wallet to unlock USDT withdrawals immediately.
                   </p>
 
-                  <div className="mt-6 space-y-2.5">
+                  <div className="mt-5 rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 space-y-2.5 text-[13.5px] border border-black/[0.04] dark:border-white/[0.06]">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[#6B7280] dark:text-slate-400">Early access fee</span>
+                      <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
+                        $50.00 USD
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[#6B7280] dark:text-slate-400">Amount in GRAM</span>
+                      <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
+                        ~{formatCryptoAmount(earlyAccessGramAmount, 'gram')} GRAM
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[#6B7280] dark:text-slate-400">Connected wallet</span>
+                      <span className="font-mono text-xs text-[#111827] dark:text-slate-100">
+                        {tonAddress ? shortTonAddress : 'Not connected'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[#6B7280] dark:text-slate-400">In-app GRAM balance</span>
+                      <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
+                        {formatCryptoAmount(gramBalance, 'gram')} GRAM
+                      </span>
+                    </div>
+                    {botWalletConfigured && botWalletAddress && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-[#6B7280] dark:text-slate-400">My Bot GRAM wallet</span>
+                        <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
+                          {botWalletBalance !== null
+                            ? `${botWalletBalance.toFixed(4)} GRAM`
+                            : shortBotWalletAddress}
+                        </span>
+                      </div>
+                    )}
+                    <div className="pt-2 border-t border-black/[0.05] dark:border-white/[0.07] flex justify-between gap-3">
+                      <span className="text-[#6B7280] dark:text-slate-400">Recipient</span>
+                      <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[180px]">
+                        {gramAsset.address}
+                      </span>
+                    </div>
+                  </div>
+
+                  {isTonTestnet && (
+                    <div className="mt-3 rounded-xl bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-500/25 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                      Your connected wallet is on Testnet. Switch to Mainnet before paying.
+                    </div>
+                  )}
+
+                  {hasEnoughInAppGram && transactionPinEnabled && (
+                    <div className="mt-3 space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-xs font-medium text-[#6B7280] dark:text-slate-400">
+                        <Lock className="w-3.5 h-3.5" />
+                        4-digit PIN (for in-app balance payment)
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={earlyAccessPinInput}
+                        onChange={(e) => {
+                          setEarlyAccessPinInput(e.target.value.replace(/\D/g, ''));
+                          setEarlyAccessError('');
+                        }}
+                        placeholder="••••"
+                        className="w-full h-10 px-3.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-[#F8FAFC] dark:bg-[#0D121B] text-[#111827] dark:text-slate-100 text-center tracking-[0.5em] text-base font-mono focus:outline-none focus:ring-2 focus:ring-[#2393F8]"
+                      />
+                    </div>
+                  )}
+
+                  {earlyAccessError && (
+                    <div className="mt-3 rounded-xl bg-red-50 dark:bg-rose-500/12 border border-red-200 dark:border-rose-500/25 px-3 py-2 text-xs font-medium text-red-700 dark:text-rose-300">
+                      {earlyAccessError}
+                    </div>
+                  )}
+
+                  <div className="mt-5 space-y-2.5">
                     <button
                       type="button"
-                      onClick={() => setShowOpenSoonSheet(false)}
-                      className="w-full h-[50px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all cursor-pointer"
+                      disabled={isPayingEarlyAccess}
+                      onClick={() => void handlePayEarlyAccessWithTonConnect()}
+                      className="w-full h-[50px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] disabled:opacity-60 active:scale-[0.99] text-white font-semibold text-[15.5px] inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
                     >
-                      Got it
+                      <Wallet className="w-4 h-4" />
+                      <span>
+                        {isPayingEarlyAccess
+                          ? 'Confirm in wallet...'
+                          : tonAddress
+                          ? `Pay ~${formatCryptoAmount(earlyAccessGramAmount, 'gram')} GRAM ($50)`
+                          : 'Connect Wallet to Pay'}
+                      </span>
+                    </button>
+
+                    {botWalletConfigured && botWalletAddress && (
+                      <button
+                        type="button"
+                        disabled={isPayingEarlyAccess}
+                        onClick={() => void handlePayEarlyAccessFromBotWallet()}
+                        className="w-full h-[46px] rounded-[14px] bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 disabled:opacity-60 text-[#2393F8] dark:text-[#60B4FF] font-semibold text-[14.5px] transition-all cursor-pointer"
+                      >
+                        {isPayingEarlyAccess
+                          ? 'Processing…'
+                          : 'Pay from My Bot GRAM Wallet'}
+                      </button>
+                    )}
+
+                    {hasEnoughInAppGram && (
+                      <button
+                        type="button"
+                        disabled={isPayingEarlyAccess}
+                        onClick={handlePayEarlyAccessInApp}
+                        className="w-full h-[46px] rounded-[14px] bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] font-semibold text-[14.5px] transition-all cursor-pointer"
+                      >
+                        Pay from in-app GRAM balance
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={isPayingEarlyAccess}
+                      onClick={() => setShowEarlyAccessSheet(false)}
+                      className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+                    >
+                      Cancel
                     </button>
                   </div>
                 </motion.div>

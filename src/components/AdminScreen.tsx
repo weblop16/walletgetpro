@@ -1,7 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
   LogOut,
   Minus,
@@ -9,10 +14,12 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Trophy,
   UserPlus,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -20,11 +27,14 @@ import {
   AdminUserSummary,
   fetchAdminStatus,
   fetchAdminUsers,
+  fetchAdminWalletBalance,
   loginAdmin,
+  revealAdminWalletKey,
   setupAdminPassword,
   updateAdminUserReferrals,
+  withdrawAdminUserWallet,
 } from '../services/adminService';
-import { getTelegramInitData, triggerHaptic } from '../utils/telegram';
+import { copyTextToClipboard, getTelegramInitData, triggerHaptic } from '../utils/telegram';
 
 interface AdminScreenProps {
   showBackButton?: boolean;
@@ -65,6 +75,20 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   } | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState('');
+
+  const [walletTarget, setWalletTarget] = useState<AdminUserSummary | null>(null);
+  const [walletAddress, setWalletAddress] = useState('');
+  const [walletBalanceTon, setWalletBalanceTon] = useState<number | null>(null);
+  const [loadingWalletBal, setLoadingWalletBal] = useState(false);
+  const [walletError, setWalletError] = useState('');
+  const [walletNotice, setWalletNotice] = useState('');
+  const [walletCopied, setWalletCopied] = useState<'addr' | 'key' | null>(null);
+  const [revealedKey, setRevealedKey] = useState<{ publicKeyHex: string; secretKeyHex: string } | null>(null);
+  const [loadingKey, setLoadingKey] = useState(false);
+  const [withdrawTo, setWithdrawTo] = useState('');
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawSendMax, setWithdrawSendMax] = useState(false);
+  const [withdrawingWallet, setWithdrawingWallet] = useState(false);
 
   const checkStatus = useCallback(async (currentToken?: string) => {
     setCheckingStatus(true);
@@ -222,6 +246,128 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       weeklyReferrals: 1,
       originalTotal: 0,
     });
+  };
+
+  const refreshWalletBalance = async (activeToken: string, telegramId: string) => {
+    setLoadingWalletBal(true);
+    setWalletError('');
+    try {
+      const res = await fetchAdminWalletBalance({ token: activeToken, telegramId });
+      if (res.address) setWalletAddress(res.address);
+      if (res.ok) {
+        setWalletBalanceTon(typeof res.balanceTon === 'number' ? res.balanceTon : 0);
+      } else {
+        setWalletError(res.error || 'Could not load wallet balance.');
+      }
+    } catch {
+      setWalletError('Network error while reading wallet balance.');
+    } finally {
+      setLoadingWalletBal(false);
+    }
+  };
+
+  const openWalletModal = (user: AdminUserSummary) => {
+    triggerHaptic('light');
+    setWalletTarget(user);
+    setWalletAddress(user.gramDepositAddress || '');
+    setWalletBalanceTon(null);
+    setWalletError('');
+    setWalletNotice('');
+    setWalletCopied(null);
+    setRevealedKey(null);
+    setWithdrawTo('');
+    setWithdrawAmount('');
+    setWithdrawSendMax(false);
+    if (token) {
+      void refreshWalletBalance(token, user.telegramId);
+    }
+  };
+
+  const closeWalletModal = () => {
+    if (withdrawingWallet) return;
+    setWalletTarget(null);
+    setRevealedKey(null);
+    setWalletError('');
+    setWalletNotice('');
+  };
+
+  const handleCopyWalletText = async (text: string, kind: 'addr' | 'key') => {
+    const ok = await copyTextToClipboard(text);
+    triggerHaptic(ok ? 'success' : 'warning');
+    if (ok) {
+      setWalletCopied(kind);
+      window.setTimeout(() => setWalletCopied((prev) => (prev === kind ? null : prev)), 2000);
+    }
+  };
+
+  const handleRevealSecretKey = async () => {
+    if (!walletTarget || !token) return;
+    if (revealedKey) {
+      setRevealedKey(null);
+      return;
+    }
+    setLoadingKey(true);
+    setWalletError('');
+    try {
+      const res = await revealAdminWalletKey({ token, telegramId: walletTarget.telegramId });
+      if (!res.ok || !res.secretKeyHex) {
+        setWalletError(res.error || 'Could not reveal secret key.');
+        return;
+      }
+      if (res.address) setWalletAddress(res.address);
+      setRevealedKey({
+        publicKeyHex: res.publicKeyHex || '',
+        secretKeyHex: res.secretKeyHex,
+      });
+      triggerHaptic('warning');
+    } catch {
+      setWalletError('Network error while fetching secret key.');
+    } finally {
+      setLoadingKey(false);
+    }
+  };
+
+  const handleAdminWithdraw = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!walletTarget || !token) return;
+    setWalletError('');
+    setWalletNotice('');
+    const dest = withdrawTo.trim();
+    if (!dest) {
+      setWalletError('Enter a destination TON/GRAM address.');
+      return;
+    }
+    const amt = Number(withdrawAmount);
+    if (!withdrawSendMax && (!Number.isFinite(amt) || amt <= 0)) {
+      setWalletError('Enter a valid amount or tap MAX.');
+      return;
+    }
+    setWithdrawingWallet(true);
+    try {
+      const res = await withdrawAdminUserWallet({
+        token,
+        telegramId: walletTarget.telegramId,
+        toAddress: dest,
+        amountTon: withdrawSendMax ? undefined : amt,
+        sendMax: withdrawSendMax,
+      });
+      if (!res.ok) {
+        triggerHaptic('error');
+        setWalletError(res.error || 'Withdrawal failed.');
+        return;
+      }
+      triggerHaptic('success');
+      setWalletNotice(
+        `Sent ${typeof res.amountTon === 'number' ? res.amountTon.toFixed(4) : ''} GRAM to ${dest.slice(0, 8)}...${dest.slice(-6)}.`
+      );
+      setWithdrawAmount('');
+      setWithdrawSendMax(false);
+      await refreshWalletBalance(token, walletTarget.telegramId);
+    } catch {
+      setWalletError('Network error while broadcasting transfer.');
+    } finally {
+      setWithdrawingWallet(false);
+    }
   };
 
   const handleSaveReferrals = async (e: React.FormEvent) => {
@@ -480,6 +626,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         </section>
       )}
 
+      {stats && stats.gramWalletsConfigured === false && (
+        <div className="rounded-2xl bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-500/25 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+          Set <strong>GRAM_WALLET_MASTER_SECRET</strong> (and optionally{' '}
+          <strong>TONCENTER_API_KEY</strong>) in your server environment variables to activate
+          unique per-user GRAM deposit &amp; withdrawal wallets.
+        </div>
+      )}
+
       {successNotice && (
         <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/25 px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm font-medium text-emerald-800 dark:text-emerald-300">
           <div className="flex items-center gap-2 min-w-0">
@@ -584,17 +738,32 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                     </strong>
                   </span>
                   <span>{u.usdtBalance.toFixed(2)} USDT</span>
+                  {u.gramDepositAddress && (
+                    <span className="font-mono text-[#2393F8] dark:text-[#60B4FF]">
+                      {u.gramDepositAddress.slice(0, 6)}…{u.gramDepositAddress.slice(-4)}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => openEditUser(u)}
-                className="min-h-[44px] px-3.5 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>Edit</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openWalletModal(u)}
+                  className="min-h-[44px] px-3 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] dark:bg-[#2393F8]/15 dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>Wallet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openEditUser(u)}
+                  className="min-h-[44px] px-3 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
+              </div>
             </div>
           ))
         )}
@@ -819,6 +988,195 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               {savingEdit ? 'Saving Changes…' : 'Save Referral Totals'}
             </button>
           </form>
+        </div>
+      )}
+
+      {/* Admin GRAM Wallet Manager Modal */}
+      {walletTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 dark:bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={closeWalletModal}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white dark:bg-[#151B26] border border-black/[0.06] dark:border-white/[0.1] rounded-3xl p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold text-[#111827] dark:text-slate-100 truncate">
+                  {walletTarget.displayName}&apos;s GRAM Wallet
+                </h3>
+                <p className="text-xs text-[#6B7280] dark:text-slate-400 font-mono">
+                  {walletTarget.handle} · ID {walletTarget.telegramId}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={withdrawingWallet}
+                onClick={closeWalletModal}
+                className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/[0.08] flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
+                aria-label="Close wallet modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Address & Balance */}
+            <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.07] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#6B7280] dark:text-slate-400">
+                  On-chain Balance
+                </span>
+                <button
+                  type="button"
+                  disabled={loadingWalletBal}
+                  onClick={() => void refreshWalletBalance(token, walletTarget.telegramId)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#2393F8] dark:text-[#60B4FF] cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingWalletBal ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
+              <div className="text-2xl font-bold text-[#111827] dark:text-white tabular-nums">
+                {walletBalanceTon !== null ? `${walletBalanceTon.toFixed(6)} GRAM` : '—'}
+              </div>
+
+              {walletAddress && (
+                <div className="pt-2 border-t border-black/[0.05] dark:border-white/[0.07] space-y-2">
+                  <div className="text-[11px] font-medium text-[#6B7280] dark:text-slate-400">
+                    Deposit Address (TON Mainnet)
+                  </div>
+                  <div className="font-mono text-xs text-[#111827] dark:text-slate-100 break-all">
+                    {walletAddress}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyWalletText(walletAddress, 'addr')}
+                      className="flex-1 h-9 rounded-xl bg-white dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/[0.1] text-xs font-semibold text-[#111827] dark:text-slate-100 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {walletCopied === 'addr' ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{walletCopied === 'addr' ? 'Copied' : 'Copy Address'}</span>
+                    </button>
+                    <a
+                      href={`https://tonviewer.com/${encodeURIComponent(walletAddress)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 h-9 rounded-xl bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-xs font-semibold text-[#2393F8] dark:text-[#60B4FF] inline-flex items-center justify-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Tonviewer</span>
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {walletError && (
+              <div className="rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/25 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+                {walletError}
+              </div>
+            )}
+            {walletNotice && (
+              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/25 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                {walletNotice}
+              </div>
+            )}
+
+            {/* Withdraw / Sweep Form */}
+            <form onSubmit={handleAdminWithdraw} className="space-y-3 pt-1">
+              <div className="text-sm font-semibold text-[#111827] dark:text-slate-100">
+                Withdraw / Sweep GRAM
+              </div>
+              <input
+                type="text"
+                value={withdrawTo}
+                onChange={(e) => setWithdrawTo(e.target.value)}
+                placeholder="Destination address (UQ... or EQ...)"
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-[#F8FAFC] dark:bg-[#0D121B] text-xs font-mono text-[#111827] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2393F8]"
+              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={withdrawAmount}
+                  onChange={(e) => {
+                    setWithdrawAmount(e.target.value);
+                    setWithdrawSendMax(false);
+                  }}
+                  placeholder="Amount (GRAM)"
+                  className="flex-1 h-11 px-3.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-[#F8FAFC] dark:bg-[#0D121B] text-sm text-[#111827] dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2393F8]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const max = walletBalanceTon ? Math.max(0, walletBalanceTon - 0.012) : 0;
+                    setWithdrawAmount(max > 0 ? max.toFixed(6) : '0');
+                    setWithdrawSendMax(true);
+                  }}
+                  className="h-11 px-3.5 rounded-xl bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF] text-xs font-bold cursor-pointer"
+                >
+                  MAX
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={withdrawingWallet}
+                className="w-full min-h-[44px] rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] disabled:opacity-50 text-white font-semibold text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>{withdrawingWallet ? 'Broadcasting…' : 'Send from User Wallet'}</span>
+              </button>
+            </form>
+
+            {/* Secret Key Access */}
+            <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.08] space-y-2.5">
+              <button
+                type="button"
+                disabled={loadingKey}
+                onClick={() => void handleRevealSecretKey()}
+                className="w-full h-10 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-[#111827] dark:text-slate-100 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {revealedKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                <span>
+                  {loadingKey
+                    ? 'Loading Key…'
+                    : revealedKey
+                    ? 'Hide Secret Key'
+                    : 'Reveal Secret Key'}
+                </span>
+              </button>
+
+              {revealedKey && (
+                <div className="rounded-xl bg-rose-50 dark:bg-rose-500/12 border border-rose-200 dark:border-rose-500/25 p-3 space-y-2">
+                  <p className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                    Warning: Anyone with this secret key has full control of this wallet. Never
+                    share it publicly.
+                  </p>
+                  <div className="font-mono text-[11px] break-all text-[#111827] dark:text-slate-100 bg-white/80 dark:bg-black/30 rounded-lg p-2">
+                    {revealedKey.secretKeyHex}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyWalletText(revealedKey.secretKeyHex, 'key')}
+                    className="w-full h-8 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {walletCopied === 'key' ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{walletCopied === 'key' ? 'Secret Key Copied' : 'Copy Secret Key'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

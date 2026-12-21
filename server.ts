@@ -40,6 +40,17 @@ import {
   verifySyncStateToken,
   type WeeklyLeaderboardPayout,
 } from './api/_lib/telegram.js';
+import {
+  deriveUserGramWallet,
+  fetchLiveGramPriceUsd,
+  fetchTonAddressBalance,
+  getUserGramDepositAddress,
+  GRAM_TREASURY_ADDRESS,
+  isGramWalletMasterConfigured,
+  isValidTelegramId,
+  sendFromDerivedGramWallet,
+  USDT_EARLY_ACCESS_USD,
+} from './api/_lib/gramWallet.js';
 
 dotenv.config();
 
@@ -1194,7 +1205,10 @@ async function startServer() {
     res.json({
       ok: true,
       configured: true,
-      profile: latestProfile,
+      profile: {
+        ...latestProfile,
+        gramDepositAddress: getUserGramDepositAddress(latestProfile.telegramId),
+      },
       invitedFriends: outcome.invitedFriends,
       newlyClaimed: outcome.claimResult.claimed,
       referrerName: outcome.claimResult.referrerName,
@@ -1303,6 +1317,10 @@ async function startServer() {
       initData?: string;
       query?: string;
       telegramId?: string;
+      telegramIds?: string[];
+      toAddress?: string;
+      amountTon?: number;
+      sendMax?: boolean;
       totalReferrals?: number;
       weeklyReferrals?: number;
     };
@@ -1378,7 +1396,226 @@ async function startServer() {
       return;
     }
 
+    if (action === 'get_wallet_balance') {
+      const telegramId = typeof body.telegramId === 'string' ? body.telegramId.trim() : '';
+      if (!isValidTelegramId(telegramId)) {
+        res.status(400).json({ ok: false, error: 'Invalid Telegram user ID.' });
+        return;
+      }
+      const derived = deriveUserGramWallet(telegramId);
+      if (!derived) {
+        res.status(400).json({
+          ok: false,
+          error: 'GRAM_WALLET_MASTER_SECRET is not configured on the server.',
+        });
+        return;
+      }
+      const balance = await fetchTonAddressBalance(derived.address);
+      res.json({
+        ok: balance.ok,
+        telegramId,
+        address: derived.address,
+        bounceableAddress: derived.bounceableAddress,
+        balanceTon: balance.ok ? balance.balanceTon : 0,
+        nanotons: balance.ok ? balance.nanotons : '0',
+        error: balance.ok ? undefined : balance.error,
+      });
+      return;
+    }
+
+    if (action === 'get_wallets_balances') {
+      const rawIds = Array.isArray(body.telegramIds) ? body.telegramIds : [];
+      const safeIds = Array.from(
+        new Set(
+          rawIds
+            .map((id) => (typeof id === 'string' ? id.trim() : ''))
+            .filter((id) => isValidTelegramId(id))
+        )
+      ).slice(0, 20);
+
+      const results: Record<
+        string,
+        { address: string; balanceTon: number; nanotons: string; ok: boolean; error?: string }
+      > = {};
+
+      await Promise.all(
+        safeIds.map(async (tgId) => {
+          const derived = deriveUserGramWallet(tgId);
+          if (!derived) {
+            results[tgId] = {
+              address: '',
+              balanceTon: 0,
+              nanotons: '0',
+              ok: false,
+              error: 'Master wallet secret not configured.',
+            };
+            return;
+          }
+          const bal = await fetchTonAddressBalance(derived.address);
+          results[tgId] = {
+            address: derived.address,
+            balanceTon: bal.ok ? bal.balanceTon : 0,
+            nanotons: bal.ok ? bal.nanotons : '0',
+            ok: bal.ok,
+            error: bal.ok ? undefined : bal.error,
+          };
+        })
+      );
+
+      res.json({ ok: true, balances: results });
+      return;
+    }
+
+    if (action === 'reveal_wallet_key') {
+      const telegramId = typeof body.telegramId === 'string' ? body.telegramId.trim() : '';
+      if (!isValidTelegramId(telegramId)) {
+        res.status(400).json({ ok: false, error: 'Invalid Telegram user ID.' });
+        return;
+      }
+      const derived = deriveUserGramWallet(telegramId);
+      if (!derived) {
+        res.status(400).json({
+          ok: false,
+          error: 'GRAM_WALLET_MASTER_SECRET is not configured on the server.',
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        telegramId,
+        address: derived.address,
+        bounceableAddress: derived.bounceableAddress,
+        publicKeyHex: derived.publicKeyHex,
+        secretKeyHex: derived.secretKeyHex,
+      });
+      return;
+    }
+
+    if (action === 'withdraw_user_wallet') {
+      const telegramId = typeof body.telegramId === 'string' ? body.telegramId.trim() : '';
+      if (!isValidTelegramId(telegramId)) {
+        res.status(400).json({ ok: false, error: 'Invalid Telegram user ID.' });
+        return;
+      }
+      const result = await sendFromDerivedGramWallet({
+        telegramId,
+        toAddress: typeof body.toAddress === 'string' ? body.toAddress : '',
+        amountTon: typeof body.amountTon === 'number' ? body.amountTon : Number(body.amountTon),
+        sendMax: Boolean(body.sendMax),
+        comment: `Admin transfer tg:${telegramId}`,
+      });
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
     res.status(400).json({ ok: false, error: 'Unknown admin action.' });
+  });
+
+  app.post('/api/telegram/gram-wallet', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const botToken = getBotToken();
+    if (!botToken) {
+      res.status(503).json({
+        ok: false,
+        error: 'Telegram server authentication is not configured.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      action?: string;
+      initData?: string;
+      toAddress?: string;
+      amountTon?: number;
+      sendMax?: boolean;
+    };
+
+    const verified = verifyTelegramInitData(body.initData || '', botToken);
+    if (!verified) {
+      res.status(401).json({
+        ok: false,
+        error: 'Invalid or expired Telegram session.',
+      });
+      return;
+    }
+
+    const telegramId = String(verified.user.id);
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+
+    if (!isGramWalletMasterConfigured()) {
+      res.json({
+        ok: true,
+        configured: false,
+        address: '',
+        balanceTon: 0,
+        nanotons: '0',
+      });
+      return;
+    }
+
+    const derived = deriveUserGramWallet(telegramId);
+    if (!derived) {
+      res.status(400).json({ ok: false, error: 'Could not resolve user GRAM wallet.' });
+      return;
+    }
+
+    if (action === 'info') {
+      const balance = await fetchTonAddressBalance(derived.address);
+      res.json({
+        ok: true,
+        configured: true,
+        address: derived.address,
+        balanceTon: balance.ok ? balance.balanceTon : 0,
+        nanotons: balance.ok ? balance.nanotons : '0',
+        balanceError: balance.ok ? undefined : balance.error,
+      });
+      return;
+    }
+
+    if (action === 'withdraw') {
+      const result = await sendFromDerivedGramWallet({
+        telegramId,
+        toAddress: typeof body.toAddress === 'string' ? body.toAddress : '',
+        amountTon: typeof body.amountTon === 'number' ? body.amountTon : Number(body.amountTon),
+        sendMax: Boolean(body.sendMax),
+        comment: 'AI Wallet withdrawal',
+      });
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
+    if (action === 'pay_early_access') {
+      const gramPriceUsd = await fetchLiveGramPriceUsd();
+      const requiredGram = Math.ceil((USDT_EARLY_ACCESS_USD / gramPriceUsd) * 10000) / 10000;
+      const result = await sendFromDerivedGramWallet({
+        telegramId,
+        toAddress: GRAM_TREASURY_ADDRESS,
+        amountTon: requiredGram,
+        sendMax: false,
+        comment: `USDT Early Access tg:${telegramId}`,
+      });
+      if (!result.ok) {
+        res.status(400).json({ ...result, requiredGram, gramPriceUsd });
+        return;
+      }
+      res.json({
+        ...result,
+        requiredGram,
+        gramPriceUsd,
+        fiatUsd: USDT_EARLY_ACCESS_USD,
+      });
+      return;
+    }
+
+    res.status(400).json({ ok: false, error: 'Unknown GRAM wallet action.' });
   });
 
   app.post('/api/telegram/channel-task', async (req, res) => {

@@ -406,11 +406,13 @@ export default function App() {
     referralCode: string;
     referredByCode: string;
     channelTaskClaimed: boolean;
+    gramDepositAddress?: string;
   }>({
     synced: false,
     referralCode: '',
     referredByCode: '',
     channelTaskClaimed: false,
+    gramDepositAddress: '',
   });
 
   const creditedInviteCountRef = useRef<number>(0);
@@ -1202,6 +1204,7 @@ export default function App() {
           referralCode: syncedProfile.referralCode,
           referredByCode: syncedProfile.referredByCode || prev.referredByCode,
           channelTaskClaimed: prev.channelTaskClaimed || serverChannelClaimed,
+          gramDepositAddress: syncedProfile.gramDepositAddress || prev.gramDepositAddress,
         }));
 
         if (syncedProfile.referredByCode) {
@@ -2158,6 +2161,82 @@ export default function App() {
     }
   };
 
+  const handleUnlockUsdtEarlyAccess = ({
+    method,
+    amountGram,
+    fiatUsd,
+    toAddress,
+    txBoc,
+  }: {
+    method: 'ton_connect' | 'in_app' | 'bot_wallet';
+    amountGram: number;
+    fiatUsd: number;
+    toAddress: string;
+    txBoc?: string;
+    fromAddress?: string;
+  }) => {
+    if (walletRef.current.usdtEarlyAccessUnlocked) return;
+    if (method === 'ton_connect' && !txBoc) return;
+    if (method === 'in_app' && walletRef.current.balances.gram + 1e-9 < amountGram) return;
+
+    const now = Date.now();
+    const txHash =
+      method === 'ton_connect' && txBoc
+        ? `ton:${txBoc.slice(0, 24)}`
+        : method === 'bot_wallet' && txBoc
+        ? txBoc
+        : `0x${Math.random().toString(16).slice(2, 18)}${now.toString(16)}`;
+    const newTx: WalletTransaction = {
+      id: `tx_usdt_early_access_${now}`,
+      type: 'send',
+      title: 'USDT Withdrawal Early Access',
+      assetId: 'gram',
+      amount: amountGram,
+      fiatUsd,
+      timestamp: now,
+      address: toAddress,
+      txHash,
+      status: 'Confirmed',
+    };
+    const newNotif: WalletNotification = {
+      id: `notif_usdt_early_access_${now}`,
+      type: 'send',
+      title: 'Early Access Unlocked',
+      amountText: `-${formatCryptoAmount(amountGram, 'gram')} GRAM`,
+      timestamp: now,
+      read: false,
+      assetId: 'gram',
+    };
+
+    const nextBalances =
+      method === 'in_app'
+        ? {
+            ...walletRef.current.balances,
+            gram: Math.max(0, +(walletRef.current.balances.gram - amountGram).toFixed(8)),
+          }
+        : walletRef.current.balances;
+
+    setWallet((prev) => ({
+      ...prev,
+      usdtEarlyAccessUnlocked: true,
+      usdtEarlyAccessPaidAt: now,
+      usdtEarlyAccessTxHash: txHash,
+      balances:
+        method === 'in_app'
+          ? {
+              ...prev.balances,
+              gram: Math.max(0, +(prev.balances.gram - amountGram).toFixed(8)),
+            }
+          : prev.balances,
+      transactions: [newTx, ...prev.transactions],
+      notifications: [newNotif, ...prev.notifications],
+    }));
+
+    if (method === 'in_app' && cloudUser) {
+      void syncCloudBalances(cloudUser.uid, nextBalances);
+    }
+  };
+
   const handleClaimManualCode = async (code: string) => {
     const cleanCode = code.trim();
     if (!/^ref_[a-zA-Z0-9_-]{4,36}$/.test(cleanCode)) {
@@ -3059,6 +3138,8 @@ export default function App() {
           balances={wallet.balances}
           currency={currency}
           invitedFriendsCount={wallet.invitedFriends.length}
+          usdtEarlyAccessUnlocked={Boolean(wallet.usdtEarlyAccessUnlocked)}
+          gramDepositAddress={tgSyncMeta.gramDepositAddress}
           transactionPinEnabled={wallet.settings.transactionPin}
           savedPin={wallet.settings.pinCode}
           showBackButton={showBack}
@@ -3067,6 +3148,7 @@ export default function App() {
             setActiveTab('earn');
             setSubView({ type: 'none' });
           }}
+          onUnlockUsdtEarlyAccess={handleUnlockUsdtEarlyAccess}
           onExecuteSend={handleExecuteSend}
         />
       );
@@ -3075,6 +3157,7 @@ export default function App() {
       return (
         <ReceiveScreen
           initialAssetId={subView.assetId}
+          gramDepositAddress={tgSyncMeta.gramDepositAddress}
           showBackButton={showBack}
           onBack={() => setSubView({ type: 'none' })}
         />

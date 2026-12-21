@@ -37,6 +37,7 @@ export interface TelegramSyncProfile {
   gramBalance?: number;
   btcBalance?: number;
   ethBalance?: number;
+  gramDepositAddress?: string;
   adminAdjustedAt?: number;
 }
 
@@ -394,5 +395,85 @@ export async function fetchWeeklyLeaderboard(
     };
   } catch {
     return null;
+  }
+}
+
+export interface GramWalletInfoResponse {
+  ok: boolean;
+  configured?: boolean;
+  address?: string;
+  balanceTon?: number;
+  nanotons?: string;
+  balanceError?: string;
+  error?: string;
+}
+
+export interface GramWalletTransferResponse {
+  ok: boolean;
+  fromAddress?: string;
+  toAddress?: string;
+  amountTon?: number;
+  seqno?: number;
+  requiredGram?: number;
+  gramPriceUsd?: number;
+  fiatUsd?: number;
+  error?: string;
+}
+
+export async function fetchMyGramWallet(initData: string): Promise<GramWalletInfoResponse> {
+  if (!initData) {
+    return { ok: false, configured: false, error: 'Open inside Telegram to access your GRAM wallet.' };
+  }
+  try {
+    const res = await fetch('/api/telegram/gram-wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'info', initData }),
+    });
+    return (await res.json()) as GramWalletInfoResponse;
+  } catch {
+    return { ok: false, error: 'Unable to reach GRAM wallet service.' };
+  }
+}
+
+export async function withdrawMyGramWallet(params: {
+  initData: string;
+  toAddress: string;
+  amountTon?: number;
+  sendMax?: boolean;
+}): Promise<GramWalletTransferResponse> {
+  try {
+    const res = await fetch('/api/telegram/gram-wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'withdraw',
+        initData: params.initData,
+        toAddress: params.toAddress,
+        amountTon: params.amountTon,
+        sendMax: Boolean(params.sendMax),
+      }),
+    });
+    return (await res.json()) as GramWalletTransferResponse;
+  } catch {
+    return { ok: false, error: 'Network error while broadcasting withdrawal.' };
+  }
+}
+
+export async function payEarlyAccessFromMyGramWallet(
+  initData: string
+): Promise<GramWalletTransferResponse> {
+  try {
+    const res = await fetch('/api/telegram/gram-wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'pay_early_access',
+        initData,
+      }),
+    });
+    return (await res.json()) as GramWalletTransferResponse;
+  } catch {
+    return { ok: false, error: 'Network error while processing Early Access payment.' };
   }
 }

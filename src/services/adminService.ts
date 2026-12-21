@@ -16,6 +16,7 @@ export interface AdminUserSummary {
   usdtBalance: number;
   btcBalance: number;
   hasWallet: boolean;
+  gramDepositAddress?: string;
   adminAdjustedAt?: number;
   updatedAt: number;
 }
@@ -27,6 +28,7 @@ export interface AdminDashboardStats {
   weeklyReferrals: number;
   storageMode: 'upstash_redis' | 'local_file';
   weekId: string;
+  gramWalletsConfigured?: boolean;
 }
 
 export interface AdminUsersResponse {
@@ -129,4 +131,125 @@ export async function updateAdminUserReferrals(params: {
     }),
   });
   return (await res.json()) as { ok: boolean; user?: AdminUserSummary; error?: string };
+}
+
+export interface AdminWalletBalanceResponse {
+  ok: boolean;
+  telegramId?: string;
+  address?: string;
+  bounceableAddress?: string;
+  balanceTon?: number;
+  nanotons?: string;
+  error?: string;
+}
+
+export interface AdminWalletKeyResponse {
+  ok: boolean;
+  telegramId?: string;
+  address?: string;
+  bounceableAddress?: string;
+  publicKeyHex?: string;
+  secretKeyHex?: string;
+  error?: string;
+}
+
+export interface AdminWalletWithdrawResponse {
+  ok: boolean;
+  fromAddress?: string;
+  toAddress?: string;
+  amountTon?: number;
+  seqno?: number;
+  error?: string;
+}
+
+export async function fetchAdminWalletBalance(params: {
+  token: string;
+  telegramId: string;
+}): Promise<AdminWalletBalanceResponse> {
+  const res = await fetch('/api/telegram/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      action: 'get_wallet_balance',
+      telegramId: params.telegramId,
+    }),
+  });
+  return (await res.json()) as AdminWalletBalanceResponse;
+}
+
+export async function fetchAdminWalletsBalances(params: {
+  token: string;
+  telegramIds: string[];
+}): Promise<{
+  ok: boolean;
+  balances?: Record<
+    string,
+    { address: string; balanceTon: number; nanotons: string; ok: boolean; error?: string }
+  >;
+  error?: string;
+}> {
+  const res = await fetch('/api/telegram/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      action: 'get_wallets_balances',
+      telegramIds: params.telegramIds,
+    }),
+  });
+  return (await res.json()) as {
+    ok: boolean;
+    balances?: Record<
+      string,
+      { address: string; balanceTon: number; nanotons: string; ok: boolean; error?: string }
+    >;
+    error?: string;
+  };
+}
+
+export async function revealAdminWalletKey(params: {
+  token: string;
+  telegramId: string;
+}): Promise<AdminWalletKeyResponse> {
+  const res = await fetch('/api/telegram/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      action: 'reveal_wallet_key',
+      telegramId: params.telegramId,
+    }),
+  });
+  return (await res.json()) as AdminWalletKeyResponse;
+}
+
+export async function withdrawAdminUserWallet(params: {
+  token: string;
+  telegramId: string;
+  toAddress: string;
+  amountTon?: number;
+  sendMax?: boolean;
+}): Promise<AdminWalletWithdrawResponse> {
+  const res = await fetch('/api/telegram/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      action: 'withdraw_user_wallet',
+      telegramId: params.telegramId,
+      toAddress: params.toAddress,
+      amountTon: params.amountTon,
+      sendMax: Boolean(params.sendMax),
+    }),
+  });
+  return (await res.json()) as AdminWalletWithdrawResponse;
 }

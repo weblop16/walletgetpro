@@ -1,31 +1,37 @@
 import React, { useState } from 'react';
 import {
+  Check,
   AlertTriangle,
   ArrowLeft,
-  Check,
   ChevronDown,
   ChevronUp,
   Copy,
+  RefreshCw,
   Share2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { QRCodeSVG } from 'qrcode.react';
 import { ASSETS } from '../data/assets';
 import { AssetId } from '../types/wallet';
 import { AssetIcon } from './AssetIcons';
+import { fetchMyGramWallet } from '../services/telegramReferralService';
 import {
   copyTextToClipboard,
+  getTelegramInitData,
   shareViaTelegramOrBrowser,
   triggerHaptic,
 } from '../utils/telegram';
 
 interface ReceiveScreenProps {
   initialAssetId: AssetId;
+  gramDepositAddress?: string;
   showBackButton?: boolean;
   onBack: () => void;
 }
 
 export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
   initialAssetId,
+  gramDepositAddress,
   showBackButton = true,
   onBack,
 }) => {
@@ -33,8 +39,47 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [sharedFeedback, setSharedFeedback] = useState('');
+  const [personalGramAddress, setPersonalGramAddress] = useState<string>(gramDepositAddress || '');
+  const [personalGramBalance, setPersonalGramBalance] = useState<number | null>(null);
+  const [loadingGramWallet, setLoadingGramWallet] = useState(false);
+  const [gramWalletError, setGramWalletError] = useState('');
+
+  React.useEffect(() => {
+    if (gramDepositAddress) {
+      setPersonalGramAddress(gramDepositAddress);
+    }
+  }, [gramDepositAddress]);
+
+  const refreshGramWallet = React.useCallback(async () => {
+    const initData = getTelegramInitData();
+    if (!initData) return;
+    setLoadingGramWallet(true);
+    setGramWalletError('');
+    try {
+      const info = await fetchMyGramWallet(initData);
+      if (info.ok && info.configured && info.address) {
+        setPersonalGramAddress(info.address);
+        setPersonalGramBalance(typeof info.balanceTon === 'number' ? info.balanceTon : 0);
+        if (info.balanceError) {
+          setGramWalletError(info.balanceError);
+        }
+      } else if (info.error) {
+        setGramWalletError(info.error);
+      }
+    } finally {
+      setLoadingGramWallet(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (selectedAsset === 'gram') {
+      void refreshGramWallet();
+    }
+  }, [selectedAsset, refreshGramWallet]);
 
   const asset = ASSETS[selectedAsset];
+  const hasPersonalGramWallet = selectedAsset === 'gram' && Boolean(personalGramAddress);
+  const displayAddress = hasPersonalGramWallet ? personalGramAddress : asset.address;
 
   const copyTimerRef = React.useRef<number | null>(null);
   const addressTextRef = React.useRef<HTMLDivElement | null>(null);
@@ -48,7 +93,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
   };
 
   const handleCopyAddress = async () => {
-    const ok = await copyTextToClipboard(asset.address);
+    const ok = await copyTextToClipboard(displayAddress);
     triggerHaptic(ok ? 'success' : 'warning');
     if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
 
@@ -71,7 +116,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
 
   const handleShareDetails = async () => {
     triggerHaptic('light');
-    const shareText = `${asset.name} (${asset.symbol}) Deposit\nNetwork: ${asset.network}\nAddress: ${asset.address}\nMinimum deposit: ${asset.minDeposit} ${asset.symbol}`;
+    const shareText = `${asset.name} (${asset.symbol}) Deposit\nNetwork: ${asset.network}\nAddress: ${displayAddress}\nMinimum deposit: ${asset.minDeposit} ${asset.symbol}`;
     const result = await shareViaTelegramOrBrowser('', shareText);
     if (result === 'copied') {
       setSharedFeedback('Deposit details copied to clipboard');
@@ -184,6 +229,15 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               className="w-[228px] h-[228px] object-contain rounded-2xl"
             />
           </div>
+        ) : hasPersonalGramWallet ? (
+          <div className="inline-flex flex-col items-center gap-2">
+            <div className="inline-flex items-center justify-center p-3 bg-white rounded-2xl border border-black/[0.06]">
+              <QRCodeSVG value={displayAddress} size={208} level="M" includeMargin={false} />
+            </div>
+            <span className="text-[12px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
+              Personal GRAM Deposit Wallet
+            </span>
+          </div>
         ) : (
           <div className="inline-flex items-center justify-center p-1 bg-white rounded-2xl">
             <img
@@ -197,14 +251,33 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
 
       {/* Address Card */}
       <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
-        <div className="text-[13px] font-medium text-[#6B7280] dark:text-slate-400">Address</div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
+            {hasPersonalGramWallet ? 'Your personal GRAM address' : 'Address'}
+          </div>
+          {hasPersonalGramWallet && (
+            <button
+              type="button"
+              disabled={loadingGramWallet}
+              onClick={() => void refreshGramWallet()}
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#2393F8] dark:text-[#60B4FF] hover:opacity-80 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingGramWallet ? 'animate-spin' : ''}`} />
+              <span>
+                {personalGramBalance !== null
+                  ? `${personalGramBalance.toFixed(4)} GRAM`
+                  : 'Refresh balance'}
+              </span>
+            </button>
+          )}
+        </div>
         <div className="mt-1.5 flex items-center justify-between gap-3">
           <div
             ref={addressTextRef}
             onClick={() => void handleCopyAddress()}
             className="text-[14px] font-mono text-[#111827] dark:text-slate-100 break-all leading-relaxed select-all cursor-pointer"
           >
-            {asset.address}
+            {displayAddress}
           </div>
           <button
             type="button"
@@ -227,6 +300,11 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
         {copyHint && (
           <div className="mt-1.5 text-xs font-medium text-[#2393F8] dark:text-[#60B4FF]">
             {copyHint}
+          </div>
+        )}
+        {hasPersonalGramWallet && gramWalletError && (
+          <div className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+            {gramWalletError}
           </div>
         )}
       </div>
