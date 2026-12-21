@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -28,6 +28,7 @@ import {
   fetchAdminStatus,
   fetchAdminUsers,
   fetchAdminWalletBalance,
+  fetchAdminWalletsBalances,
   loginAdmin,
   revealAdminWalletKey,
   setupAdminPassword,
@@ -63,6 +64,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [listError, setListError] = useState('');
   const [successNotice, setSuccessNotice] = useState('');
+  const [sortMode, setSortMode] = useState<'gram' | 'referrals'>('gram');
+  const [gramBalancesMap, setGramBalancesMap] = useState<
+    Record<string, { balanceTon: number; ok: boolean; error?: string }>
+  >({});
+  const [loadingGramBalances, setLoadingGramBalances] = useState(false);
+  const [gramScannedCount, setGramScannedCount] = useState(0);
+  const gramScanIdRef = useRef(0);
 
   const [editingTarget, setEditingTarget] = useState<{
     isNew: boolean;
@@ -113,6 +121,57 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     void checkStatus();
   }, [checkStatus]);
 
+  const fetchAllGramBalances = useCallback(
+    async (activeToken: string, userList: AdminUserSummary[]) => {
+      if (!activeToken || userList.length === 0) {
+        setGramScannedCount(0);
+        setLoadingGramBalances(false);
+        return;
+      }
+      const scanId = ++gramScanIdRef.current;
+      setLoadingGramBalances(true);
+      setGramScannedCount(0);
+
+      const ids = userList.map((u) => u.telegramId);
+      const BATCH_SIZE = 20;
+
+      try {
+        for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+          if (scanId !== gramScanIdRef.current) return;
+          const batch = ids.slice(i, i + BATCH_SIZE);
+          const res = await fetchAdminWalletsBalances({ token: activeToken, telegramIds: batch });
+          if (scanId !== gramScanIdRef.current) return;
+
+          if (res.ok && res.balances) {
+            setGramBalancesMap((prev) => {
+              const next = { ...prev };
+              for (const [tgId, info] of Object.entries(res.balances || {})) {
+                next[tgId] = {
+                  balanceTon: typeof info.balanceTon === 'number' ? info.balanceTon : 0,
+                  ok: Boolean(info.ok),
+                  error: info.error,
+                };
+              }
+              return next;
+            });
+          }
+
+          setGramScannedCount(Math.min(ids.length, i + batch.length));
+          if (i + BATCH_SIZE < ids.length) {
+            await new Promise((resolve) => window.setTimeout(resolve, 150));
+          }
+        }
+      } catch {
+        // Keep partial balances loaded so far
+      } finally {
+        if (scanId === gramScanIdRef.current) {
+          setLoadingGramBalances(false);
+        }
+      }
+    },
+    []
+  );
+
   const loadUsers = useCallback(
     async (activeToken: string, queryText: string) => {
       if (!activeToken) return;
@@ -122,6 +181,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         const res = await fetchAdminUsers({ token: activeToken, query: queryText });
         setUsers(res.users);
         setStats(res.stats);
+        if (res.stats.gramWalletsConfigured !== false && res.users.length > 0) {
+          void fetchAllGramBalances(activeToken, res.users);
+        } else {
+          gramScanIdRef.current += 1;
+          setLoadingGramBalances(false);
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to load users.';
         if (/auth/i.test(msg)) {
@@ -134,7 +199,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         setLoadingUsers(false);
       }
     },
-    []
+    [fetchAllGramBalances]
   );
 
   useEffect(() => {
@@ -144,6 +209,53 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     }, 180);
     return () => window.clearTimeout(timer);
   }, [token, searchQuery, loadUsers]);
+
+  const sortedUsers = useMemo(() => {
+    const copy = [...users];
+    if (sortMode === 'gram') {
+      copy.sort((a, b) => {
+        const aEntry = gramBalancesMap[a.telegramId];
+        const bEntry = gramBalancesMap[b.telegramId];
+        const aOk = aEntry?.ok ? 1 : 0;
+        const bOk = bEntry?.ok ? 1 : 0;
+        const aBal = aEntry?.ok ? aEntry.balanceTon : -1;
+        const bBal = bEntry?.ok ? bEntry.balanceTon : -1;
+        if (bBal !== aBal) return bBal - aBal;
+        if (bOk !== aOk) return bOk - aOk;
+        return (
+          b.weeklyReferrals - a.weeklyReferrals ||
+          b.totalReferrals - a.totalReferrals ||
+          b.updatedAt - a.updatedAt
+        );
+      });
+      return copy;
+    }
+    copy.sort(
+      (a, b) =>
+        b.weeklyReferrals - a.weeklyReferrals ||
+        b.totalReferrals - a.totalReferrals ||
+        b.updatedAt - a.updatedAt
+    );
+    return copy;
+  }, [users, sortMode, gramBalancesMap]);
+
+  const gramSummary = useMemo(() => {
+    let totalGram = 0;
+    let fundedWallets = 0;
+    let checkedWallets = 0;
+    for (const u of users) {
+      const entry = gramBalancesMap[u.telegramId];
+      if (!entry?.ok) continue;
+      checkedWallets += 1;
+      totalGram += entry.balanceTon;
+      if (entry.balanceTon > 0) fundedWallets += 1;
+    }
+    return {
+      totalGram: +totalGram.toFixed(4),
+      fundedWallets,
+      checkedWallets,
+    };
+  }, [users, gramBalancesMap]);
 
   const handleSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -255,7 +367,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       const res = await fetchAdminWalletBalance({ token: activeToken, telegramId });
       if (res.address) setWalletAddress(res.address);
       if (res.ok) {
-        setWalletBalanceTon(typeof res.balanceTon === 'number' ? res.balanceTon : 0);
+        const bal = typeof res.balanceTon === 'number' ? res.balanceTon : 0;
+        setWalletBalanceTon(bal);
+        setGramBalancesMap((prev) => ({
+          ...prev,
+          [telegramId]: { balanceTon: bal, ok: true },
+        }));
       } else {
         setWalletError(res.error || 'Could not load wallet balance.');
       }
@@ -626,6 +743,58 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         </section>
       )}
 
+      {stats && stats.gramWalletsConfigured !== false && users.length > 0 && (
+        <section className="rounded-[18px] bg-[#EBF5FF] dark:bg-[#2393F8]/10 border border-[#2393F8]/20 dark:border-[#2393F8]/25 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+            <span className="text-[#4B5563] dark:text-slate-300">
+              Total GRAM:{' '}
+              <strong className="text-[#111827] dark:text-white">
+                {gramSummary.totalGram.toFixed(4)} GRAM
+              </strong>
+            </span>
+            <span className="text-[#4B5563] dark:text-slate-300">
+              Funded wallets:{' '}
+              <strong className="text-emerald-700 dark:text-emerald-400">
+                {gramSummary.fundedWallets}
+              </strong>{' '}
+              / {gramSummary.checkedWallets} checked
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {loadingGramBalances && (
+              <span className="text-[11.5px] font-medium text-[#2393F8] dark:text-[#60B4FF] inline-flex items-center gap-1 tabular-nums">
+                <RefreshCw className="w-3 h-3 animate-spin" />
+                Scanning {gramScannedCount}/{users.length}…
+              </span>
+            )}
+            <div className="inline-flex rounded-lg bg-white/80 dark:bg-black/25 p-0.5 border border-black/[0.06] dark:border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => setSortMode('gram')}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                  sortMode === 'gram'
+                    ? 'bg-[#2393F8] text-white'
+                    : 'text-[#6B7280] dark:text-slate-300 hover:text-[#111827] dark:hover:text-white'
+                }`}
+              >
+                GRAM Balance
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortMode('referrals')}
+                className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                  sortMode === 'referrals'
+                    ? 'bg-[#2393F8] text-white'
+                    : 'text-[#6B7280] dark:text-slate-300 hover:text-[#111827] dark:hover:text-white'
+                }`}
+              >
+                Referrals
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       {stats && stats.gramWalletsConfigured === false && (
         <div className="rounded-2xl bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-500/25 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
           Set <strong>GRAM_WALLET_MASTER_SECRET</strong> (and optionally{' '}
@@ -708,53 +877,85 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             </p>
           </div>
         ) : (
-          users.map((u) => (
-            <div
-              key={u.telegramId}
-              className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.03] transition-colors"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[15px] font-semibold text-[#111827] dark:text-slate-100 truncate">
-                    {u.displayName}
-                  </span>
-                  <span className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate">
-                    {u.handle}
-                  </span>
+          sortedUsers.map((u, idx) => {
+            const gramEntry = gramBalancesMap[u.telegramId];
+            const hasPositiveGram = Boolean(gramEntry?.ok && gramEntry.balanceTon > 0);
+            const rank = idx + 1;
+            return (
+              <div
+                key={u.telegramId}
+                className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.03] transition-colors"
+              >
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div
+                    className={`w-8 h-8 rounded-lg text-[12px] font-bold flex items-center justify-center shrink-0 tabular-nums mt-0.5 ${
+                      sortMode === 'gram' && hasPositiveGram && rank === 1
+                        ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                        : sortMode === 'gram' && hasPositiveGram && rank <= 3
+                        ? 'bg-[#EBF5FF] dark:bg-[#2393F8]/20 text-[#2393F8] dark:text-[#60B4FF]'
+                        : 'bg-slate-100 dark:bg-white/[0.07] text-[#6B7280] dark:text-slate-400'
+                    }`}
+                  >
+                    #{rank}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <span className="text-[15px] font-semibold text-[#111827] dark:text-slate-100 truncate">
+                        {u.displayName}
+                      </span>
+                      <span className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate">
+                        {u.handle}
+                      </span>
+                      {stats?.gramWalletsConfigured !== false && (
+                        <span
+                          className={`text-[11.5px] font-semibold tabular-nums px-2 py-0.5 rounded-md ${
+                            hasPositiveGram
+                              ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-slate-100 dark:bg-white/[0.06] text-[#6B7280] dark:text-slate-400'
+                          }`}
+                        >
+                          {gramEntry?.ok
+                            ? `${gramEntry.balanceTon.toFixed(4)} GRAM`
+                            : loadingGramBalances
+                            ? '… GRAM'
+                            : '— GRAM'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
+                      <span className="font-mono">ID: {u.telegramId}</span>
+                      <span>
+                        Total:{' '}
+                        <strong className="text-[#111827] dark:text-slate-200">
+                          {u.totalReferrals}
+                        </strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Trophy className="w-3 h-3 text-amber-500" />
+                        Week:{' '}
+                        <strong className="text-[#2393F8] dark:text-[#60B4FF]">
+                          {u.weeklyReferrals}
+                        </strong>
+                      </span>
+                      <span>{u.usdtBalance.toFixed(2)} USDT</span>
+                      {u.gramDepositAddress && (
+                        <span className="font-mono text-[#2393F8] dark:text-[#60B4FF]">
+                          {u.gramDepositAddress.slice(0, 6)}…{u.gramDepositAddress.slice(-4)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
-                  <span className="font-mono">ID: {u.telegramId}</span>
-                  <span>
-                    Total:{' '}
-                    <strong className="text-[#111827] dark:text-slate-200">
-                      {u.totalReferrals}
-                    </strong>
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Trophy className="w-3 h-3 text-amber-500" />
-                    Week:{' '}
-                    <strong className="text-[#2393F8] dark:text-[#60B4FF]">
-                      {u.weeklyReferrals}
-                    </strong>
-                  </span>
-                  <span>{u.usdtBalance.toFixed(2)} USDT</span>
-                  {u.gramDepositAddress && (
-                    <span className="font-mono text-[#2393F8] dark:text-[#60B4FF]">
-                      {u.gramDepositAddress.slice(0, 6)}…{u.gramDepositAddress.slice(-4)}
-                    </span>
-                  )}
-                </div>
-              </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => openWalletModal(u)}
-                  className="min-h-[44px] px-3 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] dark:bg-[#2393F8]/15 dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Wallet className="w-3.5 h-3.5" />
-                  <span>Wallet</span>
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openWalletModal(u)}
+                    className="min-h-[44px] px-3 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] dark:bg-[#2393F8]/15 dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>Wallet</span>
+                  </button>
                 <button
                   type="button"
                   onClick={() => openEditUser(u)}
@@ -765,7 +966,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 </button>
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </section>
 
