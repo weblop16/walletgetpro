@@ -81,6 +81,7 @@ import {
 import {
   claimTelegramChannelTask,
   claimTelegramReferral,
+  fetchMyGramWallet,
   fetchTelegramBotConfig,
   fetchWeeklyLeaderboard,
   syncTelegramSession,
@@ -422,6 +423,8 @@ export default function App() {
   cloudUserRef.current = cloudUser;
   const telegramSyncFnRef = useRef<(() => Promise<void>) | null>(null);
   const leaderboardRefreshFnRef = useRef<(() => Promise<void>) | null>(null);
+  const gramBalanceRefreshFnRef = useRef<(() => Promise<void>) | null>(null);
+  const lastKnownOnChainGramRef = useRef<number | null>(null);
   const writeAccessPromptedRef = useRef(false);
   const isTelegramSyncInFlightRef = useRef(false);
   const telegramSyncQueuedRef = useRef(false);
@@ -1706,6 +1709,102 @@ export default function App() {
     };
   }, [tgBotConfigLoaded, tgProfile.telegramId, wallet.invitedFriends.length]);
 
+  const applyOnChainGramBalance = React.useCallback((balanceTon: number, address?: string) => {
+    const safeBal = Number.isFinite(balanceTon) && balanceTon >= 0 ? +balanceTon.toFixed(6) : 0;
+    const prevKnown = lastKnownOnChainGramRef.current;
+    lastKnownOnChainGramRef.current = safeBal;
+
+    if (address) {
+      setTgSyncMeta((prev) =>
+        prev.gramDepositAddress === address ? prev : { ...prev, gramDepositAddress: address }
+      );
+    }
+
+    const prevWalletBal = walletRef.current.balances.gram ?? 0;
+    const depositDiff = prevKnown !== null ? +(safeBal - prevKnown).toFixed(6) : 0;
+    const changed = Math.abs(safeBal - prevWalletBal) > 0.000001;
+
+    if (changed || depositDiff > 0.0001) {
+      const nextBalances: WalletState['balances'] = {
+        ...walletRef.current.balances,
+        gram: safeBal,
+      };
+      setWallet((prev) => {
+        const nextNotifs =
+          depositDiff > 0.0001
+            ? [
+                {
+                  id: `notif_gram_deposit_${Date.now()}`,
+                  type: 'bonus' as const,
+                  title: 'GRAM Deposit Received',
+                  amountText: `+${depositDiff.toFixed(4)} GRAM`,
+                  timestamp: Date.now(),
+                  read: false,
+                  assetId: 'gram' as const,
+                },
+                ...prev.notifications,
+              ]
+            : prev.notifications;
+        return {
+          ...prev,
+          balances: {
+            ...prev.balances,
+            gram: safeBal,
+          },
+          notifications: nextNotifs,
+        };
+      });
+
+      if (depositDiff > 0.0001) {
+        triggerHaptic('success');
+        setClaimBanner(`+${depositDiff.toFixed(4)} GRAM deposit confirmed in your wallet!`);
+      }
+      if (cloudUserRef.current && changed) {
+        void syncCloudBalances(cloudUserRef.current.uid, nextBalances);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!wallet.hasWallet) return;
+    let cancelled = false;
+    let inFlight = false;
+
+    const refreshOnChainGramBalance = async () => {
+      const initData = getTelegramInitData();
+      if (!initData || inFlight) return;
+      inFlight = true;
+      try {
+        const info = await fetchMyGramWallet(initData);
+        if (cancelled || !info.ok || !info.configured || info.balanceError) return;
+        if (typeof info.balanceTon === 'number') {
+          applyOnChainGramBalance(info.balanceTon, info.address);
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshOnChainGramBalance();
+      }
+    };
+
+    gramBalanceRefreshFnRef.current = refreshOnChainGramBalance;
+    void refreshOnChainGramBalance();
+    const timer = window.setInterval(refreshOnChainGramBalance, 20_000);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    return () => {
+      cancelled = true;
+      gramBalanceRefreshFnRef.current = null;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
+  }, [wallet.hasWallet, tgProfile.isTelegram, tgProfile.telegramId, applyOnChainGramBalance]);
+
   useEffect(() => {
     if (activeTab === 'earn' || activeTab === 'wallet' || activeTab === 'leaderboard') {
       void (async () => {
@@ -1714,6 +1813,9 @@ export default function App() {
         }
         if (leaderboardRefreshFnRef.current) {
           await leaderboardRefreshFnRef.current();
+        }
+        if (activeTab === 'wallet' && gramBalanceRefreshFnRef.current) {
+          await gramBalanceRefreshFnRef.current();
         }
       })();
     }
@@ -3140,6 +3242,7 @@ export default function App() {
           invitedFriendsCount={wallet.invitedFriends.length}
           usdtEarlyAccessUnlocked={Boolean(wallet.usdtEarlyAccessUnlocked)}
           gramDepositAddress={tgSyncMeta.gramDepositAddress}
+          onGramBalanceChange={applyOnChainGramBalance}
           transactionPinEnabled={wallet.settings.transactionPin}
           savedPin={wallet.settings.pinCode}
           showBackButton={showBack}
@@ -3158,6 +3261,7 @@ export default function App() {
         <ReceiveScreen
           initialAssetId={subView.assetId}
           gramDepositAddress={tgSyncMeta.gramDepositAddress}
+          onGramBalanceChange={applyOnChainGramBalance}
           showBackButton={showBack}
           onBack={() => setSubView({ type: 'none' })}
         />

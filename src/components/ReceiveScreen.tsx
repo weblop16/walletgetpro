@@ -25,6 +25,7 @@ import {
 interface ReceiveScreenProps {
   initialAssetId: AssetId;
   gramDepositAddress?: string;
+  onGramBalanceChange?: (balanceTon: number, address?: string) => void;
   showBackButton?: boolean;
   onBack: () => void;
 }
@@ -32,6 +33,7 @@ interface ReceiveScreenProps {
 export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
   initialAssetId,
   gramDepositAddress,
+  onGramBalanceChange,
   showBackButton = true,
   onBack,
 }) => {
@@ -59,8 +61,11 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
       const info = await fetchMyGramWallet(initData);
       if (info.ok && info.configured && info.address) {
         setPersonalGramAddress(info.address);
-        setPersonalGramBalance(typeof info.balanceTon === 'number' ? info.balanceTon : 0);
-        if (info.balanceError) {
+        const bal = typeof info.balanceTon === 'number' ? info.balanceTon : 0;
+        setPersonalGramBalance(bal);
+        if (!info.balanceError) {
+          onGramBalanceChange?.(bal, info.address);
+        } else {
           setGramWalletError(info.balanceError);
         }
       } else if (info.error) {
@@ -69,7 +74,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
     } finally {
       setLoadingGramWallet(false);
     }
-  }, []);
+  }, [onGramBalanceChange]);
 
   React.useEffect(() => {
     if (selectedAsset === 'gram') {

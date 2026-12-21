@@ -55,6 +55,7 @@ interface SendScreenProps {
   invitedFriendsCount: number;
   usdtEarlyAccessUnlocked?: boolean;
   gramDepositAddress?: string;
+  onGramBalanceChange?: (balanceTon: number, address?: string) => void;
   transactionPinEnabled: boolean;
   savedPin: string;
   showBackButton?: boolean;
@@ -84,6 +85,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   invitedFriendsCount,
   usdtEarlyAccessUnlocked = false,
   gramDepositAddress,
+  onGramBalanceChange,
   transactionPinEnabled,
   savedPin,
   showBackButton = true,
@@ -143,7 +145,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
         setBotWalletConfigured(Boolean(info.configured));
         if (info.address) setBotWalletAddress(info.address);
         if (info.configured) {
-          setBotWalletBalance(typeof info.balanceTon === 'number' ? info.balanceTon : 0);
+          const bal = typeof info.balanceTon === 'number' ? info.balanceTon : 0;
+          setBotWalletBalance(bal);
+          if (!info.balanceError) {
+            onGramBalanceChange?.(bal, info.address);
+          }
         }
       }
     } finally {
