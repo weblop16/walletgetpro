@@ -1030,7 +1030,17 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   transition={{ duration: 0.15 }}
                   className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 bg-white dark:bg-[#1B2230] rounded-[20px] shadow-xl border border-black/[0.06] dark:border-white/[0.1] overflow-hidden divide-y divide-black/[0.04] dark:divide-white/[0.06]"
                 >
-                  {ASSET_ORDER.map((id) => {
+                  {[...ASSET_ORDER]
+                    .sort((a, b) => {
+                      const balA = balances[a] ?? 0;
+                      const balB = balances[b] ?? 0;
+                      const fiatA = balA * (assetsMap[a]?.priceUsd || 0);
+                      const fiatB = balB * (assetsMap[b]?.priceUsd || 0);
+                      if (fiatB !== fiatA) return fiatB - fiatA;
+                      if (balB !== balA) return balB - balA;
+                      return ASSET_ORDER.indexOf(a) - ASSET_ORDER.indexOf(b);
+                    })
+                    .map((id) => {
                     const item = assetsMap[id];
                     const itemBal = balances[id] ?? 0;
                     const isSelected = id === selectedAsset;

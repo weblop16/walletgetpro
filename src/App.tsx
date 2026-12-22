@@ -3165,10 +3165,19 @@ export default function App() {
     </button>
   );
 
+  const sortedAssetOrder = [...ASSET_ORDER].sort((a, b) => {
+    const balA = wallet.balances[a] || 0;
+    const balB = wallet.balances[b] || 0;
+    const fiatA = balA * (liveAssets[a]?.priceUsd || 0);
+    const fiatB = balB * (liveAssets[b]?.priceUsd || 0);
+    if (fiatB !== fiatA) return fiatB - fiatA;
+    if (balB !== balA) return balB - balA;
+    return ASSET_ORDER.indexOf(a) - ASSET_ORDER.indexOf(b);
+  });
   const visibleAssets = hideZeroAssets
-    ? ASSET_ORDER.filter((id) => (wallet.balances[id] || 0) > 0)
-    : ASSET_ORDER;
-  const displayedAssets = visibleAssets.length > 0 ? visibleAssets : ASSET_ORDER;
+    ? sortedAssetOrder.filter((id) => (wallet.balances[id] || 0) > 0)
+    : sortedAssetOrder;
+  const displayedAssets = visibleAssets.length > 0 ? visibleAssets : sortedAssetOrder;
 
   const renderAssetsList = () => (
     <section className="space-y-2.5">
