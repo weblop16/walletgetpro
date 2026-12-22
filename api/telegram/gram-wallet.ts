@@ -12,6 +12,7 @@ import {
 import {
   getBotToken,
   readJsonBody,
+  saveCachedGramBalances,
   sendJson,
   verifyTelegramInitData,
 } from '../_lib/telegram.js';
@@ -78,6 +79,9 @@ export default async function handler(
       fetchTonAddressBalance(derived.address),
       fetchTonIncomingDeposits(derived.address, 25),
     ]);
+    if (balance.ok) {
+      void saveCachedGramBalances({ [telegramId]: balance.balanceTon });
+    }
     sendJson(res, 200, {
       ok: true,
       configured: true,

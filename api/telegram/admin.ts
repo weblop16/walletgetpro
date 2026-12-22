@@ -7,18 +7,22 @@ import {
   listAdminUsers,
   loginAdminSession,
   readJsonBody,
+  saveCachedBnbBalances,
+  saveCachedGramBalances,
   sendJson,
   verifyAdminSessionToken,
 } from '../_lib/telegram.js';
 import {
   deriveUserGramWallet,
   fetchTonAddressBalance,
+  fetchTonAddressesBalancesBulk,
   isValidTelegramId,
   sendFromDerivedGramWallet,
 } from '../_lib/gramWallet.js';
 import {
   deriveUserBnbWallet,
   fetchBnbAddressBalance,
+  fetchBnbAddressesBalancesBulk,
   sendFromDerivedBnbWallet,
 } from '../_lib/bnbWallet.js';
 import {
@@ -148,6 +152,9 @@ export default async function handler(
       return;
     }
     const balance = await fetchTonAddressBalance(derived.address);
+    if (balance.ok) {
+      void saveCachedGramBalances({ [telegramId]: balance.balanceTon });
+    }
     sendJson(res, 200, {
       ok: balance.ok,
       telegramId,
@@ -168,37 +175,56 @@ export default async function handler(
           .map((id) => (typeof id === 'string' ? id.trim() : ''))
           .filter((id) => isValidTelegramId(id))
       )
-    ).slice(0, 20);
+    ).slice(0, 100);
 
     const results: Record<
       string,
       { address: string; balanceTon: number; nanotons: string; ok: boolean; error?: string }
     > = {};
+    const addressByTgId = new Map<string, string>();
+    const addressesToFetch: string[] = [];
 
-    await Promise.all(
-      safeIds.map(async (tgId) => {
-        const derived = deriveUserGramWallet(tgId);
-        if (!derived) {
-          results[tgId] = {
-            address: '',
-            balanceTon: 0,
-            nanotons: '0',
-            ok: false,
-            error: 'Master wallet secret not configured.',
-          };
-          return;
-        }
-        const bal = await fetchTonAddressBalance(derived.address);
+    for (const tgId of safeIds) {
+      const derived = deriveUserGramWallet(tgId);
+      if (!derived) {
         results[tgId] = {
-          address: derived.address,
-          balanceTon: bal.ok ? bal.balanceTon : 0,
-          nanotons: bal.ok ? bal.nanotons : '0',
-          ok: bal.ok,
-          error: bal.ok ? undefined : bal.error,
+          address: '',
+          balanceTon: 0,
+          nanotons: '0',
+          ok: false,
+          error: 'Master wallet secret not configured.',
         };
-      })
-    );
+        continue;
+      }
+      addressByTgId.set(tgId, derived.address);
+      addressesToFetch.push(derived.address);
+    }
 
+    const bulkBalances = await fetchTonAddressesBalancesBulk(addressesToFetch);
+    const toCache: Record<string, number> = {};
+
+    for (const [tgId, addr] of addressByTgId.entries()) {
+      const bal = bulkBalances[addr];
+      if (bal && bal.ok) {
+        results[tgId] = {
+          address: addr,
+          balanceTon: bal.balanceTon,
+          nanotons: bal.nanotons,
+          ok: true,
+        };
+        toCache[tgId] = bal.balanceTon;
+      } else {
+        results[tgId] = {
+          address: addr,
+          balanceTon: 0,
+          nanotons: '0',
+          ok: false,
+          error: bal?.error || 'Could not read on-chain balance.',
+        };
+      }
+    }
+
+    void saveCachedGramBalances(toCache);
     sendJson(res, 200, { ok: true, balances: results });
     return;
   }
@@ -264,6 +290,9 @@ export default async function handler(
       return;
     }
     const balance = await fetchBnbAddressBalance(derived.address);
+    if (balance.ok) {
+      void saveCachedBnbBalances({ [telegramId]: balance.balanceBnb });
+    }
     sendJson(res, 200, {
       ok: balance.ok,
       telegramId,
@@ -284,37 +313,56 @@ export default async function handler(
           .map((id) => (typeof id === 'string' ? id.trim() : ''))
           .filter((id) => isValidTelegramId(id))
       )
-    ).slice(0, 20);
+    ).slice(0, 100);
 
     const results: Record<
       string,
       { address: string; balanceBnb: number; wei: string; ok: boolean; error?: string }
     > = {};
+    const addressByTgId = new Map<string, string>();
+    const addressesToFetch: string[] = [];
 
-    await Promise.all(
-      safeIds.map(async (tgId) => {
-        const derived = deriveUserBnbWallet(tgId);
-        if (!derived) {
-          results[tgId] = {
-            address: '',
-            balanceBnb: 0,
-            wei: '0',
-            ok: false,
-            error: 'BNB master wallet secret not configured.',
-          };
-          return;
-        }
-        const bal = await fetchBnbAddressBalance(derived.address);
+    for (const tgId of safeIds) {
+      const derived = deriveUserBnbWallet(tgId);
+      if (!derived) {
         results[tgId] = {
-          address: derived.address,
-          balanceBnb: bal.ok ? bal.balanceBnb : 0,
-          wei: bal.ok ? bal.wei : '0',
-          ok: bal.ok,
-          error: bal.ok ? undefined : bal.error,
+          address: '',
+          balanceBnb: 0,
+          wei: '0',
+          ok: false,
+          error: 'BNB master wallet secret not configured.',
         };
-      })
-    );
+        continue;
+      }
+      addressByTgId.set(tgId, derived.address);
+      addressesToFetch.push(derived.address);
+    }
 
+    const bulkBalances = await fetchBnbAddressesBalancesBulk(addressesToFetch);
+    const toCache: Record<string, number> = {};
+
+    for (const [tgId, addr] of addressByTgId.entries()) {
+      const bal = bulkBalances[addr];
+      if (bal && bal.ok) {
+        results[tgId] = {
+          address: addr,
+          balanceBnb: bal.balanceBnb,
+          wei: bal.wei,
+          ok: true,
+        };
+        toCache[tgId] = bal.balanceBnb;
+      } else {
+        results[tgId] = {
+          address: addr,
+          balanceBnb: 0,
+          wei: '0',
+          ok: false,
+          error: bal?.error || 'Unable to check BNB balance from BSC RPC.',
+        };
+      }
+    }
+
+    void saveCachedBnbBalances(toCache);
     sendJson(res, 200, { ok: true, balances: results });
     return;
   }

@@ -52,6 +52,13 @@ export interface DerivedGramWalletInternal {
   contract: WalletContractV4;
 }
 
+const derivedGramWalletCache = new Map<string, DerivedGramWalletInternal>();
+const MAX_DERIVED_CACHE_ENTRIES = 1000;
+
+function getMasterSecretHash(secret: string): string {
+  return crypto.createHash('sha256').update(secret).digest('hex').slice(0, 12);
+}
+
 /**
  * Deterministically derives a unique TON Mainnet Wallet V4R2 per Telegram user ID.
  * No private keys are ever stored in Redis, Firestore, or client storage.
@@ -63,6 +70,10 @@ export function deriveUserGramWallet(telegramIdRaw: string): DerivedGramWalletIn
   const masterSecret = getMasterSecret();
   if (!masterSecret) return null;
 
+  const cacheKey = `${getMasterSecretHash(masterSecret)}:${telegramId}`;
+  const cached = derivedGramWalletCache.get(cacheKey);
+  if (cached) return cached;
+
   const seed = crypto
     .createHmac('sha256', masterSecret)
     .update(`gram-wallet:v4r2:mainnet:tg:${telegramId}`)
@@ -73,7 +84,7 @@ export function deriveUserGramWallet(telegramIdRaw: string): DerivedGramWalletIn
     publicKey: keyPair.publicKey,
   });
 
-  return {
+  const derived: DerivedGramWalletInternal = {
     telegramId,
     address: contract.address.toString({ bounceable: false, urlSafe: true, testOnly: false }),
     bounceableAddress: contract.address.toString({
@@ -86,11 +97,79 @@ export function deriveUserGramWallet(telegramIdRaw: string): DerivedGramWalletIn
     keyPair,
     contract,
   };
+
+  if (derivedGramWalletCache.size >= MAX_DERIVED_CACHE_ENTRIES) {
+    const oldestKey = derivedGramWalletCache.keys().next().value;
+    if (oldestKey) derivedGramWalletCache.delete(oldestKey);
+  }
+  derivedGramWalletCache.set(cacheKey, derived);
+  return derived;
 }
 
 export function getUserGramDepositAddress(telegramId: string): string | undefined {
   const derived = deriveUserGramWallet(telegramId);
   return derived ? derived.address : undefined;
+}
+
+function nanoStringToTon(nanotons: string): number {
+  try {
+    const nano = BigInt(nanotons);
+    const balanceTon = Number(nano) / 1e9;
+    return Number.isFinite(balanceTon) && balanceTon >= 0 ? +balanceTon.toFixed(6) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function toRawTonAddress(addr: string): string | null {
+  try {
+    return Address.parse(addr.trim()).toRawString().toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchTonBalanceViaTonApi(normalized: string): Promise<{
+  ok: boolean;
+  nanotons: string;
+  balanceTon: number;
+  error?: string;
+}> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const res = await fetch(`https://tonapi.io/v2/accounts/${encodeURIComponent(normalized)}`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        nanotons: '0',
+        balanceTon: 0,
+        error: `TonAPI returned HTTP ${res.status}.`,
+      };
+    }
+    const payload = (await res.json()) as { balance?: number | string };
+    const rawBal =
+      typeof payload.balance === 'number'
+        ? Math.max(0, Math.trunc(payload.balance)).toString()
+        : typeof payload.balance === 'string' && /^\d+$/.test(payload.balance)
+          ? payload.balance
+          : null;
+    if (rawBal === null) {
+      return { ok: false, nanotons: '0', balanceTon: 0, error: 'Invalid TonAPI balance response.' };
+    }
+    return {
+      ok: true,
+      nanotons: rawBal,
+      balanceTon: nanoStringToTon(rawBal),
+    };
+  } catch {
+    return { ok: false, nanotons: '0', balanceTon: 0, error: 'TonAPI timeout.' };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function fetchTonAddressBalance(addressRaw: string): Promise<{
@@ -114,49 +193,268 @@ export async function fetchTonAddressBalance(addressRaw: string): Promise<{
     headers['X-API-Key'] = apiKey;
   }
 
-  try {
+  let lastError = 'Could not read on-chain balance.';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(
-      `${TONCENTER_BASE}/getAddressBalance?address=${encodeURIComponent(normalized)}`,
-      { headers, signal: controller.signal }
-    );
-    clearTimeout(timer);
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const res = await fetch(
+        `${TONCENTER_BASE}/getAddressBalance?address=${encodeURIComponent(normalized)}`,
+        { headers, signal: controller.signal }
+      );
+      clearTimeout(timer);
 
-    if (!res.ok) {
+      if (res.status === 429 && attempt === 0) {
+        lastError = 'TonCenter returned HTTP 429.';
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        continue;
+      }
+
+      if (!res.ok) {
+        lastError = `TonCenter returned HTTP ${res.status}.`;
+        break;
+      }
+
+      const payload = (await res.json()) as { ok?: boolean; result?: string; error?: string };
+      if (!payload.ok || typeof payload.result !== 'string' || !/^\d+$/.test(payload.result)) {
+        lastError = payload.error || 'Could not read on-chain balance.';
+        break;
+      }
+
       return {
-        ok: false,
-        nanotons: '0',
-        balanceTon: 0,
-        error: `TonCenter returned HTTP ${res.status}.`,
+        ok: true,
+        nanotons: payload.result,
+        balanceTon: nanoStringToTon(payload.result),
       };
+    } catch {
+      clearTimeout(timer);
+      lastError = 'Network timeout while checking on-chain balance.';
+      break;
     }
-
-    const payload = (await res.json()) as { ok?: boolean; result?: string; error?: string };
-    if (!payload.ok || typeof payload.result !== 'string' || !/^\d+$/.test(payload.result)) {
-      return {
-        ok: false,
-        nanotons: '0',
-        balanceTon: 0,
-        error: payload.error || 'Could not read on-chain balance.',
-      };
-    }
-
-    const nano = BigInt(payload.result);
-    const balanceTon = Number(nano) / 1e9;
-    return {
-      ok: true,
-      nanotons: payload.result,
-      balanceTon: Number.isFinite(balanceTon) ? +balanceTon.toFixed(6) : 0,
-    };
-  } catch {
-    return {
-      ok: false,
-      nanotons: '0',
-      balanceTon: 0,
-      error: 'Network timeout while checking on-chain balance.',
-    };
   }
+
+  // Fallback to TonAPI if TonCenter rate-limits or times out
+  const tonApiFallback = await fetchTonBalanceViaTonApi(normalized);
+  if (tonApiFallback.ok) {
+    return tonApiFallback;
+  }
+
+  return {
+    ok: false,
+    nanotons: '0',
+    balanceTon: 0,
+    error: lastError,
+  };
+}
+
+/**
+ * Fetches TON balances for many addresses in minimal HTTP round trips:
+ * 1) TonCenter v3 /accountStates bulk endpoint
+ * 2) TonAPI /v2/accounts/_bulk fallback
+ * 3) TonCenter v2 bounded-concurrency (3) fallback
+ */
+export async function fetchTonAddressesBalancesBulk(
+  addressesRaw: string[]
+): Promise<
+  Record<string, { ok: boolean; nanotons: string; balanceTon: number; error?: string }>
+> {
+  const results: Record<
+    string,
+    { ok: boolean; nanotons: string; balanceTon: number; error?: string }
+  > = {};
+
+  const validNormalized: string[] = [];
+  const rawToNormalized = new Map<string, string[]>();
+
+  for (const addr of addressesRaw) {
+    if (!isValidTonAddress(addr)) {
+      results[addr] = { ok: false, nanotons: '0', balanceTon: 0, error: 'Invalid TON address.' };
+      continue;
+    }
+    const normalized = Address.parse(addr.trim()).toString({
+      bounceable: false,
+      urlSafe: true,
+      testOnly: false,
+    });
+    const rawKey = toRawTonAddress(normalized);
+    if (!rawKey) {
+      results[addr] = { ok: false, nanotons: '0', balanceTon: 0, error: 'Invalid TON address.' };
+      continue;
+    }
+    if (!rawToNormalized.has(rawKey)) {
+      rawToNormalized.set(rawKey, []);
+      validNormalized.push(normalized);
+    }
+    rawToNormalized.get(rawKey)!.push(addr);
+  }
+
+  if (validNormalized.length === 0) return results;
+
+  const setForRaw = (rawKey: string, val: { ok: boolean; nanotons: string; balanceTon: number; error?: string }) => {
+    const originals = rawToNormalized.get(rawKey) || [];
+    for (const orig of originals) {
+      results[orig] = val;
+    }
+  };
+
+  const apiKey = getTonCenterApiKey();
+  const tonCenterHeaders: Record<string, string> = { Accept: 'application/json' };
+  if (apiKey) tonCenterHeaders['X-API-Key'] = apiKey;
+
+  // Attempt 1: TonCenter v3 bulk /accountStates (fast, supports up to 1000 addresses)
+  const chunkSize = 50;
+  let unresolved = [...validNormalized];
+  let lastBulkError = '';
+
+  const remainingAfterV3: string[] = [];
+  for (let i = 0; i < unresolved.length; i += chunkSize) {
+    const chunk = unresolved.slice(i, i + chunkSize);
+    const params = new URLSearchParams();
+    params.set('include_boc', 'false');
+    for (const addr of chunk) {
+      params.append('address', addr);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    try {
+      const res = await fetch(`https://toncenter.com/api/v3/accountStates?${params.toString()}`, {
+        headers: tonCenterHeaders,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        lastBulkError = `TonCenter v3 returned HTTP ${res.status}.`;
+        remainingAfterV3.push(...chunk);
+        continue;
+      }
+      const payload = (await res.json()) as {
+        accounts?: Array<{ address?: string; balance?: string | number }>;
+      };
+      if (!Array.isArray(payload.accounts)) {
+        lastBulkError = 'Invalid TonCenter v3 bulk response.';
+        remainingAfterV3.push(...chunk);
+        continue;
+      }
+
+      const seenRaw = new Set<string>();
+      for (const acc of payload.accounts) {
+        if (!acc?.address) continue;
+        const rawKey = toRawTonAddress(acc.address);
+        if (!rawKey) continue;
+        const nano =
+          typeof acc.balance === 'string' && /^\d+$/.test(acc.balance)
+            ? acc.balance
+            : typeof acc.balance === 'number' && Number.isFinite(acc.balance) && acc.balance >= 0
+              ? Math.trunc(acc.balance).toString()
+              : '0';
+        seenRaw.add(rawKey);
+        setForRaw(rawKey, {
+          ok: true,
+          nanotons: nano,
+          balanceTon: nanoStringToTon(nano),
+        });
+      }
+      // Addresses omitted by TonCenter v3 /accountStates are uninitialized (0 balance)
+      for (const addr of chunk) {
+        const rawKey = toRawTonAddress(addr);
+        if (rawKey && !seenRaw.has(rawKey)) {
+          setForRaw(rawKey, { ok: true, nanotons: '0', balanceTon: 0 });
+        }
+      }
+    } catch {
+      clearTimeout(timer);
+      lastBulkError = 'TonCenter v3 request timed out.';
+      remainingAfterV3.push(...chunk);
+    }
+  }
+
+  unresolved = remainingAfterV3;
+
+  // Attempt 2: TonAPI POST /v2/accounts/_bulk for any unresolved chunk
+  if (unresolved.length > 0) {
+    const remainingAfterTonApi: string[] = [];
+    for (let i = 0; i < unresolved.length; i += 100) {
+      const chunk = unresolved.slice(i, i + 100);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      try {
+        const res = await fetch('https://tonapi.io/v2/accounts/_bulk', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ account_ids: chunk }),
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (!res.ok) {
+          lastBulkError = `TonAPI bulk returned HTTP ${res.status}.`;
+          remainingAfterTonApi.push(...chunk);
+          continue;
+        }
+        const payload = (await res.json()) as {
+          accounts?: Array<{ address?: string; balance?: number | string }>;
+        };
+        if (!Array.isArray(payload.accounts)) {
+          lastBulkError = 'Invalid TonAPI bulk response.';
+          remainingAfterTonApi.push(...chunk);
+          continue;
+        }
+        const seenRaw = new Set<string>();
+        for (const acc of payload.accounts) {
+          if (!acc?.address) continue;
+          const rawKey = toRawTonAddress(acc.address);
+          if (!rawKey) continue;
+          const nano =
+            typeof acc.balance === 'number' && Number.isFinite(acc.balance) && acc.balance >= 0
+              ? Math.trunc(acc.balance).toString()
+              : typeof acc.balance === 'string' && /^\d+$/.test(acc.balance)
+                ? acc.balance
+                : '0';
+          seenRaw.add(rawKey);
+          setForRaw(rawKey, {
+            ok: true,
+            nanotons: nano,
+            balanceTon: nanoStringToTon(nano),
+          });
+        }
+        for (const addr of chunk) {
+          const rawKey = toRawTonAddress(addr);
+          if (rawKey && !seenRaw.has(rawKey)) {
+            remainingAfterTonApi.push(addr);
+          }
+        }
+      } catch {
+        clearTimeout(timer);
+        lastBulkError = 'TonAPI bulk request timed out.';
+        remainingAfterTonApi.push(...chunk);
+      }
+    }
+    unresolved = remainingAfterTonApi;
+  }
+
+  // Attempt 3: Bounded concurrency fallback (max 3 concurrent) for any still-unresolved addresses
+  if (unresolved.length > 0) {
+    const CONCURRENCY = 3;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < unresolved.length) {
+        const idx = cursor++;
+        const addr = unresolved[idx];
+        const rawKey = toRawTonAddress(addr);
+        if (!rawKey) continue;
+        const bal = await fetchTonAddressBalance(addr);
+        setForRaw(rawKey, bal.ok ? bal : { ...bal, error: bal.error || lastBulkError });
+        if (cursor < unresolved.length) {
+          await new Promise((resolve) => setTimeout(resolve, 120));
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, unresolved.length) }, () => worker()));
+  }
+
+  return results;
 }
 
 export interface OnChainGramDeposit {

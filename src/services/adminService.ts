@@ -15,6 +15,8 @@ export interface AdminUserSummary {
   weeklyReferrals: number;
   usdtBalance: number;
   btcBalance: number;
+  gramBalance?: number;
+  bnbBalance?: number;
   hasWallet: boolean;
   gramDepositAddress?: string;
   bnbDepositAddress?: string;

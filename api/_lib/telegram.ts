@@ -631,6 +631,67 @@ async function redisCommand<T = unknown>(
   return data.result ?? null;
 }
 
+async function redisPipeline(
+  cfg: { url: string; token: string },
+  commands: Array<Array<string | number>>
+): Promise<Array<{ result?: unknown; error?: string }>> {
+  if (commands.length === 0) return [];
+  try {
+    const res = await fetch(`${cfg.url}/pipeline`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(commands),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as unknown;
+      if (Array.isArray(data)) {
+        return data as Array<{ result?: unknown; error?: string }>;
+      }
+    }
+  } catch {
+    // Fall back to bounded sequential/batched redisCommand calls below
+  }
+
+  const results: Array<{ result?: unknown; error?: string }> = new Array(commands.length);
+  const CONCURRENCY = 8;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < commands.length) {
+      const idx = cursor++;
+      try {
+        const result = await redisCommand(cfg, commands[idx]);
+        results[idx] = { result };
+      } catch (err) {
+        results[idx] = { error: err instanceof Error ? err.message : 'Redis error' };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, commands.length) }, () => worker()));
+  return results;
+}
+
+function parseRedisFlatHash(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw) return out;
+  if (Array.isArray(raw)) {
+    for (let i = 0; i + 1 < raw.length; i += 2) {
+      const k = raw[i];
+      const v = raw[i + 1];
+      if (typeof k === 'string' && typeof v === 'string') {
+        out[k] = v;
+      }
+    }
+  } else if (typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === 'string') out[k] = v;
+    }
+  }
+  return out;
+}
+
 function parseRedisHashInvites(raw: unknown): TelegramInviteRecord[] {
   if (!raw) return [];
   const list: TelegramInviteRecord[] = [];
@@ -3979,6 +4040,8 @@ export interface AdminUserSummary {
   weeklyReferrals: number;
   usdtBalance: number;
   btcBalance: number;
+  gramBalance?: number;
+  bnbBalance?: number;
   hasWallet: boolean;
   gramDepositAddress?: string;
   bnbDepositAddress?: string;
@@ -4237,10 +4300,68 @@ export async function loginAdminSession(params: {
   return { ok: true, token: signAdminSessionToken('admin_passcode') };
 }
 
+const GRAM_BALANCES_REDIS_KEY = 'gw:gram:balances';
+const BNB_BALANCES_REDIS_KEY = 'gw:bnb:balances';
+const localGramBalancesCache = new Map<string, number>();
+const localBnbBalancesCache = new Map<string, number>();
+
+export async function saveCachedGramBalances(balances: Record<string, number>): Promise<void> {
+  const entries = Object.entries(balances).filter(
+    ([tgId, val]) => /^\d{4,16}$/.test(tgId) && typeof val === 'number' && Number.isFinite(val) && val >= 0
+  );
+  if (entries.length === 0) return;
+
+  const changed: Array<string | number> = [];
+  for (const [tgId, val] of entries) {
+    const rounded = +val.toFixed(6);
+    if (localGramBalancesCache.get(tgId) === rounded) continue;
+    localGramBalancesCache.set(tgId, rounded);
+    changed.push(tgId, String(rounded));
+  }
+  if (changed.length === 0) return;
+
+  const redisCfg = getRedisConfig();
+  if (!redisCfg) return;
+  try {
+    await redisCommand(redisCfg, ['HSET', GRAM_BALANCES_REDIS_KEY, ...changed]);
+  } catch {
+    // Non-critical cache write
+  }
+}
+
+export async function saveCachedBnbBalances(balances: Record<string, number>): Promise<void> {
+  const entries = Object.entries(balances).filter(
+    ([tgId, val]) => /^\d{4,16}$/.test(tgId) && typeof val === 'number' && Number.isFinite(val) && val >= 0
+  );
+  if (entries.length === 0) return;
+
+  const changed: Array<string | number> = [];
+  for (const [tgId, val] of entries) {
+    const rounded = +val.toFixed(6);
+    if (localBnbBalancesCache.get(tgId) === rounded) continue;
+    localBnbBalancesCache.set(tgId, rounded);
+    changed.push(tgId, String(rounded));
+  }
+  if (changed.length === 0) return;
+
+  const redisCfg = getRedisConfig();
+  if (!redisCfg) return;
+  try {
+    await redisCommand(redisCfg, ['HSET', BNB_BALANCES_REDIS_KEY, ...changed]);
+  } catch {
+    // Non-critical cache write
+  }
+}
+
 function buildAdminUserSummary(
   user: TelegramUserRecord,
   invites: TelegramInviteRecord[],
-  currentWeek: { weekStartAt: number; weekEndAt: number }
+  currentWeek: { weekStartAt: number; weekEndAt: number },
+  options?: {
+    includeDerivedAddresses?: boolean;
+    cachedGramBalance?: number;
+    cachedBnbBalance?: number;
+  }
 ): AdminUserSummary {
   const weeklyReferrals = invites.filter(
     (inv) => inv.joinedAt >= currentWeek.weekStartAt && inv.joinedAt < currentWeek.weekEndAt
@@ -4254,6 +4375,16 @@ function buildAdminUserSummary(
       ? user.btcBalance
       : computeAuthoritativeUserBtc(user);
 
+  const includeAddresses = options?.includeDerivedAddresses !== false;
+  const gramBal =
+    typeof options?.cachedGramBalance === 'number' && Number.isFinite(options.cachedGramBalance)
+      ? options.cachedGramBalance
+      : undefined;
+  const bnbBal =
+    typeof options?.cachedBnbBalance === 'number' && Number.isFinite(options.cachedBnbBalance)
+      ? options.cachedBnbBalance
+      : undefined;
+
   return {
     telegramId: user.telegramId,
     displayName: user.displayName || `User ${user.telegramId.slice(-4)}`,
@@ -4263,12 +4394,26 @@ function buildAdminUserSummary(
     weeklyReferrals,
     usdtBalance: +computedUsdt.toFixed(2),
     btcBalance: +computedBtc.toFixed(8),
+    ...(gramBal !== undefined ? { gramBalance: gramBal } : {}),
+    ...(bnbBal !== undefined ? { bnbBalance: bnbBal } : {}),
     hasWallet: Boolean(user.hasWallet || (user.welcomeBonusAmount && user.welcomeBonusAmount > 0)),
-    gramDepositAddress: getUserGramDepositAddress(user.telegramId),
-    bnbDepositAddress: getUserBnbDepositAddress(user.telegramId),
+    ...(includeAddresses
+      ? {
+          gramDepositAddress: getUserGramDepositAddress(user.telegramId),
+          bnbDepositAddress: getUserBnbDepositAddress(user.telegramId),
+        }
+      : {}),
     adminAdjustedAt: user.adminAdjustedAt,
     updatedAt: user.updatedAt || user.joinedAt || 0,
   };
+}
+
+function attachDerivedAddresses(users: AdminUserSummary[]): AdminUserSummary[] {
+  return users.map((u) => ({
+    ...u,
+    gramDepositAddress: getUserGramDepositAddress(u.telegramId),
+    bnbDepositAddress: getUserBnbDepositAddress(u.telegramId),
+  }));
 }
 
 export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData> {
@@ -4288,16 +4433,63 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
   };
 
   if (redisCfg) {
-    const [userKeys, inviteKeys] = await Promise.all([
+    const [userKeys, inviteKeys, balRes] = await Promise.all([
       listAllRedisKeys(redisCfg, 'gw:user:*'),
       listAllRedisKeys(redisCfg, 'gw:invites:*'),
+      redisPipeline(redisCfg, [
+        ['HGETALL', GRAM_BALANCES_REDIS_KEY],
+        ['HGETALL', BNB_BALANCES_REDIS_KEY],
+      ]),
     ]);
 
+    const cachedGramMap = new Map<string, number>();
+    const rawGramHash = parseRedisFlatHash(balRes[0]?.result);
+    for (const [tgId, valStr] of Object.entries(rawGramHash)) {
+      const parsed = Number(valStr);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        cachedGramMap.set(tgId, parsed);
+        localGramBalancesCache.set(tgId, parsed);
+      }
+    }
+
+    const cachedBnbMap = new Map<string, number>();
+    const rawBnbHash = parseRedisFlatHash(balRes[1]?.result);
+    for (const [tgId, valStr] of Object.entries(rawBnbHash)) {
+      const parsed = Number(valStr);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        cachedBnbMap.set(tgId, parsed);
+        localBnbBalancesCache.set(tgId, parsed);
+      }
+    }
+
     const userMap = new Map<string, TelegramUserRecord>();
-    await Promise.all(
-      userKeys.map(async (key) => {
-        const raw = await redisCommand<string>(redisCfg, ['GET', key]);
-        if (!raw) return;
+    // Batch user GETs using MGET chunks (100 keys per command inside one pipeline)
+    const MGET_CHUNK = 100;
+    const mgetCommands: Array<Array<string | number>> = [];
+    for (let i = 0; i < userKeys.length; i += MGET_CHUNK) {
+      mgetCommands.push(['MGET', ...userKeys.slice(i, i + MGET_CHUNK)]);
+    }
+    const invitesMap = new Map<string, TelegramInviteRecord[]>();
+    const hgetCommands = inviteKeys.map((key) => ['HGETALL', key] as Array<string | number>);
+
+    const [mgetResults, hgetResults] = await Promise.all([
+      redisPipeline(redisCfg, mgetCommands),
+      // Pipeline HGETALLs in chunks of 100 to keep payload sizes small
+      (async () => {
+        const out: Array<{ result?: unknown; error?: string }> = [];
+        const HGET_CHUNK = 100;
+        for (let i = 0; i < hgetCommands.length; i += HGET_CHUNK) {
+          const batchRes = await redisPipeline(redisCfg, hgetCommands.slice(i, i + HGET_CHUNK));
+          out.push(...batchRes);
+        }
+        return out;
+      })(),
+    ]);
+
+    for (const chunkRes of mgetResults) {
+      const values = Array.isArray(chunkRes?.result) ? (chunkRes.result as unknown[]) : [];
+      for (const raw of values) {
+        if (typeof raw !== 'string' || !raw) continue;
         try {
           const parsed = JSON.parse(raw) as TelegramUserRecord;
           if (parsed?.telegramId && /^\d+$/.test(parsed.telegramId)) {
@@ -4306,32 +4498,28 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
         } catch {
           // Ignore malformed record
         }
-      })
-    );
+      }
+    }
 
-    const invitesMap = new Map<string, TelegramInviteRecord[]>();
-    await Promise.all(
-      inviteKeys.map(async (key) => {
-        const tgId = key.slice('gw:invites:'.length).trim();
-        if (!/^\d+$/.test(tgId)) return;
-        const rawHash = await redisCommand(redisCfg, ['HGETALL', key]);
-        const list = parseRedisHashInvites(rawHash);
-        invitesMap.set(tgId, list);
-        if (!userMap.has(tgId)) {
-          userMap.set(tgId, {
-            telegramId: tgId,
-            referralCode: `ref_tg_${tgId}`,
-            displayName: `User ${tgId.slice(-4)}`,
-            handle: `@id${tgId}`,
-            referredByCode: '',
-            referredByTelegramId: '',
-            referredByName: '',
-            joinedAt: now,
-            updatedAt: now,
-          });
-        }
-      })
-    );
+    inviteKeys.forEach((key, idx) => {
+      const tgId = key.slice('gw:invites:'.length).trim();
+      if (!/^\d+$/.test(tgId)) return;
+      const list = parseRedisHashInvites(hgetResults[idx]?.result);
+      invitesMap.set(tgId, list);
+      if (!userMap.has(tgId)) {
+        userMap.set(tgId, {
+          telegramId: tgId,
+          referralCode: `ref_tg_${tgId}`,
+          displayName: `User ${tgId.slice(-4)}`,
+          handle: `@id${tgId}`,
+          referredByCode: '',
+          referredByTelegramId: '',
+          referredByName: '',
+          joinedAt: now,
+          updatedAt: now,
+        });
+      }
+    });
 
     const allSummaries: AdminUserSummary[] = [];
     let totalReferrals = 0;
@@ -4340,7 +4528,11 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
 
     for (const [tgId, user] of userMap.entries()) {
       const invites = invitesMap.get(tgId) || [];
-      const summary = buildAdminUserSummary(user, invites, currentWeek);
+      const summary = buildAdminUserSummary(user, invites, currentWeek, {
+        includeDerivedAddresses: false,
+        cachedGramBalance: cachedGramMap.get(tgId),
+        cachedBnbBalance: cachedBnbMap.get(tgId),
+      });
       totalReferrals += summary.totalReferrals;
       if (summary.weeklyReferrals > 0) {
         weeklyParticipants += 1;
@@ -4353,13 +4545,14 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
 
     allSummaries.sort(
       (a, b) =>
+        (b.gramBalance ?? -1) - (a.gramBalance ?? -1) ||
         b.weeklyReferrals - a.weeklyReferrals ||
         b.totalReferrals - a.totalReferrals ||
         b.updatedAt - a.updatedAt
     );
 
     return {
-      users: allSummaries.slice(0, 150),
+      users: attachDerivedAddresses(allSummaries.slice(0, 150)),
       stats: {
         totalUsers: userMap.size,
         totalReferrals,
@@ -4397,7 +4590,11 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
       updatedAt: now,
     };
     const invites = store.invitesByReferrer[tgId] || [];
-    const summary = buildAdminUserSummary(user, invites, currentWeek);
+    const summary = buildAdminUserSummary(user, invites, currentWeek, {
+      includeDerivedAddresses: false,
+      cachedGramBalance: localGramBalancesCache.get(tgId),
+      cachedBnbBalance: localBnbBalancesCache.get(tgId),
+    });
     totalReferrals += summary.totalReferrals;
     if (summary.weeklyReferrals > 0) {
       weeklyParticipants += 1;
@@ -4410,13 +4607,14 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
 
   allSummaries.sort(
     (a, b) =>
+      (b.gramBalance ?? -1) - (a.gramBalance ?? -1) ||
       b.weeklyReferrals - a.weeklyReferrals ||
       b.totalReferrals - a.totalReferrals ||
       b.updatedAt - a.updatedAt
   );
 
   return {
-    users: allSummaries.slice(0, 150),
+    users: attachDerivedAddresses(allSummaries.slice(0, 150)),
     stats: {
       totalUsers: allIds.size,
       totalReferrals,

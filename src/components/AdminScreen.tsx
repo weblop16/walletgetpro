@@ -155,7 +155,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       setGramScannedCount(0);
 
       const ids = userList.map((u) => u.telegramId);
-      const BATCH_SIZE = 20;
+      const BATCH_SIZE = 100;
 
       try {
         for (let i = 0; i < ids.length; i += BATCH_SIZE) {
@@ -168,20 +168,25 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             setGramBalancesMap((prev) => {
               const next = { ...prev };
               for (const [tgId, info] of Object.entries(res.balances || {})) {
-                next[tgId] = {
-                  balanceTon: typeof info.balanceTon === 'number' ? info.balanceTon : 0,
-                  ok: Boolean(info.ok),
-                  error: info.error,
-                };
+                if (info.ok) {
+                  next[tgId] = {
+                    balanceTon: typeof info.balanceTon === 'number' ? info.balanceTon : 0,
+                    ok: true,
+                  };
+                } else if (!next[tgId]?.ok) {
+                  // Never clobber a previously verified live balance with a transient RPC error
+                  next[tgId] = {
+                    balanceTon: next[tgId]?.balanceTon ?? 0,
+                    ok: false,
+                    error: info.error || 'Could not read on-chain balance.',
+                  };
+                }
               }
               return next;
             });
           }
 
           setGramScannedCount(Math.min(ids.length, i + batch.length));
-          if (i + BATCH_SIZE < ids.length) {
-            await new Promise((resolve) => window.setTimeout(resolve, 150));
-          }
         }
       } catch {
         // Keep partial balances loaded so far
@@ -199,7 +204,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       if (!activeToken || userList.length === 0) return;
       const scanId = ++bnbScanIdRef.current;
       const ids = userList.map((u) => u.telegramId);
-      const BATCH_SIZE = 20;
+      const BATCH_SIZE = 100;
 
       try {
         for (let i = 0; i < ids.length; i += BATCH_SIZE) {
@@ -212,18 +217,21 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             setBnbBalancesMap((prev) => {
               const next = { ...prev };
               for (const [tgId, info] of Object.entries(res.balances || {})) {
-                next[tgId] = {
-                  balanceBnb: typeof info.balanceBnb === 'number' ? info.balanceBnb : 0,
-                  ok: Boolean(info.ok),
-                  error: info.error,
-                };
+                if (info.ok) {
+                  next[tgId] = {
+                    balanceBnb: typeof info.balanceBnb === 'number' ? info.balanceBnb : 0,
+                    ok: true,
+                  };
+                } else if (!next[tgId]?.ok) {
+                  next[tgId] = {
+                    balanceBnb: next[tgId]?.balanceBnb ?? 0,
+                    ok: false,
+                    error: info.error || 'Unable to check BNB balance.',
+                  };
+                }
               }
               return next;
             });
-          }
-
-          if (i + BATCH_SIZE < ids.length) {
-            await new Promise((resolve) => window.setTimeout(resolve, 150));
           }
         }
       } catch {
@@ -234,20 +242,44 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   );
 
   const loadUsers = useCallback(
-    async (activeToken: string, queryText: string) => {
+    async (activeToken: string, queryText = '', options?: { skipRaffle?: boolean }) => {
       if (!activeToken) return;
       setLoadingUsers(true);
       setListError('');
       try {
-        const [res, raffleRes] = await Promise.all([
-          fetchAdminUsers({ token: activeToken, query: queryText }),
-          fetchAdminRaffleSummary(activeToken).catch(() => null),
-        ]);
+        const usersPromise = fetchAdminUsers({ token: activeToken, query: queryText });
+        const rafflePromise = options?.skipRaffle
+          ? Promise.resolve(null)
+          : fetchAdminRaffleSummary(activeToken).catch(() => null);
+        const [res, raffleRes] = await Promise.all([usersPromise, rafflePromise]);
         setUsers(res.users);
         setStats(res.stats);
         if (raffleRes && raffleRes.ok) {
           setRaffleSummary(raffleRes);
         }
+
+        // Seed cached balances immediately so the table shows values while live bulk refresh runs
+        if (res.users.length > 0) {
+          setGramBalancesMap((prev) => {
+            const next = { ...prev };
+            for (const u of res.users) {
+              if (typeof u.gramBalance === 'number' && !next[u.telegramId]?.ok) {
+                next[u.telegramId] = { balanceTon: u.gramBalance, ok: true };
+              }
+            }
+            return next;
+          });
+          setBnbBalancesMap((prev) => {
+            const next = { ...prev };
+            for (const u of res.users) {
+              if (typeof u.bnbBalance === 'number' && !next[u.telegramId]?.ok) {
+                next[u.telegramId] = { balanceBnb: u.bnbBalance, ok: true };
+              }
+            }
+            return next;
+          });
+        }
+
         if (res.stats.gramWalletsConfigured !== false && res.users.length > 0) {
           void fetchAllGramBalances(activeToken, res.users);
         } else {
@@ -274,16 +306,38 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     [fetchAllGramBalances, fetchAllBnbBalances]
   );
 
+  // Load once when authenticated
   useEffect(() => {
     if (!token) return;
+    void loadUsers(token, '');
+  }, [token, loadUsers]);
+
+  // Only query the server when searching if the full user list exceeds the 150-row page cap
+  const isServerListTruncated = Boolean(stats && stats.totalUsers > users.length);
+  useEffect(() => {
+    if (!token || !isServerListTruncated) return;
+    const q = searchQuery.trim();
+    if (!q) return;
     const timer = window.setTimeout(() => {
-      void loadUsers(token, searchQuery);
-    }, 180);
+      void loadUsers(token, q, { skipRaffle: true });
+    }, 350);
     return () => window.clearTimeout(timer);
-  }, [token, searchQuery, loadUsers]);
+  }, [token, searchQuery, isServerListTruncated, loadUsers]);
+
+  const filteredUsers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        u.telegramId.toLowerCase().includes(q) ||
+        u.displayName.toLowerCase().includes(q) ||
+        u.handle.toLowerCase().includes(q) ||
+        u.referralCode.toLowerCase().includes(q)
+    );
+  }, [users, searchQuery]);
 
   const sortedUsers = useMemo(() => {
-    const copy = [...users];
+    const copy = [...filteredUsers];
     if (sortMode === 'gram') {
       copy.sort((a, b) => {
         const aEntry = gramBalancesMap[a.telegramId];
@@ -309,15 +363,20 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         b.updatedAt - a.updatedAt
     );
     return copy;
-  }, [users, sortMode, gramBalancesMap]);
+  }, [filteredUsers, sortMode, gramBalancesMap]);
 
   const gramSummary = useMemo(() => {
     let totalGram = 0;
     let fundedWallets = 0;
     let checkedWallets = 0;
+    let failedWallets = 0;
     for (const u of users) {
       const entry = gramBalancesMap[u.telegramId];
-      if (!entry?.ok) continue;
+      if (!entry) continue;
+      if (!entry.ok) {
+        failedWallets += 1;
+        continue;
+      }
       checkedWallets += 1;
       totalGram += entry.balanceTon;
       if (entry.balanceTon > 0) fundedWallets += 1;
@@ -326,6 +385,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       totalGram: +totalGram.toFixed(4),
       fundedWallets,
       checkedWallets,
+      failedWallets,
     };
   }, [users, gramBalancesMap]);
 
@@ -638,7 +698,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       }
       triggerHaptic('success');
       setWalletNotice(
-        `Sent ${typeof res.amountTon === 'number' ? res.amountTon.toFixed(4) : ''} GRAM to ${dest.slice(0, 8)}...${dest.slice(-6)}.`
+        `Sent ${typeof res.amountTon === 'number' ? res.amountTon.toFixed(4) : ''} GRAM to ${dest.slice(0, 8)}...${dest.slice(-6)}. On-chain balance updates in ~5–10s.`
       );
       setWithdrawAmount('');
       setWithdrawSendMax(false);
@@ -1077,6 +1137,16 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 Scanning {gramScannedCount}/{users.length}…
               </span>
             )}
+            {!loadingGramBalances && gramSummary.failedWallets > 0 && (
+              <button
+                type="button"
+                onClick={() => void fetchAllGramBalances(token, users)}
+                className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-300 hover:underline inline-flex items-center gap-1 cursor-pointer tabular-nums"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Retry {gramSummary.failedWallets} failed
+              </button>
+            )}
             <div className="inline-flex rounded-lg bg-white/80 dark:bg-black/25 p-0.5 border border-black/[0.06] dark:border-white/[0.08]">
               <button
                 type="button"
@@ -1164,7 +1234,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           <button
             type="button"
             disabled={loadingUsers}
-            onClick={() => void loadUsers(token, searchQuery)}
+            onClick={() => void loadUsers(token, isServerListTruncated ? searchQuery : '')}
             aria-label="Refresh users"
             className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-white dark:bg-[#151B26] hover:bg-slate-50 dark:hover:bg-[#1C2434] border border-black/[0.06] dark:border-white/[0.08] text-[#374151] dark:text-slate-200 flex items-center justify-center cursor-pointer disabled:opacity-50"
           >
@@ -1185,7 +1255,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           <div className="p-8 text-center text-sm text-[#6B7280] dark:text-slate-400">
             Loading referral accounts…
           </div>
-        ) : users.length === 0 ? (
+        ) : sortedUsers.length === 0 ? (
           <div className="p-8 text-center space-y-2">
             <Users className="w-7 h-7 mx-auto text-[#9CA3AF] dark:text-slate-500" />
             <p className="text-sm font-semibold text-[#111827] dark:text-slate-100">
@@ -1229,9 +1299,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                       </span>
                       {stats?.gramWalletsConfigured !== false && (
                         <span
+                          title={gramEntry && !gramEntry.ok ? gramEntry.error || 'Could not read balance' : undefined}
                           className={`text-[11.5px] font-semibold tabular-nums px-2 py-0.5 rounded-md ${
                             hasPositiveGram
                               ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : gramEntry && !gramEntry.ok
+                              ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
                               : 'bg-slate-100 dark:bg-white/[0.06] text-[#6B7280] dark:text-slate-400'
                           }`}
                         >
@@ -1239,6 +1312,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                             ? `${gramEntry.balanceTon.toFixed(4)} GRAM`
                             : loadingGramBalances
                             ? '… GRAM'
+                            : gramEntry?.error
+                            ? 'Retry GRAM'
                             : '— GRAM'}
                         </span>
                       )}

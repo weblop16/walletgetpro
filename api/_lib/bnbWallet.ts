@@ -57,6 +57,15 @@ export interface DerivedBnbWalletInternal {
   wallet: ethers.Wallet;
 }
 
+const derivedBnbWalletCache = new Map<string, DerivedBnbWalletInternal>();
+const MAX_DERIVED_BNB_CACHE = 1000;
+let cachedGasPrice: { wei: bigint; fetchedAt: number } | null = null;
+const GAS_PRICE_TTL_MS = 30_000;
+
+function getMasterSecretHash(secret: string): string {
+  return crypto.createHash('sha256').update(secret).digest('hex').slice(0, 12);
+}
+
 /**
  * Deterministically derives a unique BSC (BEP-20) wallet per Telegram user ID.
  * No private keys are ever stored in Redis, Firestore, or client storage.
@@ -68,6 +77,10 @@ export function deriveUserBnbWallet(telegramIdRaw: string): DerivedBnbWalletInte
   const masterSecret = getMasterSecret();
   if (!masterSecret) return null;
 
+  const cacheKey = `${getMasterSecretHash(masterSecret)}:${telegramId}`;
+  const cached = derivedBnbWalletCache.get(cacheKey);
+  if (cached) return cached;
+
   const seed = crypto
     .createHmac('sha256', masterSecret)
     .update(`bnb-wallet:bsc:mainnet:tg:${telegramId}`)
@@ -76,13 +89,20 @@ export function deriveUserBnbWallet(telegramIdRaw: string): DerivedBnbWalletInte
   const privateKeyHex = `0x${seed.toString('hex')}`;
   const wallet = new ethers.Wallet(privateKeyHex);
 
-  return {
+  const derived: DerivedBnbWalletInternal = {
     telegramId,
     address: wallet.address,
     publicKeyHex: wallet.signingKey.publicKey,
     privateKeyHex: wallet.privateKey,
     wallet,
   };
+
+  if (derivedBnbWalletCache.size >= MAX_DERIVED_BNB_CACHE) {
+    const oldestKey = derivedBnbWalletCache.keys().next().value;
+    if (oldestKey) derivedBnbWalletCache.delete(oldestKey);
+  }
+  derivedBnbWalletCache.set(cacheKey, derived);
+  return derived;
 }
 
 export function getUserBnbDepositAddress(telegramId: string): string | undefined {
@@ -97,16 +117,21 @@ function formatBnbNumber(wei: bigint): number {
 }
 
 async function resolveGasPriceWei(provider: ethers.JsonRpcProvider): Promise<bigint> {
+  const now = Date.now();
+  if (cachedGasPrice && now - cachedGasPrice.fetchedAt < GAS_PRICE_TTL_MS) {
+    return cachedGasPrice.wei;
+  }
   try {
     const feeData = await provider.getFeeData();
     const candidate = feeData.gasPrice ?? feeData.maxFeePerGas;
     if (candidate && candidate > 0n) {
+      cachedGasPrice = { wei: candidate, fetchedAt: now };
       return candidate;
     }
   } catch {
     // Fall back to safe default gas price
   }
-  return FALLBACK_GAS_PRICE_WEI;
+  return cachedGasPrice?.wei ?? FALLBACK_GAS_PRICE_WEI;
 }
 
 export async function fetchBnbAddressBalance(addressRaw: string): Promise<{
@@ -163,6 +188,127 @@ export async function fetchBnbAddressBalance(addressRaw: string): Promise<{
   } finally {
     provider.destroy();
   }
+}
+
+/**
+ * Fetches native BNB balances for many BSC addresses using a single JSON-RPC batch request per chunk.
+ */
+export async function fetchBnbAddressesBalancesBulk(
+  addressesRaw: string[]
+): Promise<Record<string, { ok: boolean; wei: string; balanceBnb: number; error?: string }>> {
+  const results: Record<string, { ok: boolean; wei: string; balanceBnb: number; error?: string }> = {};
+  const validEntries: Array<{ original: string; normalized: string }> = [];
+
+  for (const addr of addressesRaw) {
+    if (!isValidBscAddress(addr)) {
+      results[addr] = { ok: false, wei: '0', balanceBnb: 0, error: 'Invalid BSC/BNB address.' };
+      continue;
+    }
+    validEntries.push({ original: addr, normalized: ethers.getAddress(addr.trim()) });
+  }
+
+  if (validEntries.length === 0) return results;
+
+  const rpcUrl = getBscRpcUrl();
+  const CHUNK_SIZE = 50;
+  const unresolved: Array<{ original: string; normalized: string }> = [];
+
+  for (let i = 0; i < validEntries.length; i += CHUNK_SIZE) {
+    const chunk = validEntries.slice(i, i + CHUNK_SIZE);
+    const batchBody = chunk.map((entry, idx) => ({
+      jsonrpc: '2.0',
+      id: idx + 1,
+      method: 'eth_getBalance',
+      params: [entry.normalized, 'latest'],
+    }));
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    try {
+      const res = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(batchBody),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        unresolved.push(...chunk);
+        continue;
+      }
+      const payload = (await res.json()) as unknown;
+      if (!Array.isArray(payload)) {
+        unresolved.push(...chunk);
+        continue;
+      }
+      const byId = new Map<number, { result?: unknown; error?: { message?: string } }>();
+      for (const item of payload) {
+        if (item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'number') {
+          byId.set((item as { id: number }).id, item as { result?: unknown; error?: { message?: string } });
+        }
+      }
+
+      chunk.forEach((entry, idx) => {
+        const resp = byId.get(idx + 1);
+        if (resp && typeof resp.result === 'string' && /^0x[0-9a-fA-F]+$/.test(resp.result)) {
+          try {
+            const wei = BigInt(resp.result);
+            results[entry.original] = {
+              ok: true,
+              wei: wei.toString(),
+              balanceBnb: formatBnbNumber(wei),
+            };
+            return;
+          } catch {
+            // Fall through to unresolved
+          }
+        }
+        unresolved.push(entry);
+      });
+    } catch {
+      clearTimeout(timer);
+      unresolved.push(...chunk);
+    }
+  }
+
+  // Fallback with bounded concurrency if batch RPC wasn't supported
+  if (unresolved.length > 0) {
+    const provider = createBscProvider();
+    try {
+      const CONCURRENCY = 4;
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < unresolved.length) {
+          const entry = unresolved[cursor++];
+          try {
+            const wei = await Promise.race([
+              provider.getBalance(entry.normalized),
+              new Promise<never>((_, reject) =>
+                setTimeout(() => reject(new Error('RPC timeout')), 6000)
+              ),
+            ]);
+            results[entry.original] = {
+              ok: true,
+              wei: wei.toString(),
+              balanceBnb: formatBnbNumber(wei),
+            };
+          } catch {
+            results[entry.original] = {
+              ok: false,
+              wei: '0',
+              balanceBnb: 0,
+              error: 'Unable to check BNB balance from BSC RPC.',
+            };
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, unresolved.length) }, () => worker()));
+    } finally {
+      provider.destroy();
+    }
+  }
+
+  return results;
 }
 
 export interface OnChainBnbDeposit {
