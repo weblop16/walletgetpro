@@ -1,6 +1,6 @@
 import { AssetConfig, AssetId, ChartTimeframe, CurrencyCode, PricePoint } from '../types/wallet';
 
-export const ASSET_ORDER: AssetId[] = ['usdt', 'gram', 'btc', 'eth'];
+export const ASSET_ORDER: AssetId[] = ['usdt', 'gram', 'btc', 'eth', 'bnb'];
 
 export const CURRENCY_ORDER: CurrencyCode[] = [
   'USD',
@@ -177,6 +177,14 @@ const ethChanges: Record<ChartTimeframe, number> = {
   ALL: 94.5,
 };
 
+const bnbChanges: Record<ChartTimeframe, number> = {
+  '24H': 1.22,
+  '7D': 3.1,
+  '1M': 6.9,
+  '1Y': 31.4,
+  ALL: 112.0,
+};
+
 export const ASSETS: Record<AssetId, AssetConfig> = {
   usdt: {
     id: 'usdt',
@@ -253,6 +261,25 @@ export const ASSETS: Record<AssetId, AssetConfig> = {
     warningText: 'Send only Ethereum (ETH) via ERC-20 to this address. Other L2 networks are not supported here.',
     decimals: 5,
     charts: buildCharts(3340.8, 0.028, ethChanges, 9),
+  },
+  bnb: {
+    id: 'bnb',
+    name: 'BNB',
+    symbol: 'BNB',
+    priceUsd: 446.38,
+    change7d: bnbChanges['7D'],
+    changes: bnbChanges,
+    network: 'BNB Smart Chain (BEP-20)',
+    networkShort: 'BEP-20',
+    high24h: 447.95,
+    low24h: 434.5,
+    fee: 0.0005,
+    minDeposit: 0.01,
+    arrivalText: '~1–3 minutes',
+    address: '0x699cc767ed0f0e493dd7d4663d9479666a203d2a',
+    warningText: 'Send only BNB on the BNB Smart Chain (BEP-20) to this address. Sending assets via other networks may result in permanent loss.',
+    decimals: 5,
+    charts: buildCharts(446.38, 0.025, bnbChanges, 13),
   },
 };
 

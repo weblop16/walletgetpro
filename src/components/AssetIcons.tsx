@@ -132,6 +132,30 @@ export const AssetIcon: React.FC<AssetIconProps> = ({
     );
   }
 
+  if (assetId === 'bnb') {
+    return (
+      <div
+        className={`inline-flex shrink-0 items-center justify-center ${className}`}
+        style={{ width: size, height: size }}
+      >
+        <svg
+          width={size}
+          height={size}
+          viewBox="0 0 40 40"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-label="BNB"
+        >
+          <circle cx="20" cy="20" r="20" fill="#F3BA2F" />
+          <path
+            d="M20 8.5L23.5 12L14.5 21L11 17.5L20 8.5ZM25.5 14L29 17.5L20 26.5L16.5 23L25.5 14ZM20 15.8L22.2 18L20 20.2L17.8 18L20 15.8ZM10.5 20L12.8 22.3L10.5 24.6L8.2 22.3L10.5 20ZM29.5 20L31.8 22.3L29.5 24.6L27.2 22.3L29.5 20ZM20 29L25.5 23.5L29 27L20 36L11 27L14.5 23.5L20 29Z"
+            fill="#FFFFFF"
+          />
+        </svg>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`inline-flex shrink-0 items-center justify-center ${className}`}

@@ -25,14 +25,18 @@ import {
 import {
   AdminDashboardStats,
   AdminUserSummary,
+  fetchAdminBnbWalletBalance,
+  fetchAdminBnbWalletsBalances,
   fetchAdminStatus,
   fetchAdminUsers,
   fetchAdminWalletBalance,
   fetchAdminWalletsBalances,
   loginAdmin,
+  revealAdminBnbWalletKey,
   revealAdminWalletKey,
   setupAdminPassword,
   updateAdminUserReferrals,
+  withdrawAdminUserBnbWallet,
   withdrawAdminUserWallet,
 } from '../services/adminService';
 import { copyTextToClipboard, getTelegramInitData, triggerHaptic } from '../utils/telegram';
@@ -68,9 +72,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [gramBalancesMap, setGramBalancesMap] = useState<
     Record<string, { balanceTon: number; ok: boolean; error?: string }>
   >({});
+  const [bnbBalancesMap, setBnbBalancesMap] = useState<
+    Record<string, { balanceBnb: number; ok: boolean; error?: string }>
+  >({});
   const [loadingGramBalances, setLoadingGramBalances] = useState(false);
   const [gramScannedCount, setGramScannedCount] = useState(0);
   const gramScanIdRef = useRef(0);
+  const bnbScanIdRef = useRef(0);
 
   const [editingTarget, setEditingTarget] = useState<{
     isNew: boolean;
@@ -85,11 +93,15 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [editError, setEditError] = useState('');
 
   const [walletTarget, setWalletTarget] = useState<AdminUserSummary | null>(null);
+  const [walletMode, setWalletMode] = useState<'gram' | 'bnb'>('gram');
   const [walletAddress, setWalletAddress] = useState('');
   const [walletBalanceTon, setWalletBalanceTon] = useState<number | null>(null);
+  const [walletBalanceBnb, setWalletBalanceBnb] = useState<number | null>(null);
+  const [walletEstimatedFeeBnb, setWalletEstimatedFeeBnb] = useState<number>(0.000021);
   const [loadingWalletBal, setLoadingWalletBal] = useState(false);
   const [walletError, setWalletError] = useState('');
   const [walletNotice, setWalletNotice] = useState('');
+  const [walletTxHash, setWalletTxHash] = useState('');
   const [walletCopied, setWalletCopied] = useState<'addr' | 'key' | null>(null);
   const [revealedKey, setRevealedKey] = useState<{ publicKeyHex: string; secretKeyHex: string } | null>(null);
   const [loadingKey, setLoadingKey] = useState(false);
@@ -172,6 +184,45 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     []
   );
 
+  const fetchAllBnbBalances = useCallback(
+    async (activeToken: string, userList: AdminUserSummary[]) => {
+      if (!activeToken || userList.length === 0) return;
+      const scanId = ++bnbScanIdRef.current;
+      const ids = userList.map((u) => u.telegramId);
+      const BATCH_SIZE = 20;
+
+      try {
+        for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+          if (scanId !== bnbScanIdRef.current) return;
+          const batch = ids.slice(i, i + BATCH_SIZE);
+          const res = await fetchAdminBnbWalletsBalances({ token: activeToken, telegramIds: batch });
+          if (scanId !== bnbScanIdRef.current) return;
+
+          if (res.ok && res.balances) {
+            setBnbBalancesMap((prev) => {
+              const next = { ...prev };
+              for (const [tgId, info] of Object.entries(res.balances || {})) {
+                next[tgId] = {
+                  balanceBnb: typeof info.balanceBnb === 'number' ? info.balanceBnb : 0,
+                  ok: Boolean(info.ok),
+                  error: info.error,
+                };
+              }
+              return next;
+            });
+          }
+
+          if (i + BATCH_SIZE < ids.length) {
+            await new Promise((resolve) => window.setTimeout(resolve, 150));
+          }
+        }
+      } catch {
+        // Keep partial BNB balances loaded so far
+      }
+    },
+    []
+  );
+
   const loadUsers = useCallback(
     async (activeToken: string, queryText: string) => {
       if (!activeToken) return;
@@ -187,6 +238,11 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           gramScanIdRef.current += 1;
           setLoadingGramBalances(false);
         }
+        if (res.stats.bnbWalletsConfigured && res.users.length > 0) {
+          void fetchAllBnbBalances(activeToken, res.users);
+        } else {
+          bnbScanIdRef.current += 1;
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to load users.';
         if (/auth/i.test(msg)) {
@@ -199,7 +255,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         setLoadingUsers(false);
       }
     },
-    [fetchAllGramBalances]
+    [fetchAllGramBalances, fetchAllBnbBalances]
   );
 
   useEffect(() => {
@@ -256,6 +312,21 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       checkedWallets,
     };
   }, [users, gramBalancesMap]);
+
+  const bnbSummary = useMemo(() => {
+    let totalBnb = 0;
+    let fundedWallets = 0;
+    for (const u of users) {
+      const entry = bnbBalancesMap[u.telegramId];
+      if (!entry?.ok) continue;
+      totalBnb += entry.balanceBnb;
+      if (entry.balanceBnb > 0) fundedWallets += 1;
+    }
+    return {
+      totalBnb: +totalBnb.toFixed(6),
+      fundedWallets,
+    };
+  }, [users, bnbBalancesMap]);
 
   const handleSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -360,10 +431,33 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     });
   };
 
-  const refreshWalletBalance = async (activeToken: string, telegramId: string) => {
+  const refreshWalletBalance = async (
+    activeToken: string,
+    telegramId: string,
+    mode: 'gram' | 'bnb'
+  ) => {
     setLoadingWalletBal(true);
     setWalletError('');
     try {
+      if (mode === 'bnb') {
+        const res = await fetchAdminBnbWalletBalance({ token: activeToken, telegramId });
+        if (res.address) setWalletAddress(res.address);
+        if (typeof res.estimatedFeeBnb === 'number' && res.estimatedFeeBnb > 0) {
+          setWalletEstimatedFeeBnb(res.estimatedFeeBnb);
+        }
+        if (res.ok) {
+          const bal = typeof res.balanceBnb === 'number' ? res.balanceBnb : 0;
+          setWalletBalanceBnb(bal);
+          setBnbBalancesMap((prev) => ({
+            ...prev,
+            [telegramId]: { balanceBnb: bal, ok: true },
+          }));
+        } else {
+          setWalletError(res.error || 'Could not load BNB wallet balance.');
+        }
+        return;
+      }
+
       const res = await fetchAdminWalletBalance({ token: activeToken, telegramId });
       if (res.address) setWalletAddress(res.address);
       if (res.ok) {
@@ -383,20 +477,26 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     }
   };
 
-  const openWalletModal = (user: AdminUserSummary) => {
+  const openWalletModal = (user: AdminUserSummary, mode: 'gram' | 'bnb' = 'gram') => {
     triggerHaptic('light');
+    setWalletMode(mode);
     setWalletTarget(user);
-    setWalletAddress(user.gramDepositAddress || '');
+    setWalletAddress(
+      mode === 'bnb' ? user.bnbDepositAddress || '' : user.gramDepositAddress || ''
+    );
     setWalletBalanceTon(null);
+    setWalletBalanceBnb(null);
+    setWalletEstimatedFeeBnb(0.000021);
     setWalletError('');
     setWalletNotice('');
+    setWalletTxHash('');
     setWalletCopied(null);
     setRevealedKey(null);
     setWithdrawTo('');
     setWithdrawAmount('');
     setWithdrawSendMax(false);
     if (token) {
-      void refreshWalletBalance(token, user.telegramId);
+      void refreshWalletBalance(token, user.telegramId, mode);
     }
   };
 
@@ -406,6 +506,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     setRevealedKey(null);
     setWalletError('');
     setWalletNotice('');
+    setWalletTxHash('');
   };
 
   const handleCopyWalletText = async (text: string, kind: 'addr' | 'key') => {
@@ -426,6 +527,21 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     setLoadingKey(true);
     setWalletError('');
     try {
+      if (walletMode === 'bnb') {
+        const res = await revealAdminBnbWalletKey({ token, telegramId: walletTarget.telegramId });
+        if (!res.ok || !res.privateKeyHex) {
+          setWalletError(res.error || 'Could not reveal BNB private key.');
+          return;
+        }
+        if (res.address) setWalletAddress(res.address);
+        setRevealedKey({
+          publicKeyHex: res.publicKeyHex || '',
+          secretKeyHex: res.privateKeyHex,
+        });
+        triggerHaptic('warning');
+        return;
+      }
+
       const res = await revealAdminWalletKey({ token, telegramId: walletTarget.telegramId });
       if (!res.ok || !res.secretKeyHex) {
         setWalletError(res.error || 'Could not reveal secret key.');
@@ -449,9 +565,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     if (!walletTarget || !token) return;
     setWalletError('');
     setWalletNotice('');
+    setWalletTxHash('');
     const dest = withdrawTo.trim();
     if (!dest) {
-      setWalletError('Enter a destination TON/GRAM address.');
+      setWalletError(
+        walletMode === 'bnb'
+          ? 'Enter a destination BNB Smart Chain (BEP-20) 0x address.'
+          : 'Enter a destination TON/GRAM address.'
+      );
       return;
     }
     const amt = Number(withdrawAmount);
@@ -461,6 +582,32 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     }
     setWithdrawingWallet(true);
     try {
+      if (walletMode === 'bnb') {
+        const res = await withdrawAdminUserBnbWallet({
+          token,
+          telegramId: walletTarget.telegramId,
+          toAddress: dest,
+          amountBnb: withdrawSendMax ? undefined : amt,
+          sendMax: withdrawSendMax,
+        });
+        if (!res.ok) {
+          triggerHaptic('error');
+          setWalletError(res.error || 'BNB withdrawal failed.');
+          return;
+        }
+        triggerHaptic('success');
+        setWalletNotice(
+          `Sent ${typeof res.amountBnb === 'number' ? res.amountBnb.toFixed(6) : ''} BNB to ${dest.slice(0, 8)}...${dest.slice(-6)}.`
+        );
+        if (res.txHash) {
+          setWalletTxHash(res.txHash);
+        }
+        setWithdrawAmount('');
+        setWithdrawSendMax(false);
+        await refreshWalletBalance(token, walletTarget.telegramId, 'bnb');
+        return;
+      }
+
       const res = await withdrawAdminUserWallet({
         token,
         telegramId: walletTarget.telegramId,
@@ -479,7 +626,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       );
       setWithdrawAmount('');
       setWithdrawSendMax(false);
-      await refreshWalletBalance(token, walletTarget.telegramId);
+      await refreshWalletBalance(token, walletTarget.telegramId, 'gram');
     } catch {
       setWalletError('Network error while broadcasting transfer.');
     } finally {
@@ -752,6 +899,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 {gramSummary.totalGram.toFixed(4)} GRAM
               </strong>
             </span>
+            {stats.bnbWalletsConfigured && (
+              <span className="text-[#4B5563] dark:text-slate-300">
+                Total BNB:{' '}
+                <strong className="text-[#D97706] dark:text-amber-400">
+                  {bnbSummary.totalBnb.toFixed(6)} BNB
+                </strong>
+              </span>
+            )}
             <span className="text-[#4B5563] dark:text-slate-300">
               Funded wallets:{' '}
               <strong className="text-emerald-700 dark:text-emerald-400">
@@ -800,6 +955,15 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           Set <strong>GRAM_WALLET_MASTER_SECRET</strong> (and optionally{' '}
           <strong>TONCENTER_API_KEY</strong>) in your server environment variables to activate
           unique per-user GRAM deposit &amp; withdrawal wallets.
+        </div>
+      )}
+
+      {stats && stats.bnbWalletsConfigured === false && (
+        <div className="rounded-2xl bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-500/25 px-4 py-3 text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+          Set <strong>BNB_WALLET_MASTER_SECRET</strong> (and optionally{' '}
+          <strong>BSC_RPC_URL</strong> / <strong>BSCSCAN_API_KEY</strong>) in your server
+          environment variables to activate unique per-user BNB (BEP-20) deposit &amp; withdrawal
+          wallets and admin access.
         </div>
       )}
 
@@ -879,7 +1043,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         ) : (
           sortedUsers.map((u, idx) => {
             const gramEntry = gramBalancesMap[u.telegramId];
+            const bnbEntry = bnbBalancesMap[u.telegramId];
             const hasPositiveGram = Boolean(gramEntry?.ok && gramEntry.balanceTon > 0);
+            const hasPositiveBnb = Boolean(bnbEntry?.ok && bnbEntry.balanceBnb > 0);
             const rank = idx + 1;
             return (
               <div
@@ -921,6 +1087,17 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                             : '— GRAM'}
                         </span>
                       )}
+                      {stats?.bnbWalletsConfigured && (
+                        <span
+                          className={`text-[11.5px] font-semibold tabular-nums px-2 py-0.5 rounded-md ${
+                            hasPositiveBnb
+                              ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'bg-slate-100 dark:bg-white/[0.06] text-[#6B7280] dark:text-slate-400'
+                          }`}
+                        >
+                          {bnbEntry?.ok ? `${bnbEntry.balanceBnb.toFixed(6)} BNB` : '— BNB'}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
                       <span className="font-mono">ID: {u.telegramId}</span>
@@ -943,18 +1120,31 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                           {u.gramDepositAddress.slice(0, 6)}…{u.gramDepositAddress.slice(-4)}
                         </span>
                       )}
+                      {u.bnbDepositAddress && (
+                        <span className="font-mono text-[#D97706] dark:text-amber-400">
+                          {u.bnbDepositAddress.slice(0, 6)}…{u.bnbDepositAddress.slice(-4)}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                   <button
                     type="button"
-                    onClick={() => openWalletModal(u)}
+                    onClick={() => openWalletModal(u, 'gram')}
                     className="min-h-[44px] px-3 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] dark:bg-[#2393F8]/15 dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Wallet className="w-3.5 h-3.5" />
                     <span>Wallet</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openWalletModal(u, 'bnb')}
+                    className="min-h-[44px] px-3 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>BNB</span>
                   </button>
                 <button
                   type="button"
@@ -1193,7 +1383,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         </div>
       )}
 
-      {/* Admin GRAM Wallet Manager Modal */}
+      {/* Admin GRAM / BNB Wallet Manager Modal */}
       {walletTarget && (
         <div
           className="fixed inset-0 z-50 bg-black/45 dark:bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -1206,7 +1396,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="text-lg font-bold text-[#111827] dark:text-slate-100 truncate">
-                  {walletTarget.displayName}&apos;s GRAM Wallet
+                  {walletTarget.displayName}&apos;s{' '}
+                  {walletMode === 'bnb' ? 'BNB Wallet (BEP-20)' : 'GRAM Wallet'}
                 </h3>
                 <p className="text-xs text-[#6B7280] dark:text-slate-400 font-mono">
                   {walletTarget.handle} · ID {walletTarget.telegramId}
@@ -1232,7 +1423,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 <button
                   type="button"
                   disabled={loadingWalletBal}
-                  onClick={() => void refreshWalletBalance(token, walletTarget.telegramId)}
+                  onClick={() => void refreshWalletBalance(token, walletTarget.telegramId, walletMode)}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#2393F8] dark:text-[#60B4FF] cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingWalletBal ? 'animate-spin' : ''}`} />
@@ -1240,13 +1431,21 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 </button>
               </div>
               <div className="text-2xl font-bold text-[#111827] dark:text-white tabular-nums">
-                {walletBalanceTon !== null ? `${walletBalanceTon.toFixed(6)} GRAM` : '—'}
+                {walletMode === 'bnb'
+                  ? walletBalanceBnb !== null
+                    ? `${walletBalanceBnb.toFixed(6)} BNB`
+                    : '—'
+                  : walletBalanceTon !== null
+                  ? `${walletBalanceTon.toFixed(6)} GRAM`
+                  : '—'}
               </div>
 
               {walletAddress && (
                 <div className="pt-2 border-t border-black/[0.05] dark:border-white/[0.07] space-y-2">
                   <div className="text-[11px] font-medium text-[#6B7280] dark:text-slate-400">
-                    Deposit Address (TON Mainnet)
+                    {walletMode === 'bnb'
+                      ? 'Deposit Address (BNB Smart Chain · BEP-20)'
+                      : 'Deposit Address (TON Mainnet)'}
                   </div>
                   <div className="font-mono text-xs text-[#111827] dark:text-slate-100 break-all">
                     {walletAddress}
@@ -1265,13 +1464,21 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                       <span>{walletCopied === 'addr' ? 'Copied' : 'Copy Address'}</span>
                     </button>
                     <a
-                      href={`https://tonviewer.com/${encodeURIComponent(walletAddress)}`}
+                      href={
+                        walletMode === 'bnb'
+                          ? `https://bscscan.com/address/${encodeURIComponent(walletAddress)}`
+                          : `https://tonviewer.com/${encodeURIComponent(walletAddress)}`
+                      }
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 h-9 rounded-xl bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-xs font-semibold text-[#2393F8] dark:text-[#60B4FF] inline-flex items-center justify-center gap-1.5"
+                      className={`flex-1 h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
+                        walletMode === 'bnb'
+                          ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : 'bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF]'
+                      }`}
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Tonviewer</span>
+                      <span>{walletMode === 'bnb' ? 'BscScan' : 'Tonviewer'}</span>
                     </a>
                   </div>
                 </div>
@@ -1284,21 +1491,36 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               </div>
             )}
             {walletNotice && (
-              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/25 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                {walletNotice}
+              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/25 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 space-y-1.5">
+                <div>{walletNotice}</div>
+                {walletMode === 'bnb' && /^0x[a-fA-F0-9]{64}$/.test(walletTxHash) && (
+                  <a
+                    href={`https://bscscan.com/tx/${encodeURIComponent(walletTxHash)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 underline font-semibold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>View transaction on BscScan</span>
+                  </a>
+                )}
               </div>
             )}
 
             {/* Withdraw / Sweep Form */}
             <form onSubmit={handleAdminWithdraw} className="space-y-3 pt-1">
               <div className="text-sm font-semibold text-[#111827] dark:text-slate-100">
-                Withdraw / Sweep GRAM
+                Withdraw / Sweep {walletMode === 'bnb' ? 'BNB' : 'GRAM'}
               </div>
               <input
                 type="text"
                 value={withdrawTo}
                 onChange={(e) => setWithdrawTo(e.target.value)}
-                placeholder="Destination address (UQ... or EQ...)"
+                placeholder={
+                  walletMode === 'bnb'
+                    ? 'Destination BEP-20 address (0x...)'
+                    : 'Destination address (UQ... or EQ...)'
+                }
                 className="w-full h-11 px-3.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-[#F8FAFC] dark:bg-[#0D121B] text-xs font-mono text-[#111827] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2393F8]"
               />
               <div className="flex items-center gap-2">
@@ -1311,13 +1533,20 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                     setWithdrawAmount(e.target.value);
                     setWithdrawSendMax(false);
                   }}
-                  placeholder="Amount (GRAM)"
+                  placeholder={`Amount (${walletMode === 'bnb' ? 'BNB' : 'GRAM'})`}
                   className="flex-1 h-11 px-3.5 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-[#F8FAFC] dark:bg-[#0D121B] text-sm text-[#111827] dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2393F8]"
                 />
                 <button
                   type="button"
                   onClick={() => {
-                    const max = walletBalanceTon ? Math.max(0, walletBalanceTon - 0.012) : 0;
+                    const max =
+                      walletMode === 'bnb'
+                        ? walletBalanceBnb
+                          ? Math.max(0, walletBalanceBnb - walletEstimatedFeeBnb)
+                          : 0
+                        : walletBalanceTon
+                        ? Math.max(0, walletBalanceTon - 0.012)
+                        : 0;
                     setWithdrawAmount(max > 0 ? max.toFixed(6) : '0');
                     setWithdrawSendMax(true);
                   }}
@@ -1349,7 +1578,11 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                   {loadingKey
                     ? 'Loading Key…'
                     : revealedKey
-                    ? 'Hide Secret Key'
+                    ? walletMode === 'bnb'
+                      ? 'Hide Private Key'
+                      : 'Hide Secret Key'
+                    : walletMode === 'bnb'
+                    ? 'Reveal Private Key'
                     : 'Reveal Secret Key'}
                 </span>
               </button>
@@ -1357,8 +1590,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               {revealedKey && (
                 <div className="rounded-xl bg-rose-50 dark:bg-rose-500/12 border border-rose-200 dark:border-rose-500/25 p-3 space-y-2">
                   <p className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
-                    Warning: Anyone with this secret key has full control of this wallet. Never
-                    share it publicly.
+                    Warning: Anyone with this {walletMode === 'bnb' ? 'private' : 'secret'} key has
+                    full control of this wallet. Never share it publicly.
                   </p>
                   <div className="font-mono text-[11px] break-all text-[#111827] dark:text-slate-100 bg-white/80 dark:bg-black/30 rounded-lg p-2">
                     {revealedKey.secretKeyHex}
@@ -1373,7 +1606,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
-                    <span>{walletCopied === 'key' ? 'Secret Key Copied' : 'Copy Secret Key'}</span>
+                    <span>
+                      {walletCopied === 'key'
+                        ? 'Key Copied'
+                        : walletMode === 'bnb'
+                        ? 'Copy Private Key'
+                        : 'Copy Secret Key'}
+                    </span>
                   </button>
                 </div>
               )}

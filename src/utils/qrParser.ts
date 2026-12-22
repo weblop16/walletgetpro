@@ -218,6 +218,40 @@ export function validateTonAddress(raw: string): TonAddressValidationResult {
   return { valid: true, normalized: address };
 }
 
+export type BnbAddressValidationResult =
+  | { valid: true; normalized: string }
+  | { valid: false; error: string };
+
+/**
+ * Validates that a string is a BNB Smart Chain (BEP-20) address (0x + 40 hex characters).
+ */
+export function validateBnbAddress(raw: string): BnbAddressValidationResult {
+  const address = raw.trim();
+  if (!address) {
+    return { valid: false, error: '' };
+  }
+
+  if (
+    BTC_ADDRESS_REGEX.test(address) ||
+    TON_ADDRESS_REGEX.test(address) ||
+    /^T[a-km-zA-HJ-NP-Z1-9]{33}$/.test(address)
+  ) {
+    return {
+      valid: false,
+      error: 'Only BNB Smart Chain (BEP-20) addresses starting with 0x are supported.',
+    };
+  }
+
+  if (!ETH_ADDRESS_REGEX.test(address)) {
+    return {
+      valid: false,
+      error: 'Enter a valid BNB Smart Chain (BEP-20) address (0x followed by 40 hex characters).',
+    };
+  }
+
+  return { valid: true, normalized: address };
+}
+
 function sanitizeAmount(raw: string | null, divisor = 1): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
@@ -231,7 +265,9 @@ function sanitizeAmount(raw: string | null, divisor = 1): string | undefined {
 
 function detectAssetFromAddress(address: string, fallbackAsset: AssetId): AssetId | undefined {
   if (BTC_ADDRESS_REGEX.test(address)) return 'btc';
-  if (ETH_ADDRESS_REGEX.test(address)) return 'eth';
+  if (ETH_ADDRESS_REGEX.test(address)) {
+    return fallbackAsset === 'bnb' ? 'bnb' : 'eth';
+  }
   if (TON_ADDRESS_REGEX.test(address)) {
     return fallbackAsset === 'usdt' ? 'usdt' : 'gram';
   }
@@ -337,7 +373,7 @@ export function parseCryptoQrPayload(
   }
 
   // Handle usdt: / tether: / tron: / solana: style schemes if scanned
-  const genericSchemeMatch = trimmed.match(/^(usdt|tether|ton|gram):(?:\/\/)?([^?]+)(?:\?(.*))?$/i);
+  const genericSchemeMatch = trimmed.match(/^(usdt|tether|ton|gram|bnb|bsc):(?:\/\/)?([^?]+)(?:\?(.*))?$/i);
   if (genericSchemeMatch) {
     const scheme = genericSchemeMatch[1].toLowerCase();
     const address = genericSchemeMatch[2].trim();
@@ -350,6 +386,8 @@ export function parseCryptoQrPayload(
           ? 'usdt'
           : scheme === 'ton' || scheme === 'gram'
           ? 'gram'
+          : scheme === 'bnb' || scheme === 'bsc'
+          ? 'bnb'
           : detectAssetFromAddress(address, fallbackAsset);
       return {
         ok: true,

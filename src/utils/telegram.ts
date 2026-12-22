@@ -1006,6 +1006,7 @@ export async function loadTelegramCloudWallet(
             ? Math.max(0, +core.bb.toFixed(8))
             : 0,
         eth: 0,
+        bnb: 0,
       },
       transactions: transactions.sort((a, b) => b.timestamp - a.timestamp),
       notifications:

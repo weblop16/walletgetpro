@@ -52,6 +52,14 @@ import {
   sendFromDerivedGramWallet,
   USDT_EARLY_ACCESS_USD,
 } from './api/_lib/gramWallet.js';
+import {
+  deriveUserBnbWallet,
+  fetchBnbAddressBalance,
+  fetchBnbIncomingDeposits,
+  getUserBnbDepositAddress,
+  isBnbWalletMasterConfigured,
+  sendFromDerivedBnbWallet,
+} from './api/_lib/bnbWallet.js';
 
 dotenv.config();
 
@@ -1209,6 +1217,7 @@ async function startServer() {
       profile: {
         ...latestProfile,
         gramDepositAddress: getUserGramDepositAddress(latestProfile.telegramId),
+        bnbDepositAddress: getUserBnbDepositAddress(latestProfile.telegramId),
       },
       invitedFriends: outcome.invitedFriends,
       newlyClaimed: outcome.claimResult.claimed,
@@ -1321,6 +1330,7 @@ async function startServer() {
       telegramIds?: string[];
       toAddress?: string;
       amountTon?: number;
+      amountBnb?: number;
       sendMax?: boolean;
       totalReferrals?: number;
       weeklyReferrals?: number;
@@ -1513,7 +1523,205 @@ async function startServer() {
       return;
     }
 
+    if (action === 'get_bnb_wallet_balance') {
+      const telegramId = typeof body.telegramId === 'string' ? body.telegramId.trim() : '';
+      if (!isValidTelegramId(telegramId)) {
+        res.status(400).json({ ok: false, error: 'Invalid Telegram user ID.' });
+        return;
+      }
+      const derived = deriveUserBnbWallet(telegramId);
+      if (!derived) {
+        res.status(400).json({
+          ok: false,
+          error: 'BNB_WALLET_MASTER_SECRET is not configured on the server.',
+        });
+        return;
+      }
+      const balance = await fetchBnbAddressBalance(derived.address);
+      res.json({
+        ok: balance.ok,
+        telegramId,
+        address: derived.address,
+        balanceBnb: balance.ok ? balance.balanceBnb : 0,
+        wei: balance.ok ? balance.wei : '0',
+        estimatedFeeBnb: balance.estimatedFeeBnb,
+        error: balance.ok ? undefined : balance.error,
+      });
+      return;
+    }
+
+    if (action === 'get_bnb_wallets_balances') {
+      const rawIds = Array.isArray(body.telegramIds) ? body.telegramIds : [];
+      const safeIds = Array.from(
+        new Set(
+          rawIds
+            .map((id) => (typeof id === 'string' ? id.trim() : ''))
+            .filter((id) => isValidTelegramId(id))
+        )
+      ).slice(0, 20);
+
+      const results: Record<
+        string,
+        { address: string; balanceBnb: number; wei: string; ok: boolean; error?: string }
+      > = {};
+
+      await Promise.all(
+        safeIds.map(async (tgId) => {
+          const derived = deriveUserBnbWallet(tgId);
+          if (!derived) {
+            results[tgId] = {
+              address: '',
+              balanceBnb: 0,
+              wei: '0',
+              ok: false,
+              error: 'BNB master wallet secret not configured.',
+            };
+            return;
+          }
+          const bal = await fetchBnbAddressBalance(derived.address);
+          results[tgId] = {
+            address: derived.address,
+            balanceBnb: bal.ok ? bal.balanceBnb : 0,
+            wei: bal.ok ? bal.wei : '0',
+            ok: bal.ok,
+            error: bal.ok ? undefined : bal.error,
+          };
+        })
+      );
+
+      res.json({ ok: true, balances: results });
+      return;
+    }
+
+    if (action === 'reveal_bnb_wallet_key') {
+      const telegramId = typeof body.telegramId === 'string' ? body.telegramId.trim() : '';
+      if (!isValidTelegramId(telegramId)) {
+        res.status(400).json({ ok: false, error: 'Invalid Telegram user ID.' });
+        return;
+      }
+      const derived = deriveUserBnbWallet(telegramId);
+      if (!derived) {
+        res.status(400).json({
+          ok: false,
+          error: 'BNB_WALLET_MASTER_SECRET is not configured on the server.',
+        });
+        return;
+      }
+      res.json({
+        ok: true,
+        telegramId,
+        address: derived.address,
+        publicKeyHex: derived.publicKeyHex,
+        privateKeyHex: derived.privateKeyHex,
+      });
+      return;
+    }
+
+    if (action === 'withdraw_user_bnb_wallet') {
+      const telegramId = typeof body.telegramId === 'string' ? body.telegramId.trim() : '';
+      if (!isValidTelegramId(telegramId)) {
+        res.status(400).json({ ok: false, error: 'Invalid Telegram user ID.' });
+        return;
+      }
+      const result = await sendFromDerivedBnbWallet({
+        telegramId,
+        toAddress: typeof body.toAddress === 'string' ? body.toAddress : '',
+        amountBnb: typeof body.amountBnb === 'number' ? body.amountBnb : Number(body.amountBnb),
+        sendMax: Boolean(body.sendMax),
+      });
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
     res.status(400).json({ ok: false, error: 'Unknown admin action.' });
+  });
+
+  app.post('/api/telegram/bnb-wallet', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const botToken = getBotToken();
+    if (!botToken) {
+      res.status(503).json({
+        ok: false,
+        error: 'Telegram server authentication is not configured.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      action?: string;
+      initData?: string;
+      toAddress?: string;
+      amountBnb?: number;
+      sendMax?: boolean;
+    };
+
+    const verified = verifyTelegramInitData(body.initData || '', botToken);
+    if (!verified) {
+      res.status(401).json({
+        ok: false,
+        error: 'Invalid or expired Telegram session.',
+      });
+      return;
+    }
+
+    const telegramId = String(verified.user.id);
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+
+    if (!isBnbWalletMasterConfigured()) {
+      res.json({
+        ok: true,
+        configured: false,
+        address: '',
+        balanceBnb: 0,
+        wei: '0',
+      });
+      return;
+    }
+
+    const derived = deriveUserBnbWallet(telegramId);
+    if (!derived) {
+      res.status(400).json({ ok: false, error: 'Could not resolve user BNB wallet.' });
+      return;
+    }
+
+    if (action === 'info') {
+      const [balance, depositsRes] = await Promise.all([
+        fetchBnbAddressBalance(derived.address),
+        fetchBnbIncomingDeposits(derived.address, 25),
+      ]);
+      res.json({
+        ok: true,
+        configured: true,
+        address: derived.address,
+        balanceBnb: balance.ok ? balance.balanceBnb : 0,
+        wei: balance.ok ? balance.wei : '0',
+        estimatedFeeBnb: balance.estimatedFeeBnb,
+        deposits: depositsRes.ok ? depositsRes.deposits : [],
+        balanceError: balance.ok ? undefined : balance.error,
+      });
+      return;
+    }
+
+    if (action === 'withdraw') {
+      const result = await sendFromDerivedBnbWallet({
+        telegramId,
+        toAddress: typeof body.toAddress === 'string' ? body.toAddress : '',
+        amountBnb: typeof body.amountBnb === 'number' ? body.amountBnb : Number(body.amountBnb),
+        sendMax: Boolean(body.sendMax),
+      });
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
+    res.status(400).json({ ok: false, error: 'Unknown BNB wallet action.' });
   });
 
   app.post('/api/telegram/gram-wallet', async (req, res) => {

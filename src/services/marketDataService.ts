@@ -8,6 +8,7 @@ const ASSET_PAIR_MAP: Record<AssetId, { queryPair: string; tickerKeys: string[] 
   gram: { queryPair: 'TONUSD', tickerKeys: ['TONUSD', 'TONZUSD'] },
   btc: { queryPair: 'XBTUSD', tickerKeys: ['XXBTZUSD', 'XBTUSD'] },
   eth: { queryPair: 'ETHUSD', tickerKeys: ['XETHZUSD', 'ETHUSD'] },
+  bnb: { queryPair: 'BNBUSD', tickerKeys: ['BNBUSD', 'XBNBZUSD'] },
 };
 
 export interface LiveTickerSnapshot {
@@ -111,7 +112,7 @@ async function fetchKrakenOhlc(
 
 async function fetchCoinGeckoFallback(): Promise<Partial<Record<AssetId, LiveTickerSnapshot>>> {
   const response = await fetch(
-    'https://api.coingecko.com/api/v3/simple/price?ids=tether,the-open-network,bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true',
+    'https://api.coingecko.com/api/v3/simple/price?ids=tether,the-open-network,bitcoin,ethereum,binancecoin&vs_currencies=usd&include_24hr_change=true',
     { cache: 'no-store' }
   );
   if (!response.ok) {
@@ -127,6 +128,7 @@ async function fetchCoinGeckoFallback(): Promise<Partial<Record<AssetId, LiveTic
     gram: 'the-open-network',
     btc: 'bitcoin',
     eth: 'ethereum',
+    bnb: 'binancecoin',
   };
 
   const updates: Partial<Record<AssetId, LiveTickerSnapshot>> = {};

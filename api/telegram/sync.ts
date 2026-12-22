@@ -17,6 +17,7 @@ import {
   verifyTelegramInitData,
 } from '../_lib/telegram.js';
 import { getUserGramDepositAddress } from '../_lib/gramWallet.js';
+import { getUserBnbDepositAddress } from '../_lib/bnbWallet.js';
 
 export default async function handler(
   req: IncomingMessage & { body?: unknown },
@@ -178,6 +179,7 @@ export default async function handler(
     profile: {
       ...latestProfile,
       gramDepositAddress: getUserGramDepositAddress(latestProfile.telegramId),
+      bnbDepositAddress: getUserBnbDepositAddress(latestProfile.telegramId),
     },
     invitedFriends: outcome.invitedFriends,
     newlyClaimed: outcome.claimResult.claimed,

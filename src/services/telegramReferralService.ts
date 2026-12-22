@@ -38,6 +38,7 @@ export interface TelegramSyncProfile {
   btcBalance?: number;
   ethBalance?: number;
   gramDepositAddress?: string;
+  bnbDepositAddress?: string;
   adminAdjustedAt?: number;
 }
 
@@ -486,6 +487,77 @@ export async function payEarlyAccessFromMyGramWallet(
     return (await res.json()) as GramWalletTransferResponse;
   } catch {
     return { ok: false, error: 'Network error while processing Early Access payment.' };
+  }
+}
+
+export interface OnChainBnbDeposit {
+  hash: string;
+  amountBnb: number;
+  wei: string;
+  timestamp: number;
+  fromAddress: string;
+  toAddress: string;
+}
+
+export interface BnbWalletInfoResponse {
+  ok: boolean;
+  configured?: boolean;
+  address?: string;
+  balanceBnb?: number;
+  wei?: string;
+  estimatedFeeBnb?: number;
+  deposits?: OnChainBnbDeposit[];
+  balanceError?: string;
+  error?: string;
+}
+
+export interface BnbWalletTransferResponse {
+  ok: boolean;
+  fromAddress?: string;
+  toAddress?: string;
+  amountBnb?: number;
+  feeBnb?: number;
+  txHash?: string;
+  error?: string;
+}
+
+export async function fetchMyBnbWallet(initData: string): Promise<BnbWalletInfoResponse> {
+  if (!initData) {
+    return { ok: false, configured: false, error: 'Open inside Telegram to access your BNB wallet.' };
+  }
+  try {
+    const res = await fetch('/api/telegram/bnb-wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'info', initData }),
+    });
+    return (await res.json()) as BnbWalletInfoResponse;
+  } catch {
+    return { ok: false, error: 'Unable to reach BNB wallet service.' };
+  }
+}
+
+export async function withdrawMyBnbWallet(params: {
+  initData: string;
+  toAddress: string;
+  amountBnb?: number;
+  sendMax?: boolean;
+}): Promise<BnbWalletTransferResponse> {
+  try {
+    const res = await fetch('/api/telegram/bnb-wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'withdraw',
+        initData: params.initData,
+        toAddress: params.toAddress,
+        amountBnb: params.amountBnb,
+        sendMax: Boolean(params.sendMax),
+      }),
+    });
+    return (await res.json()) as BnbWalletTransferResponse;
+  } catch {
+    return { ok: false, error: 'Network error while broadcasting BNB withdrawal.' };
   }
 }
 

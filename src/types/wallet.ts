@@ -1,4 +1,4 @@
-export type AssetId = 'usdt' | 'gram' | 'btc' | 'eth';
+export type AssetId = 'usdt' | 'gram' | 'btc' | 'eth' | 'bnb';
 
 export type CurrencyCode =
   | 'USD'

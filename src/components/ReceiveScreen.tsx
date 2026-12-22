@@ -14,7 +14,12 @@ import { QRCodeSVG } from 'qrcode.react';
 import { ASSETS } from '../data/assets';
 import { AssetId } from '../types/wallet';
 import { AssetIcon } from './AssetIcons';
-import { fetchMyGramWallet, OnChainGramDeposit } from '../services/telegramReferralService';
+import {
+  fetchMyBnbWallet,
+  fetchMyGramWallet,
+  OnChainBnbDeposit,
+  OnChainGramDeposit,
+} from '../services/telegramReferralService';
 import {
   copyTextToClipboard,
   getTelegramInitData,
@@ -30,6 +35,12 @@ interface ReceiveScreenProps {
     address?: string,
     deposits?: OnChainGramDeposit[]
   ) => void;
+  bnbDepositAddress?: string;
+  onBnbBalanceChange?: (
+    balanceBnb: number,
+    address?: string,
+    deposits?: OnChainBnbDeposit[]
+  ) => void;
   showBackButton?: boolean;
   onBack: () => void;
 }
@@ -38,6 +49,8 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
   initialAssetId,
   gramDepositAddress,
   onGramBalanceChange,
+  bnbDepositAddress,
+  onBnbBalanceChange,
   showBackButton = true,
   onBack,
 }) => {
@@ -49,12 +62,26 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
   const [personalGramBalance, setPersonalGramBalance] = useState<number | null>(null);
   const [loadingGramWallet, setLoadingGramWallet] = useState(false);
   const [gramWalletError, setGramWalletError] = useState('');
+  const [personalBnbAddress, setPersonalBnbAddress] = useState<string>(bnbDepositAddress || '');
+  const [personalBnbBalance, setPersonalBnbBalance] = useState<number | null>(null);
+  const [bnbWalletConfigured, setBnbWalletConfigured] = useState<boolean | null>(
+    bnbDepositAddress ? true : null
+  );
+  const [loadingBnbWallet, setLoadingBnbWallet] = useState(false);
+  const [bnbWalletError, setBnbWalletError] = useState('');
 
   React.useEffect(() => {
     if (gramDepositAddress) {
       setPersonalGramAddress(gramDepositAddress);
     }
   }, [gramDepositAddress]);
+
+  React.useEffect(() => {
+    if (bnbDepositAddress) {
+      setPersonalBnbAddress(bnbDepositAddress);
+      setBnbWalletConfigured(true);
+    }
+  }, [bnbDepositAddress]);
 
   const refreshGramWallet = React.useCallback(async () => {
     const initData = getTelegramInitData();
@@ -80,15 +107,59 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
     }
   }, [onGramBalanceChange]);
 
+  const refreshBnbWallet = React.useCallback(async () => {
+    const initData = getTelegramInitData();
+    if (!initData) {
+      setBnbWalletError('Open inside Telegram to access your personal BNB deposit address.');
+      return;
+    }
+    setLoadingBnbWallet(true);
+    setBnbWalletError('');
+    try {
+      const info = await fetchMyBnbWallet(initData);
+      if (info.ok) {
+        setBnbWalletConfigured(Boolean(info.configured));
+        if (info.configured && info.address) {
+          setPersonalBnbAddress(info.address);
+          const bal = typeof info.balanceBnb === 'number' ? info.balanceBnb : 0;
+          setPersonalBnbBalance(bal);
+          if (!info.balanceError) {
+            onBnbBalanceChange?.(bal, info.address, info.deposits);
+          } else {
+            setBnbWalletError(info.balanceError);
+          }
+        } else if (!info.configured) {
+          setBnbWalletError(
+            'Personal BNB wallets are not configured on the server yet (set BNB_WALLET_MASTER_SECRET).'
+          );
+        }
+      } else if (info.error) {
+        setBnbWalletError(info.error);
+      }
+    } finally {
+      setLoadingBnbWallet(false);
+    }
+  }, [onBnbBalanceChange]);
+
   React.useEffect(() => {
     if (selectedAsset === 'gram') {
       void refreshGramWallet();
+    } else if (selectedAsset === 'bnb') {
+      void refreshBnbWallet();
     }
-  }, [selectedAsset, refreshGramWallet]);
+  }, [selectedAsset, refreshGramWallet, refreshBnbWallet]);
 
   const asset = ASSETS[selectedAsset];
   const hasPersonalGramWallet = selectedAsset === 'gram' && Boolean(personalGramAddress);
-  const displayAddress = hasPersonalGramWallet ? personalGramAddress : asset.address;
+  const hasPersonalBnbWallet = selectedAsset === 'bnb' && Boolean(personalBnbAddress);
+  const isBnbUnavailable = selectedAsset === 'bnb' && !hasPersonalBnbWallet;
+  const displayAddress = hasPersonalGramWallet
+    ? personalGramAddress
+    : hasPersonalBnbWallet
+    ? personalBnbAddress
+    : selectedAsset === 'bnb'
+    ? ''
+    : asset.address;
 
   const copyTimerRef = React.useRef<number | null>(null);
   const addressTextRef = React.useRef<HTMLDivElement | null>(null);
@@ -184,7 +255,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               transition={{ duration: 0.15 }}
               className="absolute left-0 right-0 top-[calc(100%+8px)] z-30 bg-white dark:bg-[#1B2230] rounded-[20px] shadow-xl border border-black/[0.06] dark:border-white/[0.1] overflow-hidden divide-y divide-black/[0.04] dark:divide-white/[0.06]"
             >
-              {(['gram', 'usdt', 'btc', 'eth'] as AssetId[]).map((id) => {
+              {(['gram', 'usdt', 'btc', 'eth', 'bnb'] as AssetId[]).map((id) => {
                 const item = ASSETS[id];
                 const isSelected = id === selectedAsset;
                 return (
@@ -240,6 +311,34 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               className="w-[228px] h-[228px] object-contain rounded-2xl"
             />
           </div>
+        ) : selectedAsset === 'bnb' ? (
+          hasPersonalBnbWallet ? (
+            <div className="inline-flex flex-col items-center gap-2">
+              <div className="inline-flex items-center justify-center p-3 bg-white rounded-2xl border border-black/[0.06]">
+                <QRCodeSVG value={displayAddress} size={208} level="M" includeMargin={false} />
+              </div>
+              <span className="text-[12px] font-medium text-[#D97706] dark:text-amber-400">
+                Personal BNB Deposit Wallet (BEP-20)
+              </span>
+            </div>
+          ) : (
+            <div className="py-8 px-4 text-center max-w-[280px] space-y-2">
+              <div className="w-11 h-11 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="text-sm font-semibold text-[#111827] dark:text-slate-100">
+                {loadingBnbWallet
+                  ? 'Loading personal BNB wallet…'
+                  : bnbWalletConfigured === false
+                  ? 'BNB wallet setup required'
+                  : 'Personal BNB wallet unavailable'}
+              </div>
+              <p className="text-xs text-[#6B7280] dark:text-slate-400 leading-relaxed">
+                {bnbWalletError ||
+                  'Open this app inside Telegram to generate your unique BNB (BEP-20) deposit address.'}
+              </p>
+            </div>
+          )
         ) : hasPersonalGramWallet ? (
           <div className="inline-flex flex-col items-center gap-2">
             <div className="inline-flex items-center justify-center p-3 bg-white rounded-2xl border border-black/[0.06]">
@@ -264,7 +363,11 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
       <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
         <div className="flex items-center justify-between gap-2">
           <div className="text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-            {hasPersonalGramWallet ? 'Your personal GRAM address' : 'Address'}
+            {hasPersonalGramWallet
+              ? 'Your personal GRAM address'
+              : hasPersonalBnbWallet
+              ? 'Your personal BNB address (BEP-20)'
+              : 'Address'}
           </div>
           {hasPersonalGramWallet && (
             <button
@@ -281,6 +384,21 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               </span>
             </button>
           )}
+          {hasPersonalBnbWallet && (
+            <button
+              type="button"
+              disabled={loadingBnbWallet}
+              onClick={() => void refreshBnbWallet()}
+              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#D97706] dark:text-amber-400 hover:opacity-80 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingBnbWallet ? 'animate-spin' : ''}`} />
+              <span>
+                {personalBnbBalance !== null
+                  ? `${personalBnbBalance.toFixed(6)} BNB`
+                  : 'Refresh balance'}
+              </span>
+            </button>
+          )}
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-3">
           <div
@@ -288,7 +406,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
             onClick={() => void handleCopyAddress()}
             className="text-[14px] font-mono text-[#111827] dark:text-slate-100 break-all leading-relaxed select-all cursor-pointer"
           >
-            {displayAddress}
+            {isBnbUnavailable ? 'Not available yet' : displayAddress}
           </div>
           <button
             type="button"
@@ -319,6 +437,11 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
             {gramWalletError}
           </div>
         )}
+        {selectedAsset === 'bnb' && bnbWalletError && (
+          <div className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
+            {bnbWalletError}
+          </div>
+        )}
       </div>
 
       {/* Deposit Info Card */}
@@ -330,7 +453,9 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
         <div className="py-3.5 flex items-center justify-between text-[14px]">
           <span className="text-[#6B7280] dark:text-slate-400">Minimum deposit</span>
           <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
-            {asset.minDeposit.toFixed(selectedAsset === 'btc' ? 4 : selectedAsset === 'eth' ? 3 : 2)}{' '}
+            {asset.minDeposit.toFixed(
+              selectedAsset === 'btc' ? 4 : selectedAsset === 'eth' || selectedAsset === 'bnb' ? 3 : 2
+            )}{' '}
             {asset.symbol}
           </span>
         </div>

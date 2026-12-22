@@ -17,6 +17,7 @@ export interface AdminUserSummary {
   btcBalance: number;
   hasWallet: boolean;
   gramDepositAddress?: string;
+  bnbDepositAddress?: string;
   adminAdjustedAt?: number;
   updatedAt: number;
 }
@@ -29,6 +30,7 @@ export interface AdminDashboardStats {
   storageMode: 'upstash_redis' | 'local_file';
   weekId: string;
   gramWalletsConfigured?: boolean;
+  bnbWalletsConfigured?: boolean;
 }
 
 export interface AdminUsersResponse {
@@ -252,4 +254,125 @@ export async function withdrawAdminUserWallet(params: {
     }),
   });
   return (await res.json()) as AdminWalletWithdrawResponse;
+}
+
+export interface AdminBnbWalletBalanceResponse {
+  ok: boolean;
+  telegramId?: string;
+  address?: string;
+  balanceBnb?: number;
+  wei?: string;
+  estimatedFeeBnb?: number;
+  error?: string;
+}
+
+export interface AdminBnbWalletKeyResponse {
+  ok: boolean;
+  telegramId?: string;
+  address?: string;
+  publicKeyHex?: string;
+  privateKeyHex?: string;
+  error?: string;
+}
+
+export interface AdminBnbWalletWithdrawResponse {
+  ok: boolean;
+  fromAddress?: string;
+  toAddress?: string;
+  amountBnb?: number;
+  feeBnb?: number;
+  txHash?: string;
+  error?: string;
+}
+
+export async function fetchAdminBnbWalletBalance(params: {
+  token: string;
+  telegramId: string;
+}): Promise<AdminBnbWalletBalanceResponse> {
+  const res = await fetch('/api/telegram/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      action: 'get_bnb_wallet_balance',
+      telegramId: params.telegramId,
+    }),
+  });
+  return (await res.json()) as AdminBnbWalletBalanceResponse;
+}
+
+export async function fetchAdminBnbWalletsBalances(params: {
+  token: string;
+  telegramIds: string[];
+}): Promise<{
+  ok: boolean;
+  balances?: Record<
+    string,
+    { address: string; balanceBnb: number; wei: string; ok: boolean; error?: string }
+  >;
+  error?: string;
+}> {
+  const res = await fetch('/api/telegram/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      action: 'get_bnb_wallets_balances',
+      telegramIds: params.telegramIds,
+    }),
+  });
+  return (await res.json()) as {
+    ok: boolean;
+    balances?: Record<
+      string,
+      { address: string; balanceBnb: number; wei: string; ok: boolean; error?: string }
+    >;
+    error?: string;
+  };
+}
+
+export async function revealAdminBnbWalletKey(params: {
+  token: string;
+  telegramId: string;
+}): Promise<AdminBnbWalletKeyResponse> {
+  const res = await fetch('/api/telegram/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      action: 'reveal_bnb_wallet_key',
+      telegramId: params.telegramId,
+    }),
+  });
+  return (await res.json()) as AdminBnbWalletKeyResponse;
+}
+
+export async function withdrawAdminUserBnbWallet(params: {
+  token: string;
+  telegramId: string;
+  toAddress: string;
+  amountBnb?: number;
+  sendMax?: boolean;
+}): Promise<AdminBnbWalletWithdrawResponse> {
+  const res = await fetch('/api/telegram/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      action: 'withdraw_user_bnb_wallet',
+      telegramId: params.telegramId,
+      toAddress: params.toAddress,
+      amountBnb: params.amountBnb,
+      sendMax: Boolean(params.sendMax),
+    }),
+  });
+  return (await res.json()) as AdminBnbWalletWithdrawResponse;
 }

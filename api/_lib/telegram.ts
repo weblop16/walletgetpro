@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { getUserGramDepositAddress, isGramWalletMasterConfigured } from './gramWallet.js';
+import { getUserBnbDepositAddress, isBnbWalletMasterConfigured } from './bnbWallet.js';
 
 export interface TelegramVerifiedUser {
   id: number;
@@ -3980,6 +3981,7 @@ export interface AdminUserSummary {
   btcBalance: number;
   hasWallet: boolean;
   gramDepositAddress?: string;
+  bnbDepositAddress?: string;
   adminAdjustedAt?: number;
   updatedAt: number;
 }
@@ -3994,6 +3996,7 @@ export interface AdminDashboardData {
     storageMode: 'upstash_redis' | 'local_file';
     weekId: string;
     gramWalletsConfigured: boolean;
+    bnbWalletsConfigured: boolean;
   };
 }
 
@@ -4262,6 +4265,7 @@ function buildAdminUserSummary(
     btcBalance: +computedBtc.toFixed(8),
     hasWallet: Boolean(user.hasWallet || (user.welcomeBonusAmount && user.welcomeBonusAmount > 0)),
     gramDepositAddress: getUserGramDepositAddress(user.telegramId),
+    bnbDepositAddress: getUserBnbDepositAddress(user.telegramId),
     adminAdjustedAt: user.adminAdjustedAt,
     updatedAt: user.updatedAt || user.joinedAt || 0,
   };
@@ -4364,6 +4368,7 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
         storageMode: 'upstash_redis',
         weekId: currentWeek.weekId,
         gramWalletsConfigured: isGramWalletMasterConfigured(),
+        bnbWalletsConfigured: isBnbWalletMasterConfigured(),
       },
     };
   }
@@ -4420,6 +4425,7 @@ export async function listAdminUsers(queryText = ''): Promise<AdminDashboardData
       storageMode: 'local_file',
       weekId: currentWeek.weekId,
       gramWalletsConfigured: isGramWalletMasterConfigured(),
+      bnbWalletsConfigured: isBnbWalletMasterConfigured(),
     },
   };
 }

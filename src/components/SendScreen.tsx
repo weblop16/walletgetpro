@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  ExternalLink,
   Gift,
   Lock,
   RefreshCw,
@@ -29,6 +30,7 @@ import { QrScannerModal } from './QrScannerModal';
 import {
   BTC_MIN_WITHDRAWAL_USD,
   parseCryptoQrPayload,
+  validateBnbAddress,
   validateBtcSegwitAddress,
   validateTonAddress,
 } from '../utils/qrParser';
@@ -40,9 +42,12 @@ import {
   triggerHaptic,
 } from '../utils/telegram';
 import {
+  fetchMyBnbWallet,
   fetchMyGramWallet,
+  OnChainBnbDeposit,
   OnChainGramDeposit,
   payEarlyAccessFromMyGramWallet,
+  withdrawMyBnbWallet,
   withdrawMyGramWallet,
 } from '../services/telegramReferralService';
 
@@ -62,6 +67,12 @@ interface SendScreenProps {
     address?: string,
     deposits?: OnChainGramDeposit[]
   ) => void;
+  bnbDepositAddress?: string;
+  onBnbBalanceChange?: (
+    balanceBnb: number,
+    address?: string,
+    deposits?: OnChainBnbDeposit[]
+  ) => void;
   transactionPinEnabled: boolean;
   savedPin: string;
   showBackButton?: boolean;
@@ -80,6 +91,8 @@ interface SendScreenProps {
     toAddress: string;
     amount: number;
     fee: number;
+    txHash?: string;
+    txId?: string;
   }) => void;
 }
 
@@ -92,6 +105,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   usdtEarlyAccessUnlocked = false,
   gramDepositAddress,
   onGramBalanceChange,
+  bnbDepositAddress,
+  onBnbBalanceChange,
   transactionPinEnabled,
   savedPin,
   showBackButton = true,
@@ -127,6 +142,15 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const [isGramMax, setIsGramMax] = useState(false);
   const [isBroadcastingGram, setIsBroadcastingGram] = useState(false);
   const [gramSendError, setGramSendError] = useState('');
+  const [botBnbAddress, setBotBnbAddress] = useState(bnbDepositAddress || '');
+  const [botBnbBalance, setBotBnbBalance] = useState<number | null>(null);
+  const [botBnbConfigured, setBotBnbConfigured] = useState(Boolean(bnbDepositAddress));
+  const [botBnbFee, setBotBnbFee] = useState<number>(ASSETS.bnb.fee);
+  const [loadingBotBnb, setLoadingBotBnb] = useState(false);
+  const [isBnbMax, setIsBnbMax] = useState(false);
+  const [isBroadcastingBnb, setIsBroadcastingBnb] = useState(false);
+  const [bnbSendError, setBnbSendError] = useState('');
+  const [lastSentTxHash, setLastSentTxHash] = useState('');
   const [earlyAccessCopied, setEarlyAccessCopied] = useState(false);
   const [isDepositingViaTonConnect, setIsDepositingViaTonConnect] = useState(false);
   const [earlyAccessDepositNotice, setEarlyAccessDepositNotice] = useState('');
@@ -140,6 +164,13 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       setBotWalletConfigured(true);
     }
   }, [gramDepositAddress]);
+
+  useEffect(() => {
+    if (bnbDepositAddress) {
+      setBotBnbAddress(bnbDepositAddress);
+      setBotBnbConfigured(true);
+    }
+  }, [bnbDepositAddress]);
 
   const refreshBotGramWallet = async () => {
     const initData = getTelegramInitData();
@@ -163,9 +194,37 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     }
   };
 
+  const refreshBotBnbWallet = async () => {
+    const initData = getTelegramInitData();
+    if (!initData) return;
+    setLoadingBotBnb(true);
+    try {
+      const info = await fetchMyBnbWallet(initData);
+      if (info.ok) {
+        setBotBnbConfigured(Boolean(info.configured));
+        if (info.address) setBotBnbAddress(info.address);
+        if (typeof info.estimatedFeeBnb === 'number' && info.estimatedFeeBnb > 0) {
+          setBotBnbFee(info.estimatedFeeBnb);
+        }
+        if (info.configured) {
+          const bal = typeof info.balanceBnb === 'number' ? info.balanceBnb : 0;
+          setBotBnbBalance(bal);
+          if (!info.balanceError) {
+            onBnbBalanceChange?.(bal, info.address, info.deposits);
+          }
+        }
+      }
+    } finally {
+      setLoadingBotBnb(false);
+    }
+  };
+
   useEffect(() => {
     if (selectedAsset === 'gram' || selectedAsset === 'usdt' || showEarlyAccessSheet) {
       void refreshBotGramWallet();
+    }
+    if (selectedAsset === 'bnb') {
+      void refreshBotBnbWallet();
     }
   }, [selectedAsset, showEarlyAccessSheet]);
 
@@ -184,10 +243,21 @@ export const SendScreen: React.FC<SendScreenProps> = ({
 
   const asset = assetsMap[selectedAsset];
   const isGram = selectedAsset === 'gram';
+  const isBnb = selectedAsset === 'bnb';
   const useBotGramWallet = isGram && botWalletConfigured && Boolean(botWalletAddress);
-  const effectiveFee = useBotGramWallet ? GRAM_GAS_RESERVE : asset.fee;
+  const useBotBnbWallet = isBnb && botBnbConfigured && Boolean(botBnbAddress);
+  const isBroadcasting = isBroadcastingGram || isBroadcastingBnb;
+  const effectiveFee = useBotGramWallet
+    ? GRAM_GAS_RESERVE
+    : useBotBnbWallet
+    ? botBnbFee
+    : asset.fee;
   const balance =
-    useBotGramWallet && botWalletBalance !== null ? botWalletBalance : balances[selectedAsset] ?? 0;
+    useBotGramWallet && botWalletBalance !== null
+      ? botWalletBalance
+      : useBotBnbWallet && botBnbBalance !== null
+      ? botBnbBalance
+      : balances[selectedAsset] ?? 0;
   const parsedAmount = parseFloat(amountInput);
   const numericAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
   const isBtc = selectedAsset === 'btc';
@@ -202,6 +272,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     botWalletAddress && botWalletAddress.length > 14
       ? `${botWalletAddress.slice(0, 6)}...${botWalletAddress.slice(-4)}`
       : botWalletAddress;
+  const shortBotBnbAddress =
+    botBnbAddress && botBnbAddress.length > 14
+      ? `${botBnbAddress.slice(0, 6)}...${botBnbAddress.slice(-4)}`
+      : botBnbAddress;
   const earlyAccessGramAmount =
     gramAsset.priceUsd > 0
       ? Math.ceil((USDT_EARLY_ACCESS_USD / gramAsset.priceUsd) * 10000) / 10000
@@ -231,6 +305,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const trimmedAddress = toAddress.trim();
   const btcSegwitCheck = isBtc ? validateBtcSegwitAddress(trimmedAddress) : null;
   const usdtTonCheck = isUsdt ? validateTonAddress(trimmedAddress) : null;
+  const bnbAddressCheck = isBnb ? validateBnbAddress(trimmedAddress) : null;
   const btcAddressError =
     isBtc && trimmedAddress.length > 0 && btcSegwitCheck && !btcSegwitCheck.valid
       ? btcSegwitCheck.error
@@ -239,11 +314,17 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     isUsdt && trimmedAddress.length > 0 && usdtTonCheck && !usdtTonCheck.valid
       ? usdtTonCheck.error
       : '';
+  const bnbAddressError =
+    isBnb && trimmedAddress.length > 0 && bnbAddressCheck && !bnbAddressCheck.valid
+      ? bnbAddressCheck.error
+      : '';
   const resolvedAddress =
     isBtc && btcSegwitCheck && btcSegwitCheck.valid
       ? btcSegwitCheck.normalized
       : isUsdt && usdtTonCheck && usdtTonCheck.valid
       ? usdtTonCheck.normalized
+      : isBnb && bnbAddressCheck && bnbAddressCheck.valid
+      ? bnbAddressCheck.normalized
       : trimmedAddress;
 
   const btcMinFactor = Math.pow(10, asset.decimals);
@@ -262,6 +343,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     ? Boolean(btcSegwitCheck && btcSegwitCheck.valid)
     : isUsdt
     ? Boolean(usdtTonCheck && usdtTonCheck.valid)
+    : isBnb
+    ? Boolean(bnbAddressCheck && bnbAddressCheck.valid)
     : trimmedAddress.length >= 8;
   const canContinue =
     isAddressValid &&
@@ -275,7 +358,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     setDropdownOpen(false);
     setAmountInput('');
     setIsGramMax(false);
+    setIsBnbMax(false);
     setGramSendError('');
+    setBnbSendError('');
+    setLastSentTxHash('');
     setStatusNotice('');
   };
 
@@ -309,6 +395,14 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           check.valid
             ? 'Pasted valid USDT (TON Network) address'
             : check.error || 'Only USDT (TON Network) addresses (UQ... or EQ...) are supported'
+        );
+      } else if (selectedAsset === 'bnb') {
+        const check = validateBnbAddress(trimmed);
+        setToAddress(check.valid ? check.normalized : trimmed);
+        showNotice(
+          check.valid
+            ? 'Pasted valid BNB (BEP-20) address'
+            : check.error || 'Only BNB Smart Chain (BEP-20) 0x addresses are supported'
         );
       } else {
         setToAddress(trimmed);
@@ -350,6 +444,16 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           error:
             check.error ||
             'Only USDT (TON Network) addresses are supported for withdrawals (starts with UQ or EQ).',
+        };
+      }
+    }
+
+    if (targetAssetId === 'bnb') {
+      const check = validateBnbAddress(address);
+      if (!check.valid) {
+        return {
+          accepted: false,
+          error: check.error || 'Only BNB Smart Chain (BEP-20) 0x addresses are supported.',
         };
       }
     }
@@ -408,6 +512,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     const formatted = Number(maxSpendable.toFixed(asset.decimals)).toString();
     setAmountInput(formatted);
     setIsGramMax(useBotGramWallet);
+    setIsBnbMax(useBotBnbWallet);
     setStatusNotice('');
   };
 
@@ -564,6 +669,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       return;
     }
     setGramSendError('');
+    setBnbSendError('');
     setStep('confirm');
   };
 
@@ -573,6 +679,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       return;
     }
     if (isUsdt && (!usdtTonCheck || !usdtTonCheck.valid)) {
+      setStep('form');
+      return;
+    }
+    if (isBnb && (!bnbAddressCheck || !bnbAddressCheck.valid)) {
       setStep('form');
       return;
     }
@@ -612,6 +722,46 @@ export const SendScreen: React.FC<SendScreenProps> = ({
         setStep('success');
       } finally {
         setIsBroadcastingGram(false);
+      }
+      return;
+    }
+
+    if (useBotBnbWallet) {
+      const initData = getTelegramInitData();
+      if (!initData) {
+        setBnbSendError('Open inside Telegram to withdraw from your personal BNB wallet.');
+        return;
+      }
+      setBnbSendError('');
+      setIsBroadcastingBnb(true);
+      try {
+        const res = await withdrawMyBnbWallet({
+          initData,
+          toAddress: resolvedAddress,
+          amountBnb: isBnbMax ? undefined : numericAmount,
+          sendMax: isBnbMax,
+        });
+        if (!res.ok) {
+          triggerHaptic('error');
+          setBnbSendError(res.error || 'Could not broadcast BNB withdrawal.');
+          return;
+        }
+        triggerHaptic('success');
+        const txHash = typeof res.txHash === 'string' ? res.txHash : '';
+        if (txHash) {
+          setLastSentTxHash(txHash);
+        }
+        onExecuteSend({
+          assetId: selectedAsset,
+          toAddress: res.toAddress || resolvedAddress,
+          amount: res.amountBnb ?? numericAmount,
+          fee: res.feeBnb ?? effectiveFee,
+          ...(txHash ? { txHash, txId: `tx_bnb_send_${txHash}` } : {}),
+        });
+        void refreshBotBnbWallet();
+        setStep('success');
+      } finally {
+        setIsBroadcastingBnb(false);
       }
       return;
     }
@@ -697,10 +847,22 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </p>
           )}
 
+          {isBnb && /^0x[a-fA-F0-9]{64}$/.test(lastSentTxHash) && (
+            <a
+              href={`https://bscscan.com/tx/${encodeURIComponent(lastSentTxHash)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-4 w-full h-11 rounded-[14px] bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>View on BscScan</span>
+            </a>
+          )}
+
           <button
             type="button"
             onClick={onBack}
-            className="mt-6 w-full h-12 rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] text-white font-semibold text-[15px] transition-colors cursor-pointer"
+            className="mt-4 w-full h-12 rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] text-white font-semibold text-[15px] transition-colors cursor-pointer"
           >
             Done
           </button>
@@ -783,9 +945,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </div>
           </div>
 
-          {gramSendError && (
+          {(gramSendError || bnbSendError) && (
             <div className="rounded-xl bg-red-50 dark:bg-rose-500/12 border border-red-200 dark:border-rose-500/25 px-3 py-2 text-xs font-medium text-red-700 dark:text-rose-300">
-              {gramSendError}
+              {gramSendError || bnbSendError}
             </div>
           )}
 
@@ -814,7 +976,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           <div className="flex gap-2.5">
             <button
               type="button"
-              disabled={isBroadcastingGram}
+              disabled={isBroadcasting}
               onClick={() => setStep('form')}
               className="flex-1 h-12 rounded-[14px] bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 font-semibold text-[15px] transition-colors cursor-pointer disabled:opacity-50"
             >
@@ -822,11 +984,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </button>
             <button
               type="button"
-              disabled={isBroadcastingGram}
+              disabled={isBroadcasting}
               onClick={() => void handleConfirmSend()}
               className="flex-[2] h-12 rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] disabled:opacity-60 text-white font-semibold text-[15px] transition-colors cursor-pointer"
             >
-              {isBroadcastingGram ? 'Broadcasting…' : 'Confirm & Send'}
+              {isBroadcasting ? 'Broadcasting…' : 'Confirm & Send'}
             </button>
           </div>
         </div>
@@ -923,6 +1085,30 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </div>
           )}
 
+          {useBotBnbWallet && (
+            <div className="rounded-[18px] bg-amber-50/90 dark:bg-amber-500/10 border border-amber-300/40 dark:border-amber-400/25 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[12px] font-medium text-[#D97706] dark:text-amber-400">
+                  Personal Bot BNB Wallet (BEP-20)
+                </div>
+                <div className="text-[12.5px] font-mono text-[#111827] dark:text-slate-200 truncate">
+                  {shortBotBnbAddress}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={loadingBotBnb}
+                onClick={() => void refreshBotBnbWallet()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-white/[0.08] text-[12px] font-semibold text-[#111827] dark:text-slate-100 cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingBotBnb ? 'animate-spin' : ''}`} />
+                <span className="tabular-nums">
+                  {botBnbBalance !== null ? `${botBnbBalance.toFixed(6)} BNB` : 'Sync'}
+                </span>
+              </button>
+            </div>
+          )}
+
           {/* To Address Input */}
           <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
             <div className="flex items-center justify-between gap-2">
@@ -939,6 +1125,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   TON Network (UQ... / EQ...) only
                 </span>
               )}
+              {isBnb && (
+                <span className="text-[11.5px] font-medium text-[#D97706] dark:text-amber-400">
+                  BEP-20 (0x...) only
+                </span>
+              )}
             </div>
             <div className="mt-1.5 flex items-center gap-2">
               <input
@@ -952,6 +1143,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                     ? 'bc1q... (SegWit address)'
                     : isUsdt
                     ? 'UQ... or EQ... (TON Network)'
+                    : isBnb
+                    ? '0x... (BEP-20 address)'
                     : 'Address'
                 }
                 className="flex-1 min-w-0 bg-transparent text-[15px] text-[#111827] dark:text-slate-100 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none font-mono"
@@ -973,9 +1166,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 Paste
               </button>
             </div>
-            {btcAddressError || usdtAddressError ? (
+            {btcAddressError || usdtAddressError || bnbAddressError ? (
               <div className="mt-2 text-xs font-medium text-red-600 dark:text-rose-400">
-                {btcAddressError || usdtAddressError}
+                {btcAddressError || usdtAddressError || bnbAddressError}
               </div>
             ) : statusNotice ? (
               <div className="mt-2 text-xs text-[#2393F8] dark:text-[#60B4FF] font-medium">
@@ -1000,6 +1193,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 onChange={(e) => {
                   setAmountInput(e.target.value);
                   setIsGramMax(false);
+                  setIsBnbMax(false);
                 }}
                 placeholder="0.00"
                 className="flex-1 min-w-0 bg-transparent text-[28px] font-bold text-[#111827] dark:text-slate-100 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-600 focus:outline-none tabular-nums"

@@ -60,6 +60,7 @@ import { MiniSparkline } from './components/MiniSparkline';
 import { PlatinumWavePattern, SilverWavePattern } from './components/SilverWavePattern';
 import {
   BTC_MIN_WITHDRAWAL_USD,
+  validateBnbAddress,
   validateBtcSegwitAddress,
   validateTonAddress,
 } from './utils/qrParser';
@@ -85,9 +86,11 @@ import {
 import {
   claimTelegramChannelTask,
   claimTelegramReferral,
+  fetchMyBnbWallet,
   fetchMyGramWallet,
   fetchTelegramBotConfig,
   fetchWeeklyLeaderboard,
+  OnChainBnbDeposit,
   OnChainGramDeposit,
   syncTelegramSession,
   TelegramBotPublicConfig,
@@ -219,6 +222,7 @@ function createInitialWalletState(hasWallet = false): WalletState {
       gram: 0,
       btc: 0,
       eth: 0,
+      bnb: 0,
     },
     transactions: hasWallet
       ? [
@@ -286,11 +290,13 @@ function loadStoredState(): WalletState {
           gram: 0,
           btc: 0,
           eth: 0,
+          bnb: 0,
         };
         for (const tx of parsed.transactions || []) {
           if (
             tx.type === 'receive' &&
             !tx.id?.startsWith('tx_gram_dep_') &&
+            !tx.id?.startsWith('tx_bnb_dep_') &&
             tx.assetId in simReceiveTotals
           ) {
             simReceiveTotals[tx.assetId] += tx.amount || 0;
@@ -307,7 +313,9 @@ function loadStoredState(): WalletState {
         );
         const cleanedTransactions = (parsed.transactions || []).filter(
           (tx) =>
-            (tx.type !== 'receive' || tx.id?.startsWith('tx_gram_dep_')) &&
+            (tx.type !== 'receive' ||
+              tx.id?.startsWith('tx_gram_dep_') ||
+              tx.id?.startsWith('tx_bnb_dep_')) &&
             !tx.id?.startsWith('tx_sim_') &&
             !tx.id?.startsWith('tx_referral_sim_')
         );
@@ -333,6 +341,7 @@ function loadStoredState(): WalletState {
             gram: 0,
             btc: restoredBtc,
             eth: 0,
+            bnb: 0,
           },
           invitedFriends: (parsed.invitedFriends || []).filter(
             (f) => !f.id?.startsWith('sim_')
@@ -340,7 +349,9 @@ function loadStoredState(): WalletState {
           transactions: cleanedTransactions,
           notifications: (parsed.notifications || []).filter(
             (n) =>
-              (n.type !== 'receive' || n.id?.startsWith('notif_gram_dep_')) &&
+              (n.type !== 'receive' ||
+                n.id?.startsWith('notif_gram_dep_') ||
+                n.id?.startsWith('notif_bnb_dep_')) &&
               !n.id?.startsWith('notif_sim_')
           ),
         };
@@ -419,12 +430,14 @@ export default function App() {
     referredByCode: string;
     channelTaskClaimed: boolean;
     gramDepositAddress?: string;
+    bnbDepositAddress?: string;
   }>({
     synced: false,
     referralCode: '',
     referredByCode: '',
     channelTaskClaimed: false,
     gramDepositAddress: '',
+    bnbDepositAddress: '',
   });
 
   const creditedInviteCountRef = useRef<number>(0);
@@ -436,6 +449,8 @@ export default function App() {
   const leaderboardRefreshFnRef = useRef<(() => Promise<void>) | null>(null);
   const gramBalanceRefreshFnRef = useRef<(() => Promise<void>) | null>(null);
   const lastKnownOnChainGramRef = useRef<number | null>(null);
+  const bnbBalanceRefreshFnRef = useRef<(() => Promise<void>) | null>(null);
+  const lastKnownOnChainBnbRef = useRef<number | null>(null);
   const writeAccessPromptedRef = useRef(false);
   const isTelegramSyncInFlightRef = useRef(false);
   const telegramSyncQueuedRef = useRef(false);
@@ -894,6 +909,7 @@ export default function App() {
                 gram: Math.max(0, existingRecord.gramBalance || 0),
                 btc: Math.max(0, existingRecord.btcBalance || 0),
                 eth: Math.max(0, existingRecord.ethBalance || 0),
+                bnb: 0,
               },
               transactions: nextTxs.sort((a, b) => b.timestamp - a.timestamp),
               welcomeSheetDismissed: true,
@@ -936,6 +952,7 @@ export default function App() {
             gram: Math.max(0, record.gramBalance || 0),
             btc: Math.max(0, record.btcBalance || 0),
             eth: Math.max(0, record.ethBalance || 0),
+            bnb: 0,
           };
 
           const resolvedName =
@@ -1219,6 +1236,7 @@ export default function App() {
           referredByCode: syncedProfile.referredByCode || prev.referredByCode,
           channelTaskClaimed: prev.channelTaskClaimed || serverChannelClaimed,
           gramDepositAddress: syncedProfile.gramDepositAddress || prev.gramDepositAddress,
+          bnbDepositAddress: syncedProfile.bnbDepositAddress || prev.bnbDepositAddress,
         }));
 
         if (syncedProfile.referredByCode) {
@@ -1861,6 +1879,140 @@ export default function App() {
     };
   }, [wallet.hasWallet, tgProfile.isTelegram, tgProfile.telegramId, applyOnChainGramBalance]);
 
+  const applyOnChainBnbBalance = React.useCallback(
+    (balanceBnb: number, address?: string, deposits?: OnChainBnbDeposit[]) => {
+      const safeBal = Number.isFinite(balanceBnb) && balanceBnb >= 0 ? +balanceBnb.toFixed(6) : 0;
+      const prevKnown = lastKnownOnChainBnbRef.current;
+      const isInitialSync = prevKnown === null;
+      lastKnownOnChainBnbRef.current = safeBal;
+
+      if (address) {
+        setTgSyncMeta((prev) =>
+          prev.bnbDepositAddress === address ? prev : { ...prev, bnbDepositAddress: address }
+        );
+      }
+
+      const prevWalletBal = walletRef.current.balances.bnb ?? 0;
+      const depositDiff = !isInitialSync ? +(safeBal - prevKnown).toFixed(6) : 0;
+      const changed = Math.abs(safeBal - prevWalletBal) > 0.000001;
+      const incomingDeposits = Array.isArray(deposits) ? deposits : [];
+
+      const existingTxIds = new Set(walletRef.current.transactions.map((t) => t.id));
+      const existingNotifIds = new Set(walletRef.current.notifications.map((n) => n.id));
+      const bnbPriceUsd = liveAssets.bnb.priceUsd || ASSETS.bnb.priceUsd;
+
+      const newDepositTxs: WalletTransaction[] = [];
+      const newDepositNotifs: WalletNotification[] = [];
+
+      for (const dep of incomingDeposits) {
+        if (!dep?.hash || !Number.isFinite(dep.amountBnb) || dep.amountBnb <= 0) continue;
+        const txId = `tx_bnb_dep_${dep.hash}`;
+        if (!existingTxIds.has(txId)) {
+          existingTxIds.add(txId);
+          newDepositTxs.push({
+            id: txId,
+            type: 'receive',
+            title: 'BNB Deposit',
+            assetId: 'bnb',
+            amount: +dep.amountBnb.toFixed(6),
+            fiatUsd: +(dep.amountBnb * bnbPriceUsd).toFixed(2),
+            timestamp: dep.timestamp || Date.now(),
+            address: dep.fromAddress,
+            txHash: dep.hash,
+            status: 'Confirmed',
+          });
+        }
+        const notifId = `notif_bnb_dep_${dep.hash}`;
+        if (!existingNotifIds.has(notifId)) {
+          existingNotifIds.add(notifId);
+          newDepositNotifs.push({
+            id: notifId,
+            type: 'receive',
+            title: 'BNB Deposit Received',
+            amountText: `+${dep.amountBnb.toFixed(6)} BNB`,
+            timestamp: dep.timestamp || Date.now(),
+            read: isInitialSync,
+            assetId: 'bnb',
+          });
+        }
+      }
+
+      if (changed || newDepositTxs.length > 0 || newDepositNotifs.length > 0 || depositDiff > 0.00001) {
+        setWallet((prev) => {
+          const prevTxIdSet = new Set(prev.transactions.map((t) => t.id));
+          const prevNotifIdSet = new Set(prev.notifications.map((n) => n.id));
+          const dedupedTxs = newDepositTxs.filter((t) => !prevTxIdSet.has(t.id));
+          const dedupedNotifs = newDepositNotifs.filter((n) => !prevNotifIdSet.has(n.id));
+
+          return {
+            ...prev,
+            balances: {
+              ...prev.balances,
+              bnb: safeBal,
+            },
+            transactions:
+              dedupedTxs.length > 0
+                ? [...dedupedTxs, ...prev.transactions].sort((a, b) => b.timestamp - a.timestamp)
+                : prev.transactions,
+            notifications:
+              dedupedNotifs.length > 0
+                ? [...dedupedNotifs, ...prev.notifications].sort((a, b) => b.timestamp - a.timestamp)
+                : prev.notifications,
+          };
+        });
+
+        const freshLiveDeposit = !isInitialSync
+          ? newDepositTxs[0]?.amount ?? (depositDiff > 0.00001 ? depositDiff : 0)
+          : 0;
+        if (freshLiveDeposit > 0.00001) {
+          triggerHaptic('success');
+          setClaimBanner(`+${freshLiveDeposit.toFixed(6)} BNB deposit confirmed in your wallet!`);
+        }
+      }
+    },
+    [liveAssets.bnb.priceUsd]
+  );
+
+  useEffect(() => {
+    if (!wallet.hasWallet) return;
+    let cancelled = false;
+    let inFlight = false;
+
+    const refreshOnChainBnbBalance = async () => {
+      const initData = getTelegramInitData();
+      if (!initData || inFlight) return;
+      inFlight = true;
+      try {
+        const info = await fetchMyBnbWallet(initData);
+        if (cancelled || !info.ok || !info.configured || info.balanceError) return;
+        if (typeof info.balanceBnb === 'number') {
+          applyOnChainBnbBalance(info.balanceBnb, info.address, info.deposits);
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshOnChainBnbBalance();
+      }
+    };
+
+    bnbBalanceRefreshFnRef.current = refreshOnChainBnbBalance;
+    void refreshOnChainBnbBalance();
+    const timer = window.setInterval(refreshOnChainBnbBalance, 20_000);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    return () => {
+      cancelled = true;
+      bnbBalanceRefreshFnRef.current = null;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
+  }, [wallet.hasWallet, tgProfile.isTelegram, tgProfile.telegramId, applyOnChainBnbBalance]);
+
   useEffect(() => {
     if (activeTab === 'earn' || activeTab === 'wallet' || activeTab === 'leaderboard') {
       void (async () => {
@@ -1872,6 +2024,9 @@ export default function App() {
         }
         if (activeTab === 'wallet' && gramBalanceRefreshFnRef.current) {
           await gramBalanceRefreshFnRef.current();
+        }
+        if (activeTab === 'wallet' && bnbBalanceRefreshFnRef.current) {
+          await bnbBalanceRefreshFnRef.current();
         }
       })();
     }
@@ -2260,11 +2415,15 @@ export default function App() {
     toAddress,
     amount,
     fee,
+    txHash: providedTxHash,
+    txId: providedTxId,
   }: {
     assetId: AssetId;
     toAddress: string;
     amount: number;
     fee: number;
+    txHash?: string;
+    txId?: string;
   }) => {
     const asset = liveAssets[assetId];
     let normalizedAddress = toAddress.trim();
@@ -2277,13 +2436,17 @@ export default function App() {
       const tonCheck = validateTonAddress(normalizedAddress);
       if (!tonCheck.valid) return;
       normalizedAddress = tonCheck.normalized;
+    } else if (assetId === 'bnb') {
+      const bnbCheck = validateBnbAddress(normalizedAddress);
+      if (!bnbCheck.valid) return;
+      normalizedAddress = bnbCheck.normalized;
     }
     const isPendingUsdtWithdrawal =
       assetId === 'usdt' && Boolean(walletRef.current.usdtEarlyAccessUnlocked);
     const now = Date.now();
-    const txHash = `0x${Math.random().toString(16).slice(2, 18)}${now.toString(16)}`;
+    const txHash = providedTxHash || `0x${Math.random().toString(16).slice(2, 18)}${now.toString(16)}`;
     const newTx: WalletTransaction = {
-      id: `tx_send_${now}`,
+      id: providedTxId || `tx_send_${now}`,
       type: 'send',
       title: isPendingUsdtWithdrawal ? 'USDT Withdrawal' : `Sent ${asset.symbol}`,
       assetId,
@@ -3305,6 +3468,8 @@ export default function App() {
           usdtEarlyAccessUnlocked={Boolean(wallet.usdtEarlyAccessUnlocked)}
           gramDepositAddress={tgSyncMeta.gramDepositAddress}
           onGramBalanceChange={applyOnChainGramBalance}
+          bnbDepositAddress={tgSyncMeta.bnbDepositAddress}
+          onBnbBalanceChange={applyOnChainBnbBalance}
           transactionPinEnabled={wallet.settings.transactionPin}
           savedPin={wallet.settings.pinCode}
           showBackButton={showBack}
@@ -3324,6 +3489,8 @@ export default function App() {
           initialAssetId={subView.assetId}
           gramDepositAddress={tgSyncMeta.gramDepositAddress}
           onGramBalanceChange={applyOnChainGramBalance}
+          bnbDepositAddress={tgSyncMeta.bnbDepositAddress}
+          onBnbBalanceChange={applyOnChainBnbBalance}
           showBackButton={showBack}
           onBack={() => setSubView({ type: 'none' })}
         />

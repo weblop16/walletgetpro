@@ -184,7 +184,8 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                   <span className="text-[#6B7280] dark:text-slate-400">
                     {selectedTx.type === 'referral'
                       ? 'Referral'
-                      : selectedTx.id.startsWith('tx_gram_dep_')
+                      : selectedTx.id.startsWith('tx_gram_dep_') ||
+                        selectedTx.id.startsWith('tx_bnb_dep_')
                       ? 'From'
                       : 'Address'}
                   </span>
@@ -244,6 +245,20 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                 >
                   <ExternalLink className="w-4 h-4" />
                   <span>View on Tonviewer</span>
+                </a>
+              )}
+
+            {(selectedTx.id.startsWith('tx_bnb_dep_') ||
+              selectedTx.id.startsWith('tx_bnb_send_')) &&
+              /^0x[a-fA-F0-9]{64}$/.test(selectedTx.txHash) && (
+                <a
+                  href={`https://bscscan.com/tx/${encodeURIComponent(selectedTx.txHash)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full h-11 rounded-2xl bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  <span>View on BscScan</span>
                 </a>
               )}
           </div>
