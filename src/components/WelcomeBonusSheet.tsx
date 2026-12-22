@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useI18n } from '../i18n';
 
 interface WelcomeBonusSheetProps {
   open: boolean;
@@ -14,7 +15,8 @@ export const WelcomeBonusSheet: React.FC<WelcomeBonusSheetProps> = ({
   onInviteFriends,
   onDismiss,
 }) => {
-  const formattedAmount = amount.toLocaleString('en-US', {
+  const { t, locale } = useI18n();
+  const formattedAmount = amount.toLocaleString(locale, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
@@ -41,7 +43,7 @@ export const WelcomeBonusSheet: React.FC<WelcomeBonusSheetProps> = ({
             <div className="w-10 h-1 bg-slate-200 dark:bg-white/15 rounded-full mx-auto mb-5" />
 
             <h2 className="font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
-              Welcome bonus received
+              {t('welcome.title')}
             </h2>
 
             <div className="mt-3 text-[34px] font-bold tracking-tight text-[#16A34A] dark:text-emerald-400 tabular-nums">
@@ -49,7 +51,7 @@ export const WelcomeBonusSheet: React.FC<WelcomeBonusSheetProps> = ({
             </div>
 
             <p className="mt-2.5 text-[15px] text-[#6B7280] dark:text-slate-400">
-              The bonus has been added to your balance.
+              {t('welcome.added')}
             </p>
 
             <button
@@ -57,7 +59,7 @@ export const WelcomeBonusSheet: React.FC<WelcomeBonusSheetProps> = ({
               onClick={onInviteFriends}
               className="mt-1.5 text-[15px] text-[#2393F8] font-medium hover:underline cursor-pointer"
             >
-              Invite 15 friends to earn up to 150 USDT more.
+              {t('welcome.inviteMore')}
             </button>
 
             <div className="mt-6 space-y-2.5">
@@ -66,7 +68,7 @@ export const WelcomeBonusSheet: React.FC<WelcomeBonusSheetProps> = ({
                 onClick={onInviteFriends}
                 className="w-full h-[50px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all cursor-pointer"
               >
-                Invite friends
+                {t('common.inviteFriends')}
               </button>
 
               <button
@@ -74,7 +76,7 @@ export const WelcomeBonusSheet: React.FC<WelcomeBonusSheetProps> = ({
                 onClick={onDismiss}
                 className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
               >
-                Maybe later
+                {t('common.maybeLater')}
               </button>
             </div>
           </motion.div>

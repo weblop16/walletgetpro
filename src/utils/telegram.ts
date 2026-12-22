@@ -13,6 +13,7 @@ export interface TelegramUser {
   username?: string;
   language_code?: string;
   photo_url?: string;
+  allows_write_to_pm?: boolean;
 }
 
 interface TelegramWebAppInstance {
@@ -415,11 +416,16 @@ export function getInviteLink(
   options?: {
     botUsername?: string;
     appShortName?: string;
+    mode?: TelegramInviteLinkMode;
   }
 ): string {
   const botUsername =
     (options?.botUsername || getDefaultTelegramBotUsername()).replace(/^@/, '').trim() ||
     'walletwebapp_bot';
+  const mode: TelegramInviteLinkMode = options?.mode ?? 'miniapp';
+  if (mode === 'bot_start') {
+    return `https://t.me/${botUsername}?start=${encodeURIComponent(referralCode)}`;
+  }
   const shortName =
     options?.appShortName !== undefined
       ? options.appShortName.trim()
@@ -430,6 +436,11 @@ export function getInviteLink(
     )}`;
   }
   return `https://t.me/${botUsername}?startapp=${encodeURIComponent(referralCode)}`;
+}
+
+export function doesTelegramUserAllowWriteToPm(): boolean {
+  const tg = getTelegramWebApp();
+  return Boolean(tg?.initDataUnsafe?.user?.allows_write_to_pm);
 }
 
 export function requestTelegramWriteAccess(): Promise<boolean> {

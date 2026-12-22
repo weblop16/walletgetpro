@@ -13,6 +13,7 @@ import {
   WeeklyLeaderboardPayout,
   WeeklyLeaderboardSummary,
 } from '../services/telegramReferralService';
+import { useI18n } from '../i18n';
 
 const MONDAY_EPOCH_MS = Date.UTC(2024, 0, 1, 0, 0, 0, 0);
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -387,6 +388,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
   onOpenEarn,
   onRefreshLeaderboard,
 }) => {
+  const { t, locale, language } = useI18n();
   const [activeSegment, setActiveSegment] = useState<'current' | 'previous'>('current');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -476,20 +478,20 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                 onClick={onBack}
                 className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-black/[0.05] hover:bg-black/[0.09] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[#0F172A] dark:text-slate-100 text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back</span>
+                <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+                <span>{t('common.back')}</span>
               </button>
             ) : (
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-[#132436] border border-black/[0.05] dark:border-white/[0.08]">
                 <Trophy className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
                 <span className="text-xs font-semibold text-[#0F172A] dark:text-slate-100 tabular-nums">
-                  ${poolUsd.toLocaleString('en-US')} in BTC · ~{poolBtcEstimate.toFixed(4)} BTC
+                  {t('lb.inBtc', { usd: poolUsd.toLocaleString(locale), btc: poolBtcEstimate.toFixed(4) })}
                 </span>
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-2 ml-auto">
+          <div className="flex items-center gap-2 ms-auto">
             <div className="inline-flex items-center bg-[#F1F5F9] dark:bg-[#102031] p-1 rounded-xl border border-black/[0.05] dark:border-white/[0.08]">
               <button
                 type="button"
@@ -500,7 +502,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                     : 'text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-200'
                 }`}
               >
-                This week
+                {t('lb.thisWeek')}
               </button>
               <button
                 type="button"
@@ -511,7 +513,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                     : 'text-[#64748B] dark:text-slate-400 hover:text-[#0F172A] dark:hover:text-slate-200'
                 }`}
               >
-                Last week
+                {t('lb.lastWeek')}
               </button>
             </div>
 
@@ -520,7 +522,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                 type="button"
                 onClick={() => void handleRefresh()}
                 disabled={isRefreshing}
-                aria-label="Refresh leaderboard"
+                aria-label={t('common.refresh')}
                 className="w-9 h-9 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] dark:bg-[#102031] dark:hover:bg-[#183047] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-center text-[#334155] dark:text-slate-200 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -535,17 +537,18 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-[#2393F8] dark:text-[#60B4FF]" />
             <span>
               {activeSegment === 'current'
-                ? 'Time remaining'
+                ? t('lb.timeRemaining')
                 : leaderboard?.lastSettlement
-                  ? `Week ${leaderboard.lastSettlement.weekId} settled`
-                  : 'Previous week'}
+                  ? t('lb.weekSettled', { week: leaderboard.lastSettlement.weekId })
+                  : t('lb.previousWeek')}
             </span>
           </div>
 
           {activeSegment === 'current' ? (
             <>
               <div
-                aria-label={`Resets in ${countdown.days} days ${countdown.hours} hours ${countdown.mins} minutes ${countdown.secs} seconds`}
+                dir="ltr"
+                aria-label={`${countdown.days}d ${countdown.hours}h ${countdown.mins}m ${countdown.secs}s`}
                 className="mt-3 flex items-center justify-center gap-1 sm:gap-2 flex-nowrap"
               >
                 {/* Days */}
@@ -587,13 +590,13 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
 
               <div className="mt-2.5 flex items-center justify-center gap-2 flex-wrap text-[11.5px] sm:text-[12.5px] text-[#64748B] dark:text-slate-400 tabular-nums">
                 <span className="font-semibold text-[#0F172A] dark:text-slate-200">
-                  ${poolUsd.toLocaleString('en-US')} USD in BTC (~{poolBtcEstimate.toFixed(4)} BTC)
+                  {t('lb.usdInBtc', { usd: poolUsd.toLocaleString(locale), btc: poolBtcEstimate.toFixed(4) })}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>Auto-distributed Monday 00:00 UTC</span>
+                <span>{t('lb.autoDistributed')}</span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {leaderboard?.qualifiedParticipants ?? 0} qualified
+                  {t('lb.qualifiedCount', { count: leaderboard?.qualifiedParticipants ?? 0 })}
                 </span>
               </div>
             </>
@@ -601,17 +604,17 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             <div className="mt-2.5 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold tabular-nums">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>
-                Distributed {leaderboard.lastSettlement.totalDistributedBtc.toFixed(5)} BTC ($
-                {leaderboard.lastSettlement.totalDistributedUsd.toFixed(2)}) automatically
+                {leaderboard.lastSettlement.totalDistributedBtc.toFixed(5)} BTC ($
+                {leaderboard.lastSettlement.totalDistributedUsd.toFixed(2)})
               </span>
             </div>
           ) : (
             <div className="mt-3 py-6 px-4 text-center max-w-sm">
               <p className="text-[13.5px] font-semibold text-[#0F172A] dark:text-slate-100">
-                No settled week yet
+                {t('lb.noSettledTitle')}
               </p>
               <p className="text-[12.5px] text-[#64748B] dark:text-slate-400 mt-1">
-                The first $1,000 BTC distribution runs automatically every Monday at 00:00 UTC.
+                {t('lb.noSettledDesc')}
               </p>
             </div>
           )}
@@ -639,7 +642,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
 
               const firstNameDisplay = row.isFilled
                 ? formatFirstName(row.displayName, row.rank)
-                : `Rank #${row.rank}`;
+                : t('lb.rankOpen', { rank: row.rank });
 
               return (
                 <div
@@ -679,17 +682,17 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                     >
                       {firstNameDisplay}
                       {row.isCurrentUser && (
-                        <span className="ml-1 text-[#2393F8] dark:text-[#60B4FF]">· You</span>
+                        <span className="ms-1 text-[#2393F8] dark:text-[#60B4FF]">· {t('common.you')}</span>
                       )}
                     </div>
 
-                    <div className="inline-flex items-center justify-center gap-1 text-[11.5px] sm:text-[14.5px] font-bold text-[#0F172A] dark:text-white tabular-nums">
+                    <div className="inline-flex items-center justify-center gap-1 text-[11.5px] sm:text-[14.5px] font-bold text-[#0F172A] dark:text-white tabular-nums" dir="ltr">
                       <BtcCoinBadge size="sm" />
                       <span className="truncate">
-                        ${row.rewardUsd.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                        ${row.rewardUsd.toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                       </span>
                     </div>
-                    <div className="text-[9.5px] sm:text-[11px] font-medium text-[#64748B] dark:text-slate-400 tabular-nums truncate">
+                    <div className="text-[9.5px] sm:text-[11px] font-medium text-[#64748B] dark:text-slate-400 tabular-nums truncate" dir="ltr">
                       {row.rewardBtc.toFixed(4)} BTC
                     </div>
                   </div>
@@ -697,10 +700,10 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                   {/* Bottom Stat Bar (matches screenshot bottom bar) */}
                   <div className="mt-2 sm:mt-3 w-full rounded-lg sm:rounded-xl bg-black/[0.05] dark:bg-black/35 border border-black/[0.05] dark:border-white/[0.07] px-1.5 py-1 sm:px-2.5 sm:py-1.5 flex items-center justify-between gap-1 text-[9.5px] sm:text-[10.5px] tabular-nums">
                     <span className="font-semibold tracking-normal text-[#64748B] dark:text-slate-400 whitespace-nowrap">
-                      Invites
+                      {t('lb.invites')}
                     </span>
                     <span className="font-bold text-[#0F172A] dark:text-slate-100 shrink-0 whitespace-nowrap">
-                      {row.isFilled ? row.invitesCount : 'Open'}
+                      {row.isFilled ? row.invitesCount : t('common.open')}
                     </span>
                   </div>
                 </div>
@@ -715,10 +718,10 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
             {/* Table Column Header */}
             <div className="grid grid-cols-[1fr_auto] items-center px-3 sm:px-4 pb-2 text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
               <div className="flex items-center gap-2.5 sm:gap-5">
-                <span className="w-[56px] sm:w-16">Rank</span>
-                <span>User</span>
+                <span className="w-[56px] sm:w-16">{t('lb.rankCol')}</span>
+                <span>{t('lb.userCol')}</span>
               </div>
-              <div className="text-right">Reward / Invites</div>
+              <div className="text-end">{t('lb.rewardInvitesCol')}</div>
             </div>
 
             <div className="space-y-1">
@@ -739,7 +742,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                       <div className="flex items-center gap-1.5 sm:gap-2 w-[56px] sm:w-16 shrink-0">
                         <HexRankBadge rank={row.rank} variant="muted" size="sm" />
                         <span className="text-[12px] sm:text-[13px] font-semibold text-[#64748B] dark:text-slate-400 tabular-nums whitespace-nowrap">
-                          {formatOrdinal(row.rank)}
+                          {language === 'English' ? formatOrdinal(row.rank) : `#${row.rank}`}
                         </span>
                       </div>
 
@@ -751,11 +754,11 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                               : 'text-[#64748B] dark:text-slate-400'
                           }`}
                         >
-                          {row.isFilled ? formatFirstName(row.displayName, row.rank) : `Open #${row.rank}`}
+                          {row.isFilled ? formatFirstName(row.displayName, row.rank) : t('lb.openSpot', { rank: row.rank })}
                         </span>
                         {row.isCurrentUser && (
                           <span className="text-[11px] font-semibold text-[#2393F8] dark:text-[#60B4FF] shrink-0">
-                            You
+                            {t('common.you')}
                           </span>
                         )}
                       </div>
@@ -764,18 +767,18 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                     <div className="flex items-center justify-end gap-2 sm:gap-3 shrink-0 tabular-nums">
                       {row.isFilled && (
                         <span className="hidden sm:inline text-[12px] text-[#64748B] dark:text-slate-400">
-                          {row.invitesCount} invite{row.invitesCount === 1 ? '' : 's'}
+                          {t('lb.inviteCount', { count: row.invitesCount })}
                         </span>
                       )}
-                      <div className="flex items-center gap-1.5 text-right">
+                      <div className="flex items-center gap-1.5 text-end">
                         <BtcCoinBadge size="sm" />
                         <div>
-                          <div className="text-[12.5px] sm:text-[14px] font-bold text-[#0F172A] dark:text-white leading-tight">
+                          <div className="text-[12.5px] sm:text-[14px] font-bold text-[#0F172A] dark:text-white leading-tight" dir="ltr">
                             ${row.rewardUsd.toFixed(0)} · {row.rewardBtc.toFixed(4)} BTC
                           </div>
                           {row.isFilled && (
                             <div className="sm:hidden text-[10.5px] text-[#64748B] dark:text-slate-400 leading-tight">
-                              {row.invitesCount} invite{row.invitesCount === 1 ? '' : 's'}
+                              {t('lb.inviteCount', { count: row.invitesCount })}
                             </div>
                           )}
                         </div>
@@ -794,15 +797,15 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
         <div className="min-w-0">
           <div className="text-[14px] font-semibold text-[#111827] dark:text-white tabular-nums">
             {myRank
-              ? `Your rank: #${myRank} · ${myWeeklyInvites} invite${myWeeklyInvites === 1 ? '' : 's'}`
+              ? t('lb.yourRankLine', { rank: myRank, count: myWeeklyInvites })
               : myWeeklyInvites > 0
-                ? `${myWeeklyInvites} weekly invite${myWeeklyInvites === 1 ? '' : 's'}`
-                : 'Unranked this week'}
+                ? t('lb.weeklyInvitesLine', { count: myWeeklyInvites })
+                : t('lb.unranked')}
           </div>
           <div className="text-[12px] sm:text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5 tabular-nums">
             {myRank && myEstimatedUsd > 0
-              ? `Projected BTC payout: +${myEstimatedBtc.toFixed(5)} BTC (~$${myEstimatedUsd.toFixed(2)})`
-              : 'Top 10 referrers share $1,000 in BTC every Monday at 00:00 UTC'}
+              ? t('lb.projectedPayout', { btc: myEstimatedBtc.toFixed(5), usd: myEstimatedUsd.toFixed(2) })
+              : t('lb.top10Share')}
           </div>
         </div>
 
@@ -812,7 +815,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
           className="min-h-[42px] px-4 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
         >
           <SendIcon className="w-3.5 h-3.5" />
-          <span>Invite</span>
+          <span>{t('common.invite')}</span>
         </button>
       </section>
 
@@ -820,7 +823,7 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
       {leaderboard && leaderboard.myWeeklyRewards.length > 0 && (
         <section className="rounded-[20px] bg-white dark:bg-[#0F1D2B] border border-black/[0.05] dark:border-[#1B3044] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none space-y-2.5">
           <div className="text-[13.5px] font-semibold text-[#111827] dark:text-white">
-            Your credited weekly BTC payouts
+            {t('lb.creditedPayouts')}
           </div>
           <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
             {leaderboard.myWeeklyRewards.slice(0, 6).map((r) => (
@@ -829,9 +832,9 @@ export const LeaderboardScreen: React.FC<LeaderboardScreenProps> = ({
                 className="py-2 first:pt-0 last:pb-0 flex items-center justify-between text-[12.5px] tabular-nums"
               >
                 <span className="text-[#6B7280] dark:text-slate-400">
-                  Week {r.weekId} · Rank #{r.rank}
+                  {t('lb.weekRank', { week: r.weekId, rank: r.rank })}
                 </span>
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400" dir="ltr">
                   +{r.rewardBtc.toFixed(6)} BTC (${r.rewardUsd.toFixed(2)})
                 </span>
               </div>

@@ -50,6 +50,7 @@ import {
   withdrawMyBnbWallet,
   withdrawMyGramWallet,
 } from '../services/telegramReferralService';
+import { useI18n } from '../i18n';
 
 const USDT_EARLY_ACCESS_USD = 50;
 const GRAM_GAS_RESERVE = 0.012;
@@ -115,6 +116,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   onUnlockUsdtEarlyAccess,
   onExecuteSend,
 }) => {
+  const { t } = useI18n();
   const [tonConnectUI] = useTonConnectUI();
   const { open: openTonConnectModal } = useTonConnectModal();
   const tonWallet = useTonWallet();
@@ -794,18 +796,18 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             )}
           </div>
           <h2 className="mt-4 font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
-            {isPendingUsdtWithdrawal ? 'Withdrawal pending' : 'Transfer sent'}
+            {isPendingUsdtWithdrawal ? t('send.withdrawalPending') : t('send.transferSent')}
           </h2>
-          <div className="mt-2 text-[30px] font-bold text-[#111827] dark:text-slate-100 tabular-nums">
+          <div className="mt-2 text-[30px] font-bold text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
             -{formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
           </div>
           <div className="text-sm text-[#6B7280] dark:text-slate-400 tabular-nums">
             {formatFiat(numericAmount * asset.priceUsd, currency)}
           </div>
 
-          <div className="mt-6 rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 text-left space-y-2.5 text-sm border border-black/[0.04] dark:border-white/[0.06]">
+          <div className="mt-6 rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 text-start space-y-2.5 text-sm border border-black/[0.04] dark:border-white/[0.06]">
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280] dark:text-slate-400">Status</span>
+              <span className="text-[#6B7280] dark:text-slate-400">{t('common.status')}</span>
               <span
                 className={`font-semibold ${
                   isPendingUsdtWithdrawal
@@ -813,11 +815,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                     : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               >
-                {isPendingUsdtWithdrawal ? 'Pending' : 'Confirmed'}
+                {isPendingUsdtWithdrawal ? t('common.pending') : t('common.confirmed')}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280] dark:text-slate-400">Network</span>
+              <span className="text-[#6B7280] dark:text-slate-400">{t('common.network')}</span>
               <span className="font-medium text-[#111827] dark:text-slate-100">
                 {isBtc
                   ? 'Bitcoin (SegWit)'
@@ -827,14 +829,14 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280] dark:text-slate-400">Recipient</span>
-              <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[190px]">
+              <span className="text-[#6B7280] dark:text-slate-400">{t('send.recipient')}</span>
+              <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[190px]" dir="ltr">
                 {resolvedAddress}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280] dark:text-slate-400">Network fee</span>
-              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
+              <span className="text-[#6B7280] dark:text-slate-400">{t('common.networkFee')}</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
                 {effectiveFee} {asset.symbol}
               </span>
             </div>
@@ -842,8 +844,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
 
           {isPendingUsdtWithdrawal && (
             <p className="mt-3 text-xs text-[#6B7280] dark:text-slate-400 leading-relaxed">
-              Your USDT withdrawal on the TON Network is now pending and visible in your transaction
-              activity.
+              {t('send.pendingUsdtNote')}
             </p>
           )}
 
@@ -855,7 +856,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               className="mt-4 w-full h-11 rounded-[14px] bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
             >
               <ExternalLink className="w-4 h-4" />
-              <span>View on BscScan</span>
+              <span>{t('common.viewOnBscScan')}</span>
             </a>
           )}
 
@@ -864,7 +865,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             onClick={onBack}
             className="mt-4 w-full h-12 rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] text-white font-semibold text-[15px] transition-colors cursor-pointer"
           >
-            Done
+            {t('common.done')}
           </button>
         </div>
       </div>
@@ -880,8 +881,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             onClick={step === 'confirm' ? () => setStep('form') : onBack}
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] hover:bg-black/[0.1] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            <span>{t('common.back')}</span>
           </button>
         </div>
       )}
@@ -892,9 +893,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <AssetIcon assetId={selectedAsset} size={40} />
             <div>
               <div className="text-xs font-medium text-[#6B7280] dark:text-slate-400">
-                Confirm transfer
+                {t('send.confirmTransfer')}
               </div>
-              <div className="text-xl font-bold text-[#111827] dark:text-slate-100 tabular-nums">
+              <div className="text-xl font-bold text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
                 {formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
               </div>
             </div>
@@ -902,13 +903,13 @@ export const SendScreen: React.FC<SendScreenProps> = ({
 
           <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 space-y-3 text-sm border border-black/[0.04] dark:border-white/[0.06]">
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280] dark:text-slate-400">To</span>
-              <span className="font-mono text-xs text-[#111827] dark:text-slate-100 break-all text-right max-w-[220px]">
+              <span className="text-[#6B7280] dark:text-slate-400">{t('common.to')}</span>
+              <span className="font-mono text-xs text-[#111827] dark:text-slate-100 break-all text-end max-w-[220px]" dir="ltr">
                 {resolvedAddress}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280] dark:text-slate-400">Network</span>
+              <span className="text-[#6B7280] dark:text-slate-400">{t('common.network')}</span>
               <span className="font-medium text-[#111827] dark:text-slate-100">
                 {isBtc
                   ? 'Bitcoin (SegWit)'
@@ -919,27 +920,27 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </div>
             {isUsdt && usdtEarlyAccessUnlocked && (
               <div className="flex justify-between gap-3">
-                <span className="text-[#6B7280] dark:text-slate-400">Status</span>
+                <span className="text-[#6B7280] dark:text-slate-400">{t('common.status')}</span>
                 <span className="font-semibold text-amber-600 dark:text-amber-400">
-                  Pending after submit
+                  {t('send.pendingAfterSubmit')}
                 </span>
               </div>
             )}
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280] dark:text-slate-400">Amount</span>
-              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
+              <span className="text-[#6B7280] dark:text-slate-400">{t('common.amount')}</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
                 {formatCryptoAmount(numericAmount, selectedAsset)} {asset.symbol}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#6B7280] dark:text-slate-400">Network fee</span>
-              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
+              <span className="text-[#6B7280] dark:text-slate-400">{t('common.networkFee')}</span>
+              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
                 ~{effectiveFee} {asset.symbol}
               </span>
             </div>
             <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] flex justify-between gap-3 font-semibold">
-              <span className="text-[#111827] dark:text-slate-100">Total deducted</span>
-              <span className="text-[#111827] dark:text-slate-100 tabular-nums">
+              <span className="text-[#111827] dark:text-slate-100">{t('send.totalDeducted')}</span>
+              <span className="text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
                 {formatCryptoAmount(totalRequired, selectedAsset)} {asset.symbol}
               </span>
             </div>
@@ -955,7 +956,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="space-y-1.5">
               <label className="flex items-center gap-1.5 text-xs font-medium text-[#6B7280] dark:text-slate-400">
                 <Lock className="w-3.5 h-3.5" />
-                Enter 4-digit transaction PIN
+                {t('send.enterPin')}
               </label>
               <input
                 type="password"
@@ -980,7 +981,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               onClick={() => setStep('form')}
               className="flex-1 h-12 rounded-[14px] bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 font-semibold text-[15px] transition-colors cursor-pointer disabled:opacity-50"
             >
-              Edit
+              {t('common.edit')}
             </button>
             <button
               type="button"
@@ -988,7 +989,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               onClick={() => void handleConfirmSend()}
               className="flex-[2] h-12 rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] disabled:opacity-60 text-white font-semibold text-[15px] transition-colors cursor-pointer"
             >
-              {isBroadcasting ? 'Broadcasting…' : 'Confirm & Send'}
+              {isBroadcasting ? t('send.broadcasting') : t('send.confirmAndSend')}
             </button>
           </div>
         </div>
@@ -1015,7 +1016,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                     )}
                   </div>
                   <div className="text-[13px] text-[#6B7280] dark:text-slate-400 tabular-nums">
-                    Balance: {formatCryptoAmount(balance, selectedAsset)} {asset.symbol}
+                    {t('common.balance')}: {formatCryptoAmount(balance, selectedAsset)} {asset.symbol}
                   </div>
                 </div>
               </div>
@@ -1075,9 +1076,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="rounded-[18px] bg-[#F0F7FF] dark:bg-[#2393F8]/10 border border-[#2393F8]/20 dark:border-[#2393F8]/25 px-4 py-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[12px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
-                  Personal Bot GRAM Wallet
+                  {t('send.personalBotGram')}
                 </div>
-                <div className="text-[12.5px] font-mono text-[#111827] dark:text-slate-200 truncate">
+                <div className="text-[12.5px] font-mono text-[#111827] dark:text-slate-200 truncate" dir="ltr">
                   {shortBotWalletAddress}
                 </div>
               </div>
@@ -1089,7 +1090,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingBotWallet ? 'animate-spin' : ''}`} />
                 <span className="tabular-nums">
-                  {botWalletBalance !== null ? `${botWalletBalance.toFixed(4)} GRAM` : 'Sync'}
+                  {botWalletBalance !== null ? `${botWalletBalance.toFixed(4)} GRAM` : t('common.sync')}
                 </span>
               </button>
             </div>
@@ -1099,9 +1100,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="rounded-[18px] bg-amber-50/90 dark:bg-amber-500/10 border border-amber-300/40 dark:border-amber-400/25 px-4 py-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[12px] font-medium text-[#D97706] dark:text-amber-400">
-                  Personal Bot BNB Wallet (BEP-20)
+                  {t('send.personalBotBnb')}
                 </div>
-                <div className="text-[12.5px] font-mono text-[#111827] dark:text-slate-200 truncate">
+                <div className="text-[12.5px] font-mono text-[#111827] dark:text-slate-200 truncate" dir="ltr">
                   {shortBotBnbAddress}
                 </div>
               </div>
@@ -1113,7 +1114,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingBotBnb ? 'animate-spin' : ''}`} />
                 <span className="tabular-nums">
-                  {botBnbBalance !== null ? `${botBnbBalance.toFixed(6)} BNB` : 'Sync'}
+                  {botBnbBalance !== null ? `${botBnbBalance.toFixed(6)} BNB` : t('common.sync')}
                 </span>
               </button>
             </div>
@@ -1123,21 +1124,21 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="send-to-address" className="block text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-                To
+                {t('common.to')}
               </label>
               {isBtc && (
                 <span className="text-[11.5px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
-                  SegWit (bc1q...) only
+                  {t('send.segwitOnly')}
                 </span>
               )}
               {isUsdt && (
                 <span className="text-[11.5px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
-                  TON Network (UQ... / EQ...) only
+                  {t('send.tonOnly')}
                 </span>
               )}
               {isBnb && (
                 <span className="text-[11.5px] font-medium text-[#D97706] dark:text-amber-400">
-                  BEP-20 (0x...) only
+                  {t('send.bep20Only')}
                 </span>
               )}
             </div>
@@ -1146,6 +1147,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 ref={addressInputRef}
                 id="send-to-address"
                 type="text"
+                dir="ltr"
                 value={toAddress}
                 onChange={(e) => setToAddress(e.target.value)}
                 placeholder={
@@ -1155,7 +1157,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                     ? 'UQ... or EQ... (TON Network)'
                     : isBnb
                     ? '0x... (BEP-20 address)'
-                    : 'Address'
+                    : t('common.address')
                 }
                 className="flex-1 min-w-0 bg-transparent text-[15px] text-[#111827] dark:text-slate-100 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none font-mono"
               />
@@ -1173,7 +1175,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 onClick={handlePaste}
                 className="h-10 px-3.5 rounded-xl bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-[13px] font-semibold shrink-0 transition-colors cursor-pointer"
               >
-                Paste
+                {t('common.paste')}
               </button>
             </div>
             {btcAddressError || usdtAddressError || bnbAddressError ? (
@@ -1190,13 +1192,14 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           {/* Amount Card */}
           <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
             <label htmlFor="send-amount" className="block text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-              Amount
+              {t('common.amount')}
             </label>
             <div className="mt-1.5 flex items-center justify-between gap-2">
               <input
                 id="send-amount"
                 type="number"
                 inputMode="decimal"
+                dir="ltr"
                 step="any"
                 min="0"
                 value={amountInput}
@@ -1217,7 +1220,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   onClick={handleMax}
                   className="h-8 px-2.5 rounded-lg bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-[12px] font-bold tracking-wide transition-colors cursor-pointer"
                 >
-                  MAX
+                  {t('common.max')}
                 </button>
               </div>
             </div>
@@ -1225,26 +1228,26 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               <span>≈ {formatFiat(usdValue, currency)}</span>
               {isBtc && btcMinAmount > 0 && (
                 <span className="text-[12px] text-[#6B7280] dark:text-slate-400">
-                  Min: $500.00 USD (~{formatCryptoAmount(btcMinAmount, 'btc')} BTC)
+                  {t('send.minBtc', { amount: formatCryptoAmount(btcMinAmount, 'btc') })}
                 </span>
               )}
             </div>
             {isBelowBtcMinimum && (
               <div className="mt-2 text-xs font-medium text-red-600 dark:text-rose-400">
-                Minimum BTC withdrawal is $500 USD (~{formatCryptoAmount(btcMinAmount, 'btc')} BTC).
+                {t('send.belowMinBtc', { amount: formatCryptoAmount(btcMinAmount, 'btc') })}
               </div>
             )}
             {hasInsufficient && (
               <div className="mt-2 text-xs font-medium text-red-600 dark:text-rose-400">
-                Insufficient {asset.symbol} balance (including {effectiveFee} {asset.symbol} fee).
+                {t('send.insufficient', { symbol: asset.symbol, fee: effectiveFee })}
               </div>
             )}
           </div>
 
           {/* Network Fee */}
           <div className="px-1 flex items-center justify-between text-[13.5px] text-[#6B7280] dark:text-slate-400">
-            <span>Network fee</span>
-            <span className="font-medium text-[#111827] dark:text-slate-200 tabular-nums">
+            <span>{t('common.networkFee')}</span>
+            <span className="font-medium text-[#111827] dark:text-slate-200 tabular-nums" dir="ltr">
               ~{effectiveFee} {asset.symbol}
             </span>
           </div>
@@ -1254,11 +1257,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <div className="text-[13px] leading-snug">
                 <div className="font-semibold text-emerald-900 dark:text-emerald-200">
-                  Early access active
+                  {t('send.earlyAccessActive')}
                 </div>
                 <div className="text-emerald-700 dark:text-emerald-300/90 mt-0.5">
-                  USDT withdrawals are unlocked (TON Network only). Submitted withdrawals appear as
-                  Pending in your transaction activity.
+                  {t('send.earlyAccessActiveDesc')}
                 </div>
               </div>
             </div>
@@ -1272,19 +1274,19 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 </div>
                 <div className="min-w-0 text-[13px] leading-snug">
                   <div className="font-semibold text-[#111827] dark:text-slate-100">
-                    USDT Withdrawal Early Access
+                    {t('send.earlyAccessTitle')}
                   </div>
                   <div className="text-[#4B5563] dark:text-slate-300 mt-0.5">
                     {isUsdtOpeningSoon
-                      ? 'You qualified with 15+ referrals. Free withdrawals open soon — or deposit $50.00 in GRAM to your personal GRAM wallet to unlock USDT (TON Network) withdrawals.'
-                      : 'Deposit $50.00 USD in GRAM to your personal GRAM wallet to unlock USDT (TON Network) withdrawals.'}
+                      ? t('send.earlyAccessQualifiedDesc')
+                      : t('send.earlyAccessDefaultDesc')}
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center justify-between gap-2 text-[12px] pt-2 border-t border-[#2393F8]/15 dark:border-[#2393F8]/25">
                 <span className="text-[#4B5563] dark:text-slate-300 tabular-nums">
-                  Required: <strong className="text-[#111827] dark:text-slate-100">$50.00</strong> (~
+                  {t('send.required')} <strong className="text-[#111827] dark:text-slate-100">$50.00</strong> (~
                   {formatCryptoAmount(earlyAccessTotalNeededGram, 'gram')} GRAM)
                 </span>
                 <span
@@ -1296,9 +1298,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 >
                   {botWalletConfigured && botWalletAddress
                     ? botWalletBalance !== null
-                      ? `Wallet: ${botWalletBalance.toFixed(4)} GRAM`
+                      ? `${botWalletBalance.toFixed(4)} GRAM`
                       : shortBotWalletAddress
-                    : 'Open in Telegram'}
+                    : t('send.openInTelegram')}
                 </span>
               </div>
 
@@ -1308,7 +1310,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 className="w-full h-10 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Zap className="w-3.5 h-3.5" />
-                <span>Deposit &amp; Unlock · $50 in GRAM</span>
+                <span>{t('send.depositUnlockBtn')}</span>
               </button>
             </div>
           )}
@@ -1331,12 +1333,12 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             {isUsdtOpeningSoon ? (
               <>
                 <Clock className="w-4 h-4" />
-                <span>Opening soon · Get Early Access</span>
+                <span>{t('send.openingSoonBtn')}</span>
               </>
             ) : isSending ? (
-              'Sending...'
+              t('common.sending')
             ) : (
-              'Continue'
+              t('common.continue')
             )}
           </button>
 
@@ -1366,13 +1368,14 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   </div>
 
                   <h3 className="mt-4 font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
-                    Almost there!
+                    {t('send.almostThere')}
                   </h3>
 
                   <p className="mt-2.5 text-[15px] text-[#6B7280] dark:text-slate-400 leading-relaxed max-w-[320px] mx-auto">
-                    You&apos;re just {remainingFriends}{' '}
-                    {remainingFriends === 1 ? 'friend' : 'friends'} away from withdrawing your bonus
-                    funds. Each invite also earns you +10 USDT!
+                    {t('send.almostThereDesc', {
+                      count: remainingFriends,
+                      word: remainingFriends === 1 ? t('send.friendSingular') : t('send.friendPlural'),
+                    })}
                   </p>
 
                   <div className="mt-6 space-y-2.5">
@@ -1384,7 +1387,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                       }}
                       className="w-full h-[50px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all cursor-pointer"
                     >
-                      Invite friends
+                      {t('common.inviteFriends')}
                     </button>
 
                     <button
@@ -1396,7 +1399,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                       className="w-full h-[46px] rounded-[14px] bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] font-semibold text-[14.5px] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                     >
                       <Zap className="w-4 h-4" />
-                      <span>Unlock Early Access · $50 in GRAM</span>
+                      <span>{t('send.unlockEarlyAccessBtn')}</span>
                     </button>
 
                     <button
@@ -1404,7 +1407,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                       onClick={() => setShowAlmostThereSheet(false)}
                       className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
                     >
-                      Close
+                      {t('common.close')}
                     </button>
                   </div>
                 </motion.div>
@@ -1442,11 +1445,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   </div>
 
                   <h3 className="mt-3 font-display text-[20px] font-bold text-[#111827] dark:text-slate-100 text-center">
-                    USDT Withdrawal Early Access
+                    {t('send.earlyAccessTitle')}
                   </h3>
 
                   <p className="mt-1.5 text-[13.5px] text-[#6B7280] dark:text-slate-400 leading-relaxed text-center max-w-[330px] mx-auto">
-                    Deposit <strong className="text-[#111827] dark:text-slate-100">$50.00 USD</strong> worth of GRAM (plus gas) to your personal GRAM wallet, then tap unlock.
+                    {t('send.earlyAccessDefaultDesc')}
                   </p>
 
                   {botWalletConfigured && botWalletAddress ? (
@@ -1461,19 +1464,19 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                           />
                         </div>
                         <span className="text-[11.5px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
-                          Your personal GRAM deposit address
+                          {t('send.personalGramAddr')}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-2 bg-white dark:bg-[#151B26] rounded-xl px-3 py-2 border border-black/[0.05] dark:border-white/[0.08]">
-                        <span className="flex-1 min-w-0 font-mono text-[11.5px] text-[#111827] dark:text-slate-100 break-all leading-snug">
+                        <span className="flex-1 min-w-0 font-mono text-[11.5px] text-[#111827] dark:text-slate-100 break-all leading-snug" dir="ltr">
                           {botWalletAddress}
                         </span>
                         <button
                           type="button"
                           onClick={() => void handleCopyEarlyAccessAddress()}
                           className="w-8 h-8 rounded-lg bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center shrink-0 cursor-pointer"
-                          aria-label="Copy personal GRAM address"
+                          aria-label={t('common.copy')}
                         >
                           {earlyAccessCopied ? (
                             <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -1485,19 +1488,19 @@ export const SendScreen: React.FC<SendScreenProps> = ({
 
                       <div className="space-y-2 pt-1 text-[13px]">
                         <div className="flex justify-between gap-3">
-                          <span className="text-[#6B7280] dark:text-slate-400">Early access fee</span>
-                          <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
+                          <span className="text-[#6B7280] dark:text-slate-400">{t('send.earlyAccessFee')}</span>
+                          <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
                             $50.00 (~{formatCryptoAmount(earlyAccessGramAmount, 'gram')} GRAM)
                           </span>
                         </div>
                         <div className="flex justify-between gap-3">
-                          <span className="text-[#6B7280] dark:text-slate-400">Gas reserve</span>
-                          <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
+                          <span className="text-[#6B7280] dark:text-slate-400">{t('send.gasReserve')}</span>
+                          <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
                             ~{GRAM_GAS_RESERVE} GRAM
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-3 pt-2 border-t border-black/[0.05] dark:border-white/[0.07]">
-                          <span className="text-[#6B7280] dark:text-slate-400">Your GRAM balance</span>
+                          <span className="text-[#6B7280] dark:text-slate-400">{t('send.yourGramBalance')}</span>
                           <button
                             type="button"
                             disabled={loadingBotWallet}
@@ -1510,7 +1513,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                             <span>
                               {botWalletBalance !== null
                                 ? `${botWalletBalance.toFixed(4)} GRAM`
-                                : 'Refresh'}
+                                : t('common.refresh')}
                             </span>
                           </button>
                         </div>
@@ -1519,28 +1522,26 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                       {hasEnoughBotWalletGram ? (
                         <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/12 border border-emerald-200 dark:border-emerald-500/25 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          <span>Deposit detected! Tap Unlock Early Access below.</span>
+                          <span>{t('send.depositDetected')}</span>
                         </div>
                       ) : (
                         <div className="rounded-xl bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-500/25 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 tabular-nums">
-                          Deposit ~<strong>{earlyAccessShortfallGram.toFixed(4)} GRAM</strong> more
-                          to your personal address above (TON Mainnet) to unlock.
+                          {t('send.depositMoreShortfall', { amount: earlyAccessShortfallGram.toFixed(4) })}
                         </div>
                       )}
                     </div>
                   ) : (
                     <div className="mt-4 rounded-2xl bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-500/25 p-4 text-[13px] text-amber-900 dark:text-amber-200 space-y-1.5">
-                      <div className="font-semibold">Personal GRAM wallet unavailable</div>
+                      <div className="font-semibold">{t('send.walletUnavailable')}</div>
                       <p className="leading-snug text-xs opacity-90">
-                        Open this app inside Telegram to access your personal GRAM deposit address
-                        and unlock USDT withdrawal early access.
+                        {t('send.walletUnavailableDesc')}
                       </p>
                     </div>
                   )}
 
                   {isTonTestnet && (
                     <div className="mt-3 rounded-xl bg-amber-50 dark:bg-amber-500/12 border border-amber-200 dark:border-amber-500/25 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-                      Your connected wallet is on Testnet. Switch to Mainnet before depositing.
+                      {t('send.testnetWarn')}
                     </div>
                   )}
 
@@ -1554,7 +1555,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                     <div className="mt-3 space-y-1.5">
                       <label className="flex items-center gap-1.5 text-xs font-medium text-[#6B7280] dark:text-slate-400">
                         <Lock className="w-3.5 h-3.5" />
-                        4-digit PIN (for in-app balance payment)
+                        {t('send.pinInAppLabel')}
                       </label>
                       <input
                         type="password"
@@ -1588,10 +1589,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                         <Zap className="w-4 h-4" />
                         <span>
                           {isPayingEarlyAccess
-                            ? 'Verifying & Unlocking…'
+                            ? t('send.verifyingUnlocking')
                             : hasEnoughBotWalletGram
-                            ? `Unlock Early Access ($50 in GRAM)`
-                            : 'Check Balance & Unlock'}
+                            ? t('send.unlockEarlyAccessBtn')
+                            : t('send.checkBalanceUnlock')}
                         </span>
                       </button>
                     )}
@@ -1606,10 +1607,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                         <Wallet className="w-4 h-4" />
                         <span>
                           {isDepositingViaTonConnect
-                            ? 'Confirm deposit in wallet…'
+                            ? t('send.confirmDepositWallet')
                             : tonAddress
-                            ? `Deposit ~${earlyAccessDepositGram.toFixed(4)} GRAM via ${shortTonAddress}`
-                            : 'Deposit via Connected Wallet'}
+                            ? `${t('send.depositViaConnected')} (${shortTonAddress})`
+                            : t('send.depositViaConnected')}
                         </span>
                       </button>
                     )}
@@ -1621,7 +1622,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                         onClick={handlePayEarlyAccessInApp}
                         className="w-full h-[44px] rounded-[14px] bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200 dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 font-semibold text-[14px] transition-all cursor-pointer"
                       >
-                        Pay from in-app GRAM balance
+                        {t('send.payInAppGram')}
                       </button>
                     )}
 
@@ -1631,7 +1632,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                       onClick={() => setShowEarlyAccessSheet(false)}
                       className="w-full h-10 rounded-[12px] text-[14.5px] font-medium text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
                     >
-                      Cancel
+                      {t('common.cancel')}
                     </button>
                   </div>
                 </motion.div>

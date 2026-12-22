@@ -26,6 +26,7 @@ import {
 import { CURRENCY_ORDER, CURRENCY_RATES } from '../data/assets';
 import { WalletSettings } from '../types/wallet';
 import { copyTextToClipboard, triggerHaptic } from '../utils/telegram';
+import { getLanguageMeta, SUPPORTED_LANGUAGES, useI18n } from '../i18n';
 
 interface ProfileScreenProps {
   username: string;
@@ -41,7 +42,6 @@ interface ProfileScreenProps {
   onResetWallet: () => void;
 }
 
-const LANGUAGES = ['English', 'Spanish', 'Russian', 'Portuguese'];
 const CURRENCIES = CURRENCY_ORDER;
 
 const ToggleSwitch: React.FC<{
@@ -61,7 +61,7 @@ const ToggleSwitch: React.FC<{
   >
     <span
       className={`pointer-events-none inline-block h-[24px] w-[24px] transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${
-        checked ? 'translate-x-[22px]' : 'translate-x-0'
+        checked ? 'translate-x-[22px] rtl:-translate-x-[22px]' : 'translate-x-0'
       }`}
     />
   </button>
@@ -80,6 +80,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onUpdateProfile,
   onResetWallet,
 }) => {
+  const { t } = useI18n();
   const [showCurrencyMenu, setShowCurrencyMenu] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [showPinModal, setShowPinModal] = useState(false);
@@ -108,7 +109,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }, [isTelegramUser, setTonConnectOptions, telegramBotUsername]);
 
   const activeTheme: 'light' | 'dark' = settings.theme === 'dark' ? 'dark' : 'light';
-  const displayName = username.trim() || 'Telegram User';
+  const activeLangMeta = getLanguageMeta(settings.language);
+  const displayName = username.trim() || t('home.telegramUser');
   const displayHandle = handle.trim()
     ? handle.trim().startsWith('@')
       ? handle.trim()
@@ -155,7 +157,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       ? tonWallet.imageUrl
       : '';
   const connectedChainLabel =
-    tonWallet?.account.chain === '-3' ? 'Testnet' : 'Mainnet';
+    tonWallet?.account.chain === '-3' ? t('profile.testnet') : t('profile.mainnet');
   const shortTonAddress =
     tonAddress && tonAddress.length > 14
       ? `${tonAddress.slice(0, 6)}...${tonAddress.slice(-4)}`
@@ -167,7 +169,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     try {
       await openTonConnectModal();
     } catch {
-      setTonConnectError('Could not open wallet selector. Please try again.');
+      setTonConnectError(t('profile.tonErrOpen'));
     }
   };
 
@@ -177,7 +179,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     try {
       await tonConnectUI.disconnect();
     } catch {
-      setTonConnectError('Failed to disconnect wallet.');
+      setTonConnectError(t('profile.tonErrDisconnect'));
     }
   };
 
@@ -188,7 +190,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       await tonConnectUI.disconnect();
       await openTonConnectModal();
     } catch {
-      setTonConnectError('Could not switch wallet. Please try again.');
+      setTonConnectError(t('profile.tonErrSwitch'));
     }
   };
 
@@ -210,11 +212,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <button
             type="button"
             onClick={handleOpenEditProfile}
-            className="absolute top-4 right-4 h-8 px-2.5 rounded-full bg-[#F3F4F6] dark:bg-white/[0.08] hover:bg-[#E5E7EB] dark:hover:bg-white/[0.14] text-[#4B5563] dark:text-slate-300 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
-            aria-label="Edit profile"
+            className="absolute top-4 end-4 h-8 px-2.5 rounded-full bg-[#F3F4F6] dark:bg-white/[0.08] hover:bg-[#E5E7EB] dark:hover:bg-white/[0.14] text-[#4B5563] dark:text-slate-300 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+            aria-label={t('profile.editProfile')}
           >
             <Pencil className="w-3 h-3" />
-            <span>Edit</span>
+            <span>{t('common.edit')}</span>
           </button>
         )}
 
@@ -241,7 +243,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       {/* 3rd-Party Wallet (TON Connect) */}
       <section className="space-y-2">
         <h3 className="px-1 text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-          3rd-party wallet
+          {t('profile.thirdPartyWallet')}
         </h3>
         <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06] overflow-hidden">
           {tonWallet && tonAddress ? (
@@ -285,7 +287,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   onClick={() => void handleDisconnectTonWallet()}
                   className="h-9 px-3 rounded-xl bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-[12.5px] font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  Disconnect
+                  {t('profile.disconnect')}
                 </button>
               </div>
 
@@ -302,12 +304,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     {copiedTonAddress ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>Copied</span>
+                        <span>{t('common.copied')}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5 text-[#6B7280] dark:text-slate-400" />
-                        <span>Copy</span>
+                        <span>{t('common.copy')}</span>
                       </>
                     )}
                   </button>
@@ -316,7 +318,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     onClick={() => void handleSwitchTonWallet()}
                     className="h-8 px-2.5 rounded-lg bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-[12px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    Switch
+                    {t('profile.switch')}
                   </button>
                 </div>
               </div>
@@ -341,8 +343,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   </div>
                   <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 truncate">
                     {isTonRestored
-                      ? 'Link Tonkeeper, MyTonWallet, or Wallet'
-                      : 'Checking saved connection...'}
+                      ? t('profile.tonConnectSub')
+                      : t('profile.tonChecking')}
                   </div>
                 </div>
               </div>
@@ -353,7 +355,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 disabled={!isTonRestored}
                 className="h-10 px-4 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] disabled:bg-[#E5E7EB] dark:disabled:bg-white/10 disabled:text-[#9CA3AF] dark:disabled:text-slate-500 active:scale-[0.98] text-white text-[13.5px] font-semibold transition-all cursor-pointer shrink-0 whitespace-nowrap"
               >
-                Connect
+                {t('profile.connect')}
               </button>
             </div>
           )}
@@ -368,7 +370,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       {/* Appearance Group (Light / Dark Mode) */}
       <section className="space-y-2">
         <h3 className="px-1 text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-          Appearance
+          {t('profile.appearance')}
         </h3>
         <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -377,17 +379,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[15.5px] font-medium text-[#111827] dark:text-slate-100">
-                Theme
+                {t('profile.theme')}
               </div>
               <div className="text-[12px] text-[#6B7280] dark:text-slate-400">
-                {activeTheme === 'dark' ? 'Dark mode active' : 'Light mode active'}
+                {activeTheme === 'dark' ? t('profile.darkActive') : t('profile.lightActive')}
               </div>
             </div>
           </div>
 
           <div
             role="radiogroup"
-            aria-label="Theme mode"
+            aria-label={t('profile.theme')}
             className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F3F4F6] dark:bg-[#0D121B] border border-black/[0.04] dark:border-white/[0.06] shrink-0"
           >
             <button
@@ -402,7 +404,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               }`}
             >
               <Sun className="w-3.5 h-3.5" />
-              <span>Light</span>
+              <span>{t('profile.light')}</span>
             </button>
             <button
               type="button"
@@ -416,7 +418,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               }`}
             >
               <Moon className="w-3.5 h-3.5" />
-              <span>Dark</span>
+              <span>{t('profile.dark')}</span>
             </button>
           </div>
         </div>
@@ -425,7 +427,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       {/* Wallet Group */}
       <section className="space-y-2">
         <h3 className="px-1 text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-          Wallet
+          {t('profile.wallet')}
         </h3>
         <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06] overflow-hidden">
           <div className="relative">
@@ -442,12 +444,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <DollarSign className="w-4 h-4" />
                 </div>
                 <span className="text-[15.5px] font-medium text-[#111827] dark:text-slate-100">
-                  Currency
+                  {t('profile.currency')}
                 </span>
               </div>
               <div className="flex items-center gap-1 text-[14.5px] text-[#6B7280] dark:text-slate-400">
                 <span>{settings.currency}</span>
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
               </div>
             </button>
             {showCurrencyMenu && (
@@ -485,13 +487,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <Eye className="w-4 h-4" />
               </div>
               <span className="text-[15.5px] font-medium text-[#111827] dark:text-slate-100">
-                Hide balances
+                {t('profile.hideBalances')}
               </span>
             </div>
             <ToggleSwitch
               checked={settings.hideBalances}
               onChange={(val) => onUpdateSettings({ hideBalances: val })}
-              label="Hide balances"
+              label={t('profile.hideBalances')}
             />
           </div>
 
@@ -509,33 +511,37 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   <Globe className="w-4 h-4" />
                 </div>
                 <span className="text-[15.5px] font-medium text-[#111827] dark:text-slate-100">
-                  Language
+                  {t('profile.language')}
                 </span>
               </div>
               <div className="flex items-center gap-1 text-[14.5px] text-[#6B7280] dark:text-slate-400">
-                <span>{settings.language}</span>
-                <ChevronRight className="w-4 h-4" />
+                <span>{activeLangMeta.nativeLabel}</span>
+                <ChevronRight className="w-4 h-4 rtl:rotate-180" />
               </div>
             </button>
             {showLangMenu && (
-              <div className="px-4 pb-3 pt-1 flex flex-wrap gap-2 bg-[#F8FAFC] dark:bg-[#10151F] border-t border-black/[0.04] dark:border-white/[0.06]">
-                {LANGUAGES.map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    onClick={() => {
-                      onUpdateSettings({ language: lang });
-                      setShowLangMenu(false);
-                    }}
-                    className={`px-3 h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                      settings.language === lang
-                        ? 'bg-[#2393F8] text-white'
-                        : 'bg-white dark:bg-[#1B2230] text-[#111827] dark:text-slate-200 border border-black/[0.06] dark:border-white/[0.08]'
-                    }`}
-                  >
-                    {lang}
-                  </button>
-                ))}
+              <div className="px-4 py-3 flex flex-wrap gap-2 bg-[#F8FAFC] dark:bg-[#10151F] border-t border-black/[0.04] dark:border-white/[0.06]">
+                {SUPPORTED_LANGUAGES.map((lang) => {
+                  const isActive = activeLangMeta.id === lang.id;
+                  return (
+                    <button
+                      key={lang.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        onUpdateSettings({ language: lang.id });
+                        setShowLangMenu(false);
+                      }}
+                      className={`px-3 h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[#2393F8] text-white'
+                          : 'bg-white dark:bg-[#1B2230] text-[#111827] dark:text-slate-200 border border-black/[0.06] dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-[#242E42]'
+                      }`}
+                    >
+                      {lang.nativeLabel}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -545,7 +551,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       {/* Security Group */}
       <section className="space-y-2">
         <h3 className="px-1 text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-          Security
+          {t('profile.security')}
         </h3>
         <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06]">
           <div className="px-4 py-3.5 flex items-center justify-between">
@@ -554,13 +560,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <ScanFace className="w-4 h-4" />
               </div>
               <span className="text-[15.5px] font-medium text-[#111827] dark:text-slate-100">
-                Face ID
+                {t('profile.faceId')}
               </span>
             </div>
             <ToggleSwitch
               checked={settings.faceId}
               onChange={(val) => onUpdateSettings({ faceId: val })}
-              label="Face ID"
+              label={t('profile.faceId')}
             />
           </div>
 
@@ -571,11 +577,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </div>
               <div>
                 <div className="text-[15.5px] font-medium text-[#111827] dark:text-slate-100">
-                  Transaction PIN
+                  {t('profile.transactionPin')}
                 </div>
                 {settings.transactionPin && (
                   <div className="text-[12px] text-[#6B7280] dark:text-slate-400">
-                    Active on transfers
+                    {t('profile.activeOnTransfers')}
                   </div>
                 )}
               </div>
@@ -583,7 +589,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <ToggleSwitch
               checked={settings.transactionPin}
               onChange={handleTogglePin}
-              label="Transaction PIN"
+              label={t('profile.transactionPin')}
             />
           </div>
         </div>
@@ -592,7 +598,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       {/* Notifications Group */}
       <section className="space-y-2">
         <h3 className="px-1 text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-          Notifications
+          {t('profile.notifications')}
         </h3>
         <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
           <div className="px-4 py-3.5 flex items-center justify-between">
@@ -601,13 +607,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 <Bell className="w-4 h-4" />
               </div>
               <span className="text-[15.5px] font-medium text-[#111827] dark:text-slate-100">
-                Push notifications
+                {t('profile.pushNotifications')}
               </span>
             </div>
             <ToggleSwitch
               checked={settings.pushNotifications}
               onChange={(val) => onUpdateSettings({ pushNotifications: val })}
-              label="Push notifications"
+              label={t('profile.pushNotifications')}
             />
           </div>
         </div>
@@ -617,7 +623,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       {isTelegramUser && (
         <section className="space-y-2">
           <h3 className="px-1 text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-            Telegram &amp; Referrals
+            {t('profile.telegramReferrals')}
           </h3>
           <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -630,10 +636,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </div>
                 <div className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate">
                   {isTelegramSynced
-                    ? `Live sync via @${telegramBotUsername || 'walletwebapp_bot'} · ${referralCode || ''}`
+                    ? t('profile.liveSync', { bot: telegramBotUsername || 'walletwebapp_bot', code: referralCode || '' })
                     : referralCode
-                    ? `Referral code: ${referralCode}`
-                    : 'Telegram Mini App connected'}
+                    ? t('profile.referralCodeLabel', { code: referralCode })
+                    : t('profile.tgConnected')}
                 </div>
               </div>
             </div>
@@ -645,7 +651,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   : 'bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF]'
               }`}
             >
-              {isTelegramSynced ? 'Connected' : 'Telegram'}
+              {isTelegramSynced ? t('profile.connected') : 'Telegram'}
             </span>
           </div>
         </section>
@@ -659,10 +665,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-[#151B26] hover:bg-slate-50 dark:hover:bg-[#1C2434] border border-black/[0.06] dark:border-white/[0.08] text-[13px] font-medium text-[#6B7280] dark:text-slate-300 hover:text-[#111827] dark:hover:text-white transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          <span>Replay welcome screen</span>
+          <span>{t('profile.replayWelcome')}</span>
         </button>
         <p className="text-[13px] text-[#9CA3AF] dark:text-slate-500">
-          AI Wallet · Telegram Mini App
+          {t('profile.footer')}
         </p>
       </div>
 
@@ -678,7 +684,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-[#111827] dark:text-slate-100">
-                Set 4-digit PIN
+                {t('profile.setPinTitle')}
               </h3>
               <button
                 type="button"
@@ -689,7 +695,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </button>
             </div>
             <p className="text-sm text-[#6B7280] dark:text-slate-400">
-              You will be asked for this PIN before confirming outgoing transfers.
+              {t('profile.setPinDesc')}
             </p>
             <input
               type="text"
@@ -708,7 +714,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               }}
               className="w-full h-11 rounded-xl bg-[#2393F8] disabled:bg-slate-200 dark:disabled:bg-white/10 text-white font-semibold text-sm cursor-pointer"
             >
-              Enable Transaction PIN
+              {t('profile.enablePin')}
             </button>
           </div>
         </div>
@@ -727,13 +733,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-[#111827] dark:text-slate-100">
-                Edit profile
+                {t('profile.editProfile')}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowEditProfile(false)}
                 className="w-8 h-8 rounded-full bg-slate-100 dark:bg-white/[0.08] flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer"
-                aria-label="Close edit profile"
+                aria-label={t('common.close')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -744,7 +750,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 htmlFor="edit-profile-name"
                 className="block text-xs font-medium text-[#6B7280] dark:text-slate-400 mb-1"
               >
-                Name
+                {t('profile.name')}
               </label>
               <input
                 id="edit-profile-name"
@@ -760,9 +766,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 htmlFor="edit-profile-handle"
                 className="block text-xs font-medium text-[#6B7280] dark:text-slate-400 mb-1"
               >
-                Username
+                {t('profile.username')}
               </label>
-              <div className="relative flex items-center">
+              <div className="relative flex items-center" dir="ltr">
                 <span className="absolute left-3.5 text-sm font-medium text-[#6B7280] dark:text-slate-400">
                   @
                 </span>
@@ -783,7 +789,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               disabled={!nameDraft.trim() || !handleDraft.trim()}
               className="w-full h-11 rounded-xl bg-[#2393F8] disabled:bg-slate-200 dark:disabled:bg-white/10 text-white font-semibold text-sm cursor-pointer"
             >
-              Save profile
+              {t('profile.saveProfile')}
             </button>
           </form>
         </div>

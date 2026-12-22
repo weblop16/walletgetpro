@@ -26,6 +26,7 @@ import {
   shareViaTelegramOrBrowser,
   triggerHaptic,
 } from '../utils/telegram';
+import { useI18n } from '../i18n';
 
 interface ReceiveScreenProps {
   initialAssetId: AssetId;
@@ -54,6 +55,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
   showBackButton = true,
   onBack,
 }) => {
+  const { t } = useI18n();
   const [selectedAsset, setSelectedAsset] = useState<AssetId>(initialAssetId);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -190,7 +192,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
         selection?.removeAllRanges();
         selection?.addRange(range);
       }
-      setCopyHint('Tap & hold the address above to copy');
+      setCopyHint(t('receive.tapHoldCopy'));
       copyTimerRef.current = window.setTimeout(() => setCopyHint(''), 3000);
     }
   };
@@ -201,7 +203,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
     const shareText = `${asset.name} (${asset.symbol}) Deposit\nNetwork: ${asset.network}\nAddress: ${displayAddress}\nMinimum deposit: ${asset.minDeposit} ${asset.symbol}`;
     const result = await shareViaTelegramOrBrowser('', shareText);
     if (result === 'copied') {
-      setSharedFeedback('Deposit details copied to clipboard');
+      setSharedFeedback(t('receive.copiedDetails'));
       setTimeout(() => setSharedFeedback(''), 2500);
     }
   };
@@ -215,8 +217,8 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
             onClick={onBack}
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] hover:bg-black/[0.1] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            <span>{t('common.back')}</span>
           </button>
         </div>
       )}
@@ -318,7 +320,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
                 <QRCodeSVG value={displayAddress} size={208} level="M" includeMargin={false} />
               </div>
               <span className="text-[12px] font-medium text-[#D97706] dark:text-amber-400">
-                Personal BNB Deposit Wallet (BEP-20)
+                {t('receive.personalBnbLabel')}
               </span>
             </div>
           ) : (
@@ -328,14 +330,13 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               </div>
               <div className="text-sm font-semibold text-[#111827] dark:text-slate-100">
                 {loadingBnbWallet
-                  ? 'Loading personal BNB wallet…'
+                  ? t('receive.loadingBnb')
                   : bnbWalletConfigured === false
-                  ? 'BNB wallet setup required'
-                  : 'Personal BNB wallet unavailable'}
+                  ? t('receive.bnbSetupReq')
+                  : t('receive.bnbUnavailable')}
               </div>
               <p className="text-xs text-[#6B7280] dark:text-slate-400 leading-relaxed">
-                {bnbWalletError ||
-                  'Open this app inside Telegram to generate your unique BNB (BEP-20) deposit address.'}
+                {bnbWalletError || t('receive.bnbOpenTg')}
               </p>
             </div>
           )
@@ -345,7 +346,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               <QRCodeSVG value={displayAddress} size={208} level="M" includeMargin={false} />
             </div>
             <span className="text-[12px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
-              Personal GRAM Deposit Wallet
+              {t('receive.personalGramLabel')}
             </span>
           </div>
         ) : (
@@ -364,10 +365,10 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div className="text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
             {hasPersonalGramWallet
-              ? 'Your personal GRAM address'
+              ? t('receive.personalGramAddr')
               : hasPersonalBnbWallet
-              ? 'Your personal BNB address (BEP-20)'
-              : 'Address'}
+              ? t('receive.personalBnbAddr')
+              : t('common.address')}
           </div>
           {hasPersonalGramWallet && (
             <button
@@ -380,7 +381,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               <span>
                 {personalGramBalance !== null
                   ? `${personalGramBalance.toFixed(4)} GRAM`
-                  : 'Refresh balance'}
+                  : t('receive.refreshBalance')}
               </span>
             </button>
           )}
@@ -395,7 +396,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
               <span>
                 {personalBnbBalance !== null
                   ? `${personalBnbBalance.toFixed(6)} BNB`
-                  : 'Refresh balance'}
+                  : t('receive.refreshBalance')}
               </span>
             </button>
           )}
@@ -406,14 +407,14 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
             onClick={() => void handleCopyAddress()}
             className="text-[14px] font-mono text-[#111827] dark:text-slate-100 break-all leading-relaxed select-all cursor-pointer"
           >
-            {isBnbUnavailable ? 'Not available yet' : displayAddress}
+            {isBnbUnavailable ? t('receive.notAvailableYet') : displayAddress}
           </div>
           <button
             type="button"
             disabled={!displayAddress}
             onClick={() => void handleCopyAddress()}
             className="w-10 h-10 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            aria-label="Copy wallet address"
+            aria-label={t('common.copy')}
           >
             {copied ? (
               <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
@@ -424,7 +425,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
         </div>
         {copied && (
           <div className="mt-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-            Address copied
+            {t('common.addressCopied')}
           </div>
         )}
         {copyHint && (
@@ -447,11 +448,11 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
       {/* Deposit Info Card */}
       <div className="bg-white dark:bg-[#151B26] rounded-[20px] px-4 py-1 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06]">
         <div className="py-3.5 flex items-center justify-between text-[14px]">
-          <span className="text-[#6B7280] dark:text-slate-400">Network</span>
+          <span className="text-[#6B7280] dark:text-slate-400">{t('common.network')}</span>
           <span className="font-semibold text-[#111827] dark:text-slate-100">{asset.network}</span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14px]">
-          <span className="text-[#6B7280] dark:text-slate-400">Minimum deposit</span>
+          <span className="text-[#6B7280] dark:text-slate-400">{t('receive.minDeposit')}</span>
           <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
             {asset.minDeposit.toFixed(
               selectedAsset === 'btc' ? 4 : selectedAsset === 'eth' || selectedAsset === 'bnb' ? 3 : 2
@@ -460,7 +461,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
           </span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14px]">
-          <span className="text-[#6B7280] dark:text-slate-400">Arrival</span>
+          <span className="text-[#6B7280] dark:text-slate-400">{t('receive.arrival')}</span>
           <span className="font-semibold text-[#111827] dark:text-slate-100">
             {asset.arrivalText}
           </span>
@@ -491,7 +492,7 @@ export const ReceiveScreen: React.FC<ReceiveScreenProps> = ({
         className="w-full h-[52px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
       >
         <Share2 className="w-4 h-4" />
-        <span>Share deposit details</span>
+        <span>{t('receive.shareDetails')}</span>
       </button>
     </div>
   );

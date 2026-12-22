@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, Clock, Copy, ExternalLink, Gift, Users, X } 
 import { ASSETS, formatCryptoAmount, formatFiat } from '../data/assets';
 import { AssetConfig, AssetId, CurrencyCode, WalletTransaction } from '../types/wallet';
 import { copyTextToClipboard, triggerHaptic } from '../utils/telegram';
+import { useI18n } from '../i18n';
 
 interface ActivityListProps {
   transactions: WalletTransaction[];
@@ -17,6 +18,7 @@ export const ActivityList: React.FC<ActivityListProps> = ({
   currency,
   hideBalances,
 }) => {
+  const { t, locale } = useI18n();
   const [selectedTx, setSelectedTx] = useState<WalletTransaction | null>(null);
   const [copiedHash, setCopiedHash] = useState(false);
   const visibleTransactions = [...transactions].sort((a, b) => b.timestamp - a.timestamp);
@@ -33,25 +35,25 @@ export const ActivityList: React.FC<ActivityListProps> = ({
   return (
     <div className="space-y-2.5 pb-24">
       <h2 className="px-1 text-[14.5px] font-medium text-[#6B7280] dark:text-slate-400">
-        Activity
+        {t('activity.title')}
       </h2>
 
       <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06] overflow-hidden">
         {visibleTransactions.length === 0 ? (
           <div className="py-10 px-4 text-center text-sm text-[#6B7280] dark:text-slate-400">
-            No wallet activity yet.
+            {t('activity.empty')}
           </div>
         ) : (
           visibleTransactions.map((tx) => {
             const isCredit = tx.type !== 'send';
             const asset = assetsMap[tx.assetId];
             const d = new Date(tx.timestamp);
-            const timeStr = d.toLocaleTimeString('en-US', {
+            const timeStr = d.toLocaleTimeString(locale, {
               hour: '2-digit',
               minute: '2-digit',
               hour12: false,
             });
-            const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+            const dateStr = d.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
 
             return (
               <button
@@ -94,7 +96,7 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                         <>
                           {' · '}
                           <span className="font-semibold text-amber-600 dark:text-amber-400">
-                            Pending
+                            {t('common.pending')}
                           </span>
                         </>
                       )}
@@ -160,7 +162,7 @@ export const ActivityList: React.FC<ActivityListProps> = ({
 
             <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#10151F] p-4 space-y-2.5 text-sm border border-black/[0.04] dark:border-white/[0.06]">
               <div className="flex justify-between">
-                <span className="text-[#6B7280] dark:text-slate-400">Status</span>
+                <span className="text-[#6B7280] dark:text-slate-400">{t('common.status')}</span>
                 <span
                   className={`font-semibold ${
                     selectedTx.status === 'Pending'
@@ -168,11 +170,15 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                       : 'text-emerald-600 dark:text-emerald-400'
                   }`}
                 >
-                  {selectedTx.status}
+                  {selectedTx.status === 'Pending'
+                    ? t('common.pending')
+                    : selectedTx.status === 'Confirmed'
+                    ? t('common.confirmed')
+                    : selectedTx.status}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#6B7280] dark:text-slate-400">Network</span>
+                <span className="text-[#6B7280] dark:text-slate-400">{t('common.network')}</span>
                 <span className="font-medium text-[#111827] dark:text-slate-100">
                   {selectedTx.assetId === 'usdt'
                     ? 'USDT (TON Network)'
@@ -183,11 +189,11 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                 <div className="flex justify-between gap-4">
                   <span className="text-[#6B7280] dark:text-slate-400">
                     {selectedTx.type === 'referral'
-                      ? 'Referral'
+                      ? t('common.referral')
                       : selectedTx.id.startsWith('tx_gram_dep_') ||
                         selectedTx.id.startsWith('tx_bnb_dep_')
-                      ? 'From'
-                      : 'Address'}
+                      ? t('common.from')
+                      : t('common.address')}
                   </span>
                   <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[200px]">
                     {selectedTx.address}
@@ -196,14 +202,14 @@ export const ActivityList: React.FC<ActivityListProps> = ({
               )}
               {selectedTx.fee !== undefined && (
                 <div className="flex justify-between">
-                  <span className="text-[#6B7280] dark:text-slate-400">Fee</span>
+                  <span className="text-[#6B7280] dark:text-slate-400">{t('common.fee')}</span>
                   <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums">
                     {selectedTx.fee} {assetsMap[selectedTx.assetId].symbol}
                   </span>
                 </div>
               )}
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[#6B7280] dark:text-slate-400">Hash</span>
+                <span className="text-[#6B7280] dark:text-slate-400">{t('common.hash')}</span>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="font-mono text-xs text-[#111827] dark:text-slate-100 truncate max-w-[175px]">
                     {selectedTx.txHash}
@@ -229,8 +235,8 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                 <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                 <span>
                   {selectedTx.assetId === 'usdt'
-                    ? 'Your USDT withdrawal is pending processing on the TON Network.'
-                    : 'This transaction is currently pending confirmation.'}
+                    ? t('activity.pendingUsdtNote')
+                    : t('activity.pendingGenericNote')}
                 </span>
               </div>
             )}
@@ -244,7 +250,7 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                   className="w-full h-11 rounded-2xl bg-[#EBF5FF] dark:bg-[#2393F8]/15 hover:bg-[#DBEAFE] dark:hover:bg-[#2393F8]/25 text-[#2393F8] dark:text-[#60B4FF] text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <ExternalLink className="w-4 h-4" />
-                  <span>View on Tonviewer</span>
+                  <span>{t('common.viewOnTonviewer')}</span>
                 </a>
               )}
 
@@ -258,7 +264,7 @@ export const ActivityList: React.FC<ActivityListProps> = ({
                   className="w-full h-11 rounded-2xl bg-amber-50 dark:bg-amber-500/15 hover:bg-amber-100 dark:hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <ExternalLink className="w-4 h-4" />
-                  <span>View on BscScan</span>
+                  <span>{t('common.viewOnBscScan')}</span>
                 </a>
               )}
           </div>

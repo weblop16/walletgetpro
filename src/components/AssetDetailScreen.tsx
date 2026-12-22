@@ -12,6 +12,7 @@ import {
 import { fetchLiveAssetChart, LiveChartData } from '../services/marketDataService';
 import { AssetIcon } from './AssetIcons';
 import { AssetChart } from './AssetChart';
+import { useI18n } from '../i18n';
 
 interface AssetDetailScreenProps {
   assetId: AssetId;
@@ -40,6 +41,7 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
   onReceive,
   onChartLoaded,
 }) => {
+  const { t, locale } = useI18n();
   const asset = assetConfig || ASSETS[assetId];
   const [timeframe, setTimeframe] = useState<ChartTimeframe>('7D');
   const [hoveredPoint, setHoveredPoint] = useState<PricePoint | null>(null);
@@ -103,8 +105,8 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
             onClick={onBack}
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            <span>{t('common.back')}</span>
           </button>
         </div>
       )}
@@ -147,7 +149,7 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
 
       {/* Balance & Actions Card */}
       <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 sm:p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
-        <div className="text-[13px] font-medium text-[#6B7280] dark:text-slate-400">Your balance</div>
+        <div className="text-[13px] font-medium text-[#6B7280] dark:text-slate-400">{t('asset.yourBalance')}</div>
         <div className="mt-1 text-[26px] font-bold text-[#111827] dark:text-slate-100 tabular-nums leading-tight">
           {hideBalances ? '••••' : `${formatCryptoAmount(balance, assetId)} ${asset.symbol}`}
         </div>
@@ -162,7 +164,7 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
             className="h-12 rounded-[14px] bg-[#F1F3F5] hover:bg-[#E5E8EC] dark:bg-[#1E2636] dark:hover:bg-[#263044] active:scale-[0.98] text-[#111827] dark:text-slate-100 text-[15px] font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
           >
             <ArrowUp className="w-4 h-4 text-[#2393F8]" />
-            <span>Send</span>
+            <span>{t('common.send')}</span>
           </button>
           <button
             type="button"
@@ -170,7 +172,7 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
             className="h-12 rounded-[14px] bg-[#F1F3F5] hover:bg-[#E5E8EC] dark:bg-[#1E2636] dark:hover:bg-[#263044] active:scale-[0.98] text-[#111827] dark:text-slate-100 text-[15px] font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
           >
             <ArrowDown className="w-4 h-4 text-[#2393F8]" />
-            <span>Receive</span>
+            <span>{t('common.receive')}</span>
           </button>
         </div>
       </section>
@@ -178,23 +180,23 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
       {/* Asset Specs Card */}
       <section className="bg-white dark:bg-[#151B26] rounded-[20px] px-4 sm:px-5 py-1 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06]">
         <div className="py-3.5 flex items-center justify-between text-[14.5px]">
-          <span className="text-[#6B7280] dark:text-slate-400">Price</span>
+          <span className="text-[#6B7280] dark:text-slate-400">{t('asset.price')}</span>
           <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
             {formatAssetPrice(asset.priceUsd, currency)}
           </span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14.5px]">
-          <span className="text-[#6B7280] dark:text-slate-400">Network</span>
+          <span className="text-[#6B7280] dark:text-slate-400">{t('common.network')}</span>
           <span className="font-semibold text-[#111827] dark:text-slate-100">{asset.network}</span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14.5px]">
-          <span className="text-[#6B7280] dark:text-slate-400">24h high</span>
+          <span className="text-[#6B7280] dark:text-slate-400">{t('asset.high24h')}</span>
           <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
             {formatAssetPrice(asset.high24h, currency)}
           </span>
         </div>
         <div className="py-3.5 flex items-center justify-between text-[14.5px]">
-          <span className="text-[#6B7280] dark:text-slate-400">24h low</span>
+          <span className="text-[#6B7280] dark:text-slate-400">{t('asset.low24h')}</span>
           <span className="font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
             {formatAssetPrice(asset.low24h, currency)}
           </span>
@@ -203,23 +205,23 @@ export const AssetDetailScreen: React.FC<AssetDetailScreenProps> = ({
 
       {/* Recent Activity */}
       <section className="space-y-2.5">
-        <h3 className="px-1 text-[14px] font-semibold text-[#6B7280] dark:text-slate-400">Recent activity</h3>
+        <h3 className="px-1 text-[14px] font-semibold text-[#6B7280] dark:text-slate-400">{t('asset.recentActivity')}</h3>
         <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] overflow-hidden">
           {assetTxs.length === 0 ? (
             <div className="py-8 px-4 text-center text-sm text-[#6B7280] dark:text-slate-400">
-              No {asset.symbol} transactions yet. Use Send or Receive above.
+              {t('asset.noTx', { symbol: asset.symbol })}
             </div>
           ) : (
             <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
               {assetTxs.map((tx) => {
                 const isCredit = tx.type !== 'send';
                 const date = new Date(tx.timestamp);
-                const timeStr = date.toLocaleTimeString('en-US', {
+                const timeStr = date.toLocaleTimeString(locale, {
                   hour: '2-digit',
                   minute: '2-digit',
                   hour12: false,
                 });
-                const dayStr = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                const dayStr = date.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
                 return (
                   <div key={tx.id} className="px-4 py-3.5 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">

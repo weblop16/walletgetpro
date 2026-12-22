@@ -25,6 +25,7 @@ import {
 } from '../utils/telegram';
 import { PlatinumWavePattern, SilverWavePattern } from './SilverWavePattern';
 import { ChristmasGiftArtwork, ChristmasLiveBackground } from './ChristmasLiveBackground';
+import { useI18n } from '../i18n';
 
 interface EarnScreenProps {
   invitedFriends: InvitedFriend[];
@@ -83,6 +84,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   onVerifyChannelTask,
   onRefreshInvites,
 }) => {
+  const { t, locale } = useI18n();
   const [copied, setCopied] = useState(false);
   const [sharedNotice, setSharedNotice] = useState('');
   const [manualCode, setManualCode] = useState(pendingReferralCode || '');
@@ -118,7 +120,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       })
     : '';
 
-  const shareMessage = 'Join me on Gram Wallet inside Telegram and we both get 10 USDT!';
+  const shareMessage = t('earn.shareMessage');
   const telegramShareHref = inviteLink ? buildTelegramShareUrl(inviteLink, shareMessage) : '';
 
   const maxFriends = 15;
@@ -138,7 +140,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
 
     if (ok) {
       setCopied(true);
-      setSharedNotice('Referral link copied to clipboard');
+      setSharedNotice(t('earn.linkCopied'));
       copyTimerRef.current = window.setTimeout(() => {
         setCopied(false);
         setSharedNotice('');
@@ -151,7 +153,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         selection?.removeAllRanges();
         selection?.addRange(range);
       }
-      setSharedNotice('Tap & hold the referral link above to copy');
+      setSharedNotice(t('earn.tapHoldLink'));
       copyTimerRef.current = window.setTimeout(() => setSharedNotice(''), 3000);
     }
   };
@@ -161,7 +163,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
     triggerHaptic('medium');
     const result = await shareViaTelegramOrBrowser(inviteLink, shareMessage);
     if (result === 'copied') {
-      setSharedNotice('Invite link copied — send it to your friends on Telegram!');
+      setSharedNotice(t('earn.inviteCopiedToast'));
       setTimeout(() => setSharedNotice(''), 2500);
     }
   };
@@ -244,8 +246,8 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
             onClick={onBack}
             className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-full bg-black/[0.06] hover:bg-black/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            <span>{t('common.back')}</span>
           </button>
         </div>
       )}
@@ -256,7 +258,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         <PlatinumWavePattern />
 
         <div className="relative flex items-center justify-between">
-          <span className="text-[14px] text-white/90 dark:text-slate-300/85 font-medium drop-shadow-[0_1px_4px_rgba(30,20,56,0.22)]">Telegram referral program</span>
+          <span className="text-[14px] text-white/90 dark:text-slate-300/85 font-medium drop-shadow-[0_1px_4px_rgba(30,20,56,0.22)]">{t('earn.heroTitle')}</span>
           <Users className="w-5 h-5 text-white/90 dark:text-slate-300/80" />
         </div>
 
@@ -264,7 +266,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           +10 USDT
         </div>
         <div className="relative mt-1.5 text-[14.5px] text-white/90 dark:text-slate-300/90 drop-shadow-[0_1px_3px_rgba(30,20,56,0.18)]">
-          for every friend who opens your Telegram link
+          {t('earn.heroSub')}
         </div>
 
         <div className="relative mt-4 h-1.5 w-full rounded-full bg-white/25 dark:bg-white/15 overflow-hidden">
@@ -277,11 +279,11 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         <div className="relative mt-2 flex items-center justify-between gap-2 text-[13px] text-white/90 dark:text-slate-300/85 tabular-nums drop-shadow-[0_1px_3px_rgba(30,20,56,0.18)]">
           <span>
             {totalInvited >= maxFriends
-              ? `${totalInvited} friends (${count}/${maxFriends} qualified)`
-              : `${count} of ${maxFriends} friends`}
+              ? t('earn.friendsQualified', { total: totalInvited, count, max: maxFriends })
+              : t('earn.friendsProgress', { count, max: maxFriends })}
           </span>
-          <span className="text-right">
-            {totalInvited >= maxFriends ? 'Keep inviting · +10 USDT each' : `+${remainingUsdt} USDT to go`}
+          <span className="text-end">
+            {totalInvited >= maxFriends ? t('earn.keepInviting') : t('earn.usdtToGo', { amount: remainingUsdt })}
           </span>
         </div>
       </section>
@@ -291,10 +293,10 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         <section className="rounded-[18px] bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/25 px-4 py-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[13.5px] font-semibold text-emerald-900 dark:text-emerald-200 truncate">
-              Connected to Telegram · {telegramHandle || `@id${telegramId}`}
+              {t('earn.connectedToTg', { handle: telegramHandle || `@id${telegramId}` })}
             </div>
             <div className="text-[12px] text-emerald-700 dark:text-emerald-300/90 truncate">
-              @{telegramBotUsername} live referral rewards &amp; history sync active
+              {t('earn.liveRefSync', { bot: telegramBotUsername })}
             </div>
           </div>
           <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -306,7 +308,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         <button
           type="button"
           onClick={onOpenRaffle}
-          className="relative w-full overflow-hidden text-left bg-[#F4F8FF] text-[#0F172A] rounded-[20px] p-3.5 shadow-[0_8px_22px_rgba(0,102,255,0.13)] border border-[#0066FF]/20 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
+          className="relative w-full overflow-hidden text-start bg-[#F4F8FF] text-[#0F172A] rounded-[20px] p-3.5 shadow-[0_8px_22px_rgba(0,102,255,0.13)] border border-[#0066FF]/20 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
         >
           <ChristmasLiveBackground variant="banner" />
           <div className="relative flex items-center gap-3 min-w-0">
@@ -315,14 +317,14 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[15px] font-bold text-[#0052CC] truncate">
-                Christmas Raffle · 1 BTC Giveaway
+                {t('home.raffleBannerTitle')}
               </div>
               <div className="text-[12.5px] font-medium text-[#475569] truncate tabular-nums">
-                1 ticket per 5 GRAM held · 100 winners · Dec 25
+                {t('home.raffleBannerSub')}
               </div>
             </div>
           </div>
-          <ChevronRight className="relative w-4 h-4 text-[#0066FF] shrink-0" />
+          <ChevronRight className="relative w-4 h-4 text-[#0066FF] shrink-0 rtl:rotate-180" />
         </button>
       )}
 
@@ -331,7 +333,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         <button
           type="button"
           onClick={onOpenLeaderboard}
-          className="w-full text-left bg-white dark:bg-[#151B26] hover:bg-[#F8FAFC] dark:hover:bg-[#1A2130] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] flex items-center justify-between gap-3 transition-colors cursor-pointer"
+          className="w-full text-start bg-white dark:bg-[#151B26] hover:bg-[#F8FAFC] dark:hover:bg-[#1A2130] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] flex items-center justify-between gap-3 transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-full bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
@@ -339,17 +341,17 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[15px] font-semibold text-[#111827] dark:text-slate-100 truncate">
-                Weekly leaderboard
+                {t('earn.weeklyLeaderboard')}
               </div>
               <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 truncate tabular-nums">
-                ${poolUsd.toLocaleString('en-US')} in BTC (~{poolBtcEstimate.toFixed(4)} BTC) ·{' '}
+                {t('lb.inBtc', { usd: poolUsd.toLocaleString(locale), btc: poolBtcEstimate.toFixed(4) })} ·{' '}
                 {leaderboard?.myRank
-                  ? `Your rank #${leaderboard.myRank}`
-                  : 'Resets Monday 00:00 UTC'}
+                  ? t('earn.yourRank', { rank: leaderboard.myRank })
+                  : t('earn.resetsMonday')}
               </div>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-[#9CA3AF] dark:text-slate-500 shrink-0" />
+          <ChevronRight className="w-4 h-4 text-[#9CA3AF] dark:text-slate-500 shrink-0 rtl:rotate-180" />
         </button>
       )}
 
@@ -372,16 +374,16 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[15px] font-semibold text-[#111827] dark:text-slate-100">
-                {channelTaskClaimed ? 'Telegram channel' : 'Join Telegram channel'}
+                {channelTaskClaimed ? t('earn.tgChannel') : t('earn.joinChannel')}
               </div>
               <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5 leading-relaxed">
                 {channelTaskClaimed
                   ? cleanChannelUsername
-                    ? `10 USDT claimed · Stay updated in @${cleanChannelUsername}.`
-                    : '10 USDT claimed · Stay updated in our Telegram channel.'
+                    ? t('earn.channelClaimedDesc', { channel: cleanChannelUsername })
+                    : t('earn.channelClaimedDescNoUser')
                   : cleanChannelUsername
-                    ? `Join @${cleanChannelUsername} and verify membership to receive 10 USDT in your wallet.`
-                    : 'Join our official Telegram channel and verify membership to receive 10 USDT.'}
+                    ? t('earn.joinChannelDesc', { channel: cleanChannelUsername })
+                    : t('earn.joinChannelDescNoUser')}
               </div>
             </div>
           </div>
@@ -392,7 +394,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                 : 'text-[#2393F8] dark:text-[#60B4FF]'
             }`}
           >
-            {channelTaskClaimed ? 'Claimed · +10 USDT' : '+10.00 USDT'}
+            {channelTaskClaimed ? t('earn.claimed10') : '+10.00 USDT'}
           </span>
         </div>
 
@@ -406,13 +408,13 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
               className="w-full min-h-[44px] px-4 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap"
             >
               <SendIcon className="w-4 h-4 shrink-0" />
-              <span>{cleanChannelUsername ? `Join @${cleanChannelUsername}` : 'Join Telegram Channel'}</span>
+              <span>{cleanChannelUsername ? `@${cleanChannelUsername}` : t('earn.joinChannelBtn')}</span>
               <ExternalLink className="w-3.5 h-3.5 opacity-85 shrink-0" />
             </a>
           ) : (
             <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 px-3.5 py-2.5 text-[12.5px] font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
               <Check className="w-4 h-4 shrink-0" />
-              <span>10 USDT channel reward credited</span>
+              <span>{t('earn.channelCredited')}</span>
             </div>
           )
         ) : (
@@ -426,7 +428,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                   onClick={handleOpenChannel}
                   className="min-h-[44px] px-4 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                 >
-                  <span>Join Channel</span>
+                  <span>{t('earn.joinChannelBtn')}</span>
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                 </a>
                 <button
@@ -439,7 +441,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                       : 'bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] dark:bg-[#2393F8]/15 dark:hover:bg-[#2393F8]/25 dark:text-[#60B4FF]'
                   }`}
                 >
-                  <span>{isVerifyingChannel ? 'Checking...' : 'Verify & Claim'}</span>
+                  <span>{isVerifyingChannel ? t('common.checking') : t('earn.verifyClaimBtn')}</span>
                 </button>
               </div>
             ) : (
@@ -473,21 +475,22 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[13.5px] font-semibold text-[#111827] dark:text-slate-100">
-            Your referral link
+            {t('earn.yourReferralLink')}
           </span>
-          <span className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate">
+          <span className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate" dir="ltr">
             @{telegramBotUsername}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 min-h-[48px] pl-3.5 pr-1.5 py-1.5 rounded-xl bg-[#F4F6F9] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.08]">
+        <div className="flex items-center gap-2 min-h-[48px] ps-3.5 pe-1.5 py-1.5 rounded-xl bg-[#F4F6F9] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.08]">
           <div
             ref={linkTextRef}
             onClick={() => void handleCopy()}
             title={inviteLink}
+            dir="ltr"
             className="flex-1 min-w-0 truncate text-[13px] font-mono text-[#111827] dark:text-slate-100 cursor-pointer select-all"
           >
-            {displayInviteLink || 'Generating invite link...'}
+            {displayInviteLink || t('earn.generatingLink')}
           </div>
           <button
             type="button"
@@ -498,17 +501,17 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                 ? 'bg-emerald-600 text-white'
                 : 'bg-[#2393F8] hover:bg-[#1B84E3] text-white'
             }`}
-            aria-label="Copy invite link"
+            aria-label={t('earn.copyLink')}
           >
             {copied ? (
               <>
                 <Check className="w-3.5 h-3.5 shrink-0" />
-                <span>Copied</span>
+                <span>{t('common.copied')}</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5 shrink-0" />
-                <span>Copy</span>
+                <span>{t('common.copy')}</span>
               </>
             )}
           </button>
@@ -516,12 +519,12 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
 
         <div className="flex items-center justify-between gap-2 text-[12px] text-[#6B7280] dark:text-slate-400">
           <span className="truncate">
-            Invite code <span aria-hidden="true">·</span>{' '}
-            <span className="font-mono text-[#111827] dark:text-slate-200">{effectiveCode || '—'}</span>
+            {t('earn.inviteCode')} <span aria-hidden="true">·</span>{' '}
+            <span className="font-mono text-[#111827] dark:text-slate-200" dir="ltr">{effectiveCode || '—'}</span>
           </span>
           {copied && (
             <span className="font-medium text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0">
-              Ready to share
+              {t('earn.readyToShare')}
             </span>
           )}
         </div>
@@ -532,12 +535,13 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
           <form onSubmit={handleManualClaim} className="space-y-2.5">
             <label htmlFor="manual-ref-code" className="block text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
-              Have a friend&apos;s Telegram referral code?
+              {t('earn.haveFriendCode')}
             </label>
             <div className="flex gap-2">
               <input
                 id="manual-ref-code"
                 type="text"
+                dir="ltr"
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value)}
                 placeholder="ref_tg_..."
@@ -548,7 +552,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                 disabled={!manualCode.trim() || isClaiming}
                 className="h-10 px-4 rounded-xl bg-[#EBF5FF] hover:bg-[#DBEAFE] dark:bg-[#2393F8]/15 dark:hover:bg-[#2393F8]/25 disabled:opacity-50 text-[#2393F8] dark:text-[#60B4FF] text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
-                {isClaiming ? 'Claiming...' : 'Claim +10 USDT'}
+                {isClaiming ? t('earn.claiming') : t('home.claim10Usdt')}
               </button>
             </div>
             {claimStatus && (
@@ -561,7 +565,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       ) : (
         <div className="px-1 flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
           <Sparkles className="w-3.5 h-3.5" />
-          <span>Joined with invite code {referredByCode} (+10 USDT claimed)</span>
+          <span>{t('earn.joinedWithCode', { code: referredByCode })}</span>
         </div>
       )}
 
@@ -569,7 +573,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
       <section className="space-y-2">
         <div className="px-1 flex items-center justify-between">
           <h3 className="text-[14px] font-semibold text-[#6B7280] dark:text-slate-400 tabular-nums">
-            Your invites · {invitedFriends.length}
+            {t('earn.yourInvites', { count: invitedFriends.length })}
           </h3>
           {onRefreshInvites && isInsideTelegram && (
             <button
@@ -587,7 +591,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
               className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#2393F8] hover:text-[#1B84E3] disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingInvites ? 'animate-spin' : ''}`} />
-              <span>{isRefreshingInvites ? 'Checking...' : 'Refresh'}</span>
+              <span>{isRefreshingInvites ? t('common.checking') : t('common.refresh')}</span>
             </button>
           )}
         </div>
@@ -595,7 +599,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] overflow-hidden">
           {invitedFriends.length === 0 ? (
             <div className="py-6 px-4 text-center text-[14.5px] text-[#9CA3AF] dark:text-slate-500">
-              No invites yet — share your Telegram link!
+              {t('earn.noInvitesYet')}
             </div>
           ) : (
             <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
@@ -607,7 +611,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                     </div>
                     <div>
                       <div className="text-[14.5px] font-semibold text-[#111827] dark:text-slate-100">{friend.name}</div>
-                      <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400">{friend.username}</div>
+                      <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400" dir="ltr">{friend.username}</div>
                     </div>
                   </div>
                   <div className="text-[14.5px] font-semibold text-[#16A34A] dark:text-emerald-400 tabular-nums">
@@ -622,14 +626,14 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
 
       {/* How it works */}
       <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
-        <h3 className="text-[14px] font-semibold text-[#6B7280] dark:text-slate-400 mb-3.5">How it works</h3>
+        <h3 className="text-[14px] font-semibold text-[#6B7280] dark:text-slate-400 mb-3.5">{t('earn.howItWorks')}</h3>
         <div className="space-y-3.5">
           {[
-            'Send your Mini App invite link to a friend',
-            `Friend opens the Mini App & @${telegramBotUsername} starts automatically`,
-            'Both wallets receive +10 USDT and a bot notification',
+            t('earn.step1'),
+            t('earn.step2', { bot: telegramBotUsername }),
+            t('earn.step3'),
           ].map((stepText, idx) => (
-            <div key={stepText} className="flex items-center gap-3">
+            <div key={idx} className="flex items-center gap-3">
               <span className="w-7 h-7 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF] text-[13px] font-bold flex items-center justify-center shrink-0">
                 {idx + 1}
               </span>
@@ -650,7 +654,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           className="w-full h-[52px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all cursor-pointer shadow-sm inline-flex items-center justify-center gap-2"
         >
           <SendIcon className="w-4 h-4" />
-          <span>Invite friends on Telegram</span>
+          <span>{t('earn.inviteFriendsTg')}</span>
         </button>
       ) : (
         <div className="grid grid-cols-2 gap-2.5">
@@ -661,7 +665,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
             className="h-[52px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[15px] transition-all shadow-sm inline-flex items-center justify-center gap-2"
           >
             <SendIcon className="w-4 h-4" />
-            <span>Send in Telegram</span>
+            <span>{t('earn.sendInTg')}</span>
           </a>
           <button
             type="button"
@@ -669,7 +673,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
             className="h-[52px] rounded-[14px] bg-white hover:bg-slate-50 dark:bg-[#151B26] dark:hover:bg-[#1C2434] border border-black/[0.08] dark:border-white/[0.08] text-[#111827] dark:text-slate-100 font-semibold text-[15px] transition-all cursor-pointer inline-flex items-center justify-center gap-2"
           >
             {copied ? <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-4 h-4" />}
-            <span>{copied ? 'Copied' : 'Copy link'}</span>
+            <span>{copied ? t('common.copied') : t('earn.copyLink')}</span>
           </button>
         </div>
       )}

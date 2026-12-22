@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, Gift } from 'lucide-react';
 import { WalletNotification } from '../types/wallet';
+import { useI18n } from '../i18n';
 
 interface NotificationsScreenProps {
   notifications: WalletNotification[];
@@ -8,21 +9,12 @@ interface NotificationsScreenProps {
   onBack: () => void;
 }
 
-function formatRelativeTime(timestamp: number): string {
-  const diffSec = Math.max(1, Math.floor((Date.now() - timestamp) / 1000));
-  if (diffSec < 60) return 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
 export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
   notifications,
   showBackButton = true,
   onBack,
 }) => {
+  const { t, formatRelative } = useI18n();
   return (
     <div className="space-y-4 pb-8">
       {showBackButton && (
@@ -32,20 +24,20 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
             onClick={onBack}
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] hover:bg-black/[0.1] dark:hover:bg-white/[0.14] text-[#111827] dark:text-slate-100 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back</span>
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            <span>{t('common.back')}</span>
           </button>
         </div>
       )}
 
       <div className="px-1 text-[14px] font-semibold text-[#6B7280] dark:text-slate-400">
-        Today
+        {t('common.todayTitle')}
       </div>
 
       <div className="bg-white dark:bg-[#151B26] rounded-[20px] shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] divide-y divide-black/[0.05] dark:divide-white/[0.06] overflow-hidden">
         {notifications.length === 0 ? (
           <div className="py-10 px-4 text-center text-sm text-[#6B7280] dark:text-slate-400">
-            No notifications yet.
+            {t('notifications.empty')}
           </div>
         ) : (
           notifications.map((item) => {
@@ -67,7 +59,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({
                       {item.title}
                     </div>
                     <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400">
-                      {formatRelativeTime(item.timestamp)}
+                      {formatRelative(item.timestamp)}
                     </div>
                   </div>
                 </div>

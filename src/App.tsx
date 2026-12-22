@@ -101,6 +101,13 @@ import {
   WeeklyLeaderboardSummary,
 } from './services/telegramReferralService';
 import {
+  getLanguageMeta,
+  I18nProvider,
+  translate,
+  TranslationKey,
+  TranslationVars,
+} from './i18n';
+import {
   applyTelegramThemeColors,
   buildTelegramReferralCode,
   clearPendingInviteProof,
@@ -122,6 +129,7 @@ import {
   loadTelegramCloudWallet,
   loadTelegramSyncStateToken,
   lockFirstReferralClick,
+  doesTelegramUserAllowWriteToPm,
   requestTelegramWriteAccess,
   saveAuthoritativeReferralLock,
   saveTelegramCloudWallet,
@@ -1217,7 +1225,11 @@ export default function App() {
             !(isInvitee && res.inviteeNotified)) ||
             ((Boolean(res.newlyClaimed) || Boolean(syncedProfile.referredByCode)) &&
               !res.inviteeNotified));
-        if (needsBotDelivery && !writeAccessPromptedRef.current) {
+        if (
+          needsBotDelivery &&
+          !writeAccessPromptedRef.current &&
+          !doesTelegramUserAllowWriteToPm()
+        ) {
           writeAccessPromptedRef.current = true;
           void requestTelegramWriteAccess().then((allowed) => {
             if (allowed && !cancelled) {
@@ -2863,37 +2875,45 @@ export default function App() {
     setWallet((prev) => ({ ...prev, welcomeSheetDismissed: true }));
   };
 
+  const appLocale = getLanguageMeta(wallet.settings.language).locale;
+  const t = (key: TranslationKey, vars?: TranslationVars) =>
+    translate(wallet.settings.language, key, vars);
+
   if (subView.type === 'admin' && !wallet.hasWallet) {
     return (
-      <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#F3F4F6] dark:bg-[#0B0F17] text-[#111827] dark:text-slate-100 px-4 py-6 transition-colors duration-200">
-        <div className="max-w-3xl mx-auto">
-          <AdminScreen
-            showBackButton={true}
-            onBack={() => {
-              setSubView({ type: 'none' });
-              if (typeof window !== 'undefined' && window.location.search.includes('admin=1')) {
-                window.history.replaceState({}, '', window.location.pathname);
-              }
-            }}
-            onReferralDataUpdated={async () => {
-              if (leaderboardRefreshFnRef.current) {
-                await leaderboardRefreshFnRef.current();
-              }
-            }}
-          />
+      <I18nProvider language={wallet.settings.language}>
+        <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#F3F4F6] dark:bg-[#0B0F17] text-[#111827] dark:text-slate-100 px-4 py-6 transition-colors duration-200">
+          <div className="max-w-3xl mx-auto">
+            <AdminScreen
+              showBackButton={true}
+              onBack={() => {
+                setSubView({ type: 'none' });
+                if (typeof window !== 'undefined' && window.location.search.includes('admin=1')) {
+                  window.history.replaceState({}, '', window.location.pathname);
+                }
+              }}
+              onReferralDataUpdated={async () => {
+                if (leaderboardRefreshFnRef.current) {
+                  await leaderboardRefreshFnRef.current();
+                }
+              }}
+            />
+          </div>
         </div>
-      </div>
+      </I18nProvider>
     );
   }
 
   if (!wallet.hasWallet) {
     return (
-      <OnboardingScreen
-        bonusClaimed={wallet.bonusClaimed}
-        telegramName={tgProfile.displayName}
-        telegramHandle={tgProfile.handle}
-        onCreateWallet={handleCreateWallet}
-      />
+      <I18nProvider language={wallet.settings.language}>
+        <OnboardingScreen
+          bonusClaimed={wallet.bonusClaimed}
+          telegramName={tgProfile.displayName}
+          telegramHandle={tgProfile.handle}
+          onCreateWallet={handleCreateWallet}
+        />
+      </I18nProvider>
     );
   }
 
@@ -2922,7 +2942,7 @@ export default function App() {
 
       <div className="relative flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <span className="text-[13.5px] font-medium text-white/90 dark:text-slate-300/85 drop-shadow-[0_1px_4px_rgba(30,20,56,0.22)]">Total balance</span>
+          <span className="text-[13.5px] font-medium text-white/90 dark:text-slate-300/85 drop-shadow-[0_1px_4px_rgba(30,20,56,0.22)]">{t('home.totalBalance')}</span>
           <button
             type="button"
             onClick={() =>
@@ -2932,7 +2952,7 @@ export default function App() {
               }))
             }
             className="w-8 h-8 rounded-full hover:bg-white/15 dark:hover:bg-white/10 flex items-center justify-center text-white/90 dark:text-slate-300/85 transition-colors cursor-pointer"
-            aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+            aria-label={hideBalances ? t('home.showBalances') : t('home.hideBalances')}
           >
             {hideBalances ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
@@ -2949,7 +2969,7 @@ export default function App() {
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
           {showCurrencyDropdown && (
-            <div className="absolute right-0 top-[calc(100%+6px)] z-30 w-32 max-h-64 overflow-y-auto rounded-xl bg-white dark:bg-[#1B2230] text-[#111827] dark:text-slate-100 shadow-lg border border-black/[0.06] dark:border-white/[0.1] divide-y divide-black/[0.04] dark:divide-white/[0.05]">
+            <div className="absolute end-0 top-[calc(100%+6px)] z-30 w-32 max-h-64 overflow-y-auto rounded-xl bg-white dark:bg-[#1B2230] text-[#111827] dark:text-slate-100 shadow-lg border border-black/[0.06] dark:border-white/[0.1] divide-y divide-black/[0.04] dark:divide-white/[0.05]">
               {CURRENCY_ORDER.map((code) => (
                 <button
                   key={code}
@@ -2961,7 +2981,7 @@ export default function App() {
                     }));
                     setShowCurrencyDropdown(false);
                   }}
-                  className={`w-full px-3 py-2 text-left text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer flex items-center justify-between ${
+                  className={`w-full px-3 py-2 text-start text-xs font-semibold hover:bg-slate-50 dark:hover:bg-white/[0.06] transition-colors cursor-pointer flex items-center justify-between ${
                     currency === code ? 'text-[#2393F8] dark:text-[#60B4FF]' : 'text-[#111827] dark:text-slate-100'
                   }`}
                 >
@@ -3003,18 +3023,18 @@ export default function App() {
       {/* 24h Performance */}
       <div className="relative mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/18 dark:bg-transparent border border-white/25 dark:border-transparent text-[12.5px] font-medium text-white/95 dark:text-slate-300/90 tabular-nums backdrop-blur-xs">
         {isSkeletonLoading ? (
-          <span>+$0.00 (0.00%) today</span>
+          <span>+$0.00 (0.00%) {t('common.today')}</span>
         ) : hideBalances ? (
           <span>••••</span>
         ) : (
           <>
-            <span>
+            <span dir="ltr">
               {portfolio24hChangeUsd >= 0 ? '↑' : '↓'}{' '}
               {formatFiat(Math.abs(portfolio24hChangeUsd), currency, false)} ·{' '}
               {portfolio24hPct >= 0 ? '+' : ''}
               {portfolio24hPct.toFixed(2)}%
             </span>
-            <span className="text-white/75 dark:text-slate-400">today</span>
+            <span className="text-white/75 dark:text-slate-400">{t('common.today')}</span>
           </>
         )}
       </div>
@@ -3029,7 +3049,7 @@ export default function App() {
           <span className="w-11 h-11 rounded-[15px] bg-white/22 group-hover:bg-white/32 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-white/35 dark:border-white/[0.14] shadow-[0_2px_8px_rgba(32,20,66,0.14)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs text-white">
             <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.2} />
           </span>
-          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">Send</span>
+          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">{t('common.send')}</span>
         </button>
 
         <button
@@ -3040,7 +3060,7 @@ export default function App() {
           <span className="w-11 h-11 rounded-[15px] bg-white/22 group-hover:bg-white/32 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-white/35 dark:border-white/[0.14] shadow-[0_2px_8px_rgba(32,20,66,0.14)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs text-white">
             <ArrowDown className="w-[18px] h-[18px]" strokeWidth={2.2} />
           </span>
-          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">Receive</span>
+          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">{t('common.receive')}</span>
         </button>
 
         <button
@@ -3055,7 +3075,7 @@ export default function App() {
           <span className="w-11 h-11 rounded-[15px] bg-white/22 group-hover:bg-white/32 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-white/35 dark:border-white/[0.14] shadow-[0_2px_8px_rgba(32,20,66,0.14)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs text-white">
             <Clock className="w-[18px] h-[18px]" strokeWidth={2.1} />
           </span>
-          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">History</span>
+          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">{t('common.history')}</span>
         </button>
 
         <button
@@ -3070,7 +3090,7 @@ export default function App() {
           <span className="w-11 h-11 rounded-[15px] bg-white/22 group-hover:bg-white/32 dark:bg-white/[0.09] dark:group-hover:bg-white/[0.16] group-active:scale-95 border border-white/35 dark:border-white/[0.14] shadow-[0_2px_8px_rgba(32,20,66,0.14)] dark:shadow-none flex items-center justify-center transition-all backdrop-blur-xs text-white">
             <DollarSign className="w-[18px] h-[18px]" strokeWidth={2.2} />
           </span>
-          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">Earn</span>
+          <span className="text-[12px] font-medium text-white/95 dark:text-slate-200 whitespace-nowrap drop-shadow-[0_1px_3px_rgba(32,20,66,0.22)]">{t('common.earn')}</span>
         </button>
       </div>
     </section>
@@ -3118,10 +3138,10 @@ export default function App() {
         <div className="rounded-[18px] bg-white dark:bg-[#151B26] border border-[#2393F8]/25 dark:border-[#2393F8]/30 p-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.04)] dark:shadow-none flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[13.5px] font-semibold text-[#111827] dark:text-slate-100 truncate">
-              Telegram invite ready · +10.00 USDT
+              {t('home.inviteReadyTitle')}
             </div>
             <div className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate">
-              Claim invite code {pendingReferralCode}
+              {t('home.claimInviteCode', { code: pendingReferralCode })}
             </div>
           </div>
           <button
@@ -3129,7 +3149,7 @@ export default function App() {
             onClick={() => void handleClaimManualCode(pendingReferralCode)}
             className="h-9 px-3.5 rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
           >
-            Claim +10 USDT
+            {t('home.claim10Usdt')}
           </button>
         </div>
       );
@@ -3145,7 +3165,7 @@ export default function App() {
         triggerHaptic('light');
         setSubView({ type: 'raffle' });
       }}
-      className="relative w-full overflow-hidden rounded-[20px] bg-[#F4F8FF] text-[#0F172A] text-left shadow-[0_8px_22px_rgba(0,102,255,0.13)] border border-[#0066FF]/20 px-3.5 py-2.5 min-h-[70px] flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
+      className="relative w-full overflow-hidden rounded-[20px] bg-[#F4F8FF] text-[#0F172A] text-start shadow-[0_8px_22px_rgba(0,102,255,0.13)] border border-[#0066FF]/20 px-3.5 py-2.5 min-h-[70px] flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
     >
       <ChristmasLiveBackground variant="banner" />
       <div className="relative flex items-center gap-3 min-w-0">
@@ -3154,14 +3174,14 @@ export default function App() {
         </div>
         <div className="min-w-0">
           <div className="text-[14.5px] font-bold tracking-tight text-[#0052CC] truncate">
-            Christmas Raffle · 1 BTC Giveaway
+            {t('home.raffleBannerTitle')}
           </div>
           <div className="text-[12px] font-medium text-[#475569] truncate tabular-nums mt-0.5">
-            1 ticket per 5 GRAM held · 100 winners · Dec 25
+            {t('home.raffleBannerSub')}
           </div>
         </div>
       </div>
-      <ChevronRight className="relative w-4 h-4 text-[#0066FF] shrink-0" />
+      <ChevronRight className="relative w-4 h-4 text-[#0066FF] shrink-0 rtl:rotate-180" />
     </button>
   );
 
@@ -3182,13 +3202,13 @@ export default function App() {
   const renderAssetsList = () => (
     <section className="space-y-2.5">
       <div className="px-1 flex items-center justify-between gap-2">
-        <h2 className="text-[15px] font-semibold text-[#111827] dark:text-slate-100">Assets</h2>
+        <h2 className="text-[15px] font-semibold text-[#111827] dark:text-slate-100">{t('home.assets')}</h2>
         <button
           type="button"
           onClick={() => setHideZeroAssets((prev) => !prev)}
           className="text-[12.5px] font-medium text-[#2393F8] dark:text-[#60B4FF] hover:text-[#166FE5] transition-colors cursor-pointer whitespace-nowrap"
         >
-          {hideZeroAssets ? 'Show all' : 'Hide empty'}
+          {hideZeroAssets ? t('common.showAll') : t('common.hideEmpty')}
         </button>
       </div>
 
@@ -3223,7 +3243,7 @@ export default function App() {
                   key={id}
                   type="button"
                   onClick={() => handleSelectAsset(id)}
-                  className={`w-full px-4 py-3.5 flex items-center justify-between gap-2.5 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.04] active:bg-[#F1F5F9] dark:active:bg-white/[0.07] transition-colors text-left cursor-pointer ${
+                  className={`w-full px-4 py-3.5 flex items-center justify-between gap-2.5 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.04] active:bg-[#F1F5F9] dark:active:bg-white/[0.07] transition-colors text-start cursor-pointer ${
                     isDesktopSelected ? 'lg:bg-[#F4F8FD] dark:lg:bg-white/[0.06]' : ''
                   }`}
                 >
@@ -3275,7 +3295,7 @@ export default function App() {
                     />
                   </div>
 
-                  <div className="text-right shrink-0 min-w-[74px]">
+                  <div className="text-end shrink-0 min-w-[74px]">
                     <div className="text-[15.5px] font-semibold text-[#111827] dark:text-slate-100 tabular-nums">
                       {formatFiat(fiatVal, currency, hideBalances)}
                     </div>
@@ -3301,7 +3321,7 @@ export default function App() {
       <section className="space-y-2.5">
         <div className="px-1 flex items-center justify-between gap-2">
           <h2 className="text-[15px] font-semibold text-[#111827] dark:text-slate-100">
-            Recent activity
+            {t('home.recentActivity')}
           </h2>
           <button
             type="button"
@@ -3311,7 +3331,7 @@ export default function App() {
             }}
             className="text-[12.5px] font-medium text-[#2393F8] dark:text-[#60B4FF] hover:text-[#166FE5] transition-colors cursor-pointer whitespace-nowrap"
           >
-            See all
+            {t('common.seeAll')}
           </button>
         </div>
 
@@ -3320,12 +3340,18 @@ export default function App() {
             const isCredit = tx.type !== 'send';
             const asset = liveAssets[tx.assetId];
             const d = new Date(tx.timestamp);
-            const dateLabel = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-            const timeLabel = d.toLocaleTimeString('en-US', {
+            const dateLabel = d.toLocaleDateString(appLocale, { month: 'short', day: 'numeric' });
+            const timeLabel = d.toLocaleTimeString(appLocale, {
               hour: '2-digit',
               minute: '2-digit',
               hour12: false,
             });
+            const statusLabel =
+              tx.status === 'Pending'
+                ? t('common.pending')
+                : tx.status === 'Confirmed'
+                  ? t('common.confirmed')
+                  : tx.status;
 
             return (
               <button
@@ -3335,7 +3361,7 @@ export default function App() {
                   setActiveTab('activity');
                   setSubView({ type: 'none' });
                 }}
-                className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.04] transition-colors text-left cursor-pointer"
+                className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAFC] dark:hover:bg-white/[0.04] transition-colors text-start cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div
@@ -3362,7 +3388,7 @@ export default function App() {
                       {tx.title}
                     </div>
                     <div className="text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
-                      {dateLabel} · {timeLabel} · {tx.status}
+                      {dateLabel} · {timeLabel} · {statusLabel}
                     </div>
                   </div>
                 </div>
@@ -3389,7 +3415,7 @@ export default function App() {
 
   const shortWalletAddress = connectedTonAddress
     ? `${connectedTonAddress.slice(0, 5)}…${connectedTonAddress.slice(-4)}`
-    : 'Connect TON wallet';
+    : t('common.connectTonWallet');
 
   const renderUserTopRow = () => (
     <div className="flex items-center justify-between gap-2 pb-0.5">
@@ -3426,7 +3452,7 @@ export default function App() {
             }}
             className="block text-[16.5px] font-semibold text-[#111827] dark:text-slate-100 hover:text-[#2393F8] dark:hover:text-[#60B4FF] transition-colors truncate cursor-pointer leading-tight"
           >
-            {wallet.username || 'Telegram User'}
+            {wallet.username || t('home.telegramUser')}
           </button>
           <button
             type="button"
@@ -3437,11 +3463,11 @@ export default function App() {
                 : 'font-medium text-[#2393F8] dark:text-[#60B4FF] hover:text-[#1B84E3]'
             }`}
             aria-label={
-              connectedTonAddress ? 'Copy connected TON wallet address' : 'Connect TON wallet'
+              connectedTonAddress ? t('common.addressCopied') : t('common.connectTonWallet')
             }
           >
-            <span>
-              {connectedTonAddress && copiedHeaderAddress ? 'Address copied' : shortWalletAddress}
+            <span dir={connectedTonAddress && !copiedHeaderAddress ? 'ltr' : undefined}>
+              {connectedTonAddress && copiedHeaderAddress ? t('common.addressCopied') : shortWalletAddress}
             </span>
             {connectedTonAddress &&
               (copiedHeaderAddress ? (
@@ -3471,7 +3497,7 @@ export default function App() {
         >
           <Bell className="w-[18px] h-[18px]" />
           {unreadNotifCount > 0 && (
-            <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#2393F8] ring-2 ring-white dark:ring-[#151B26]" />
+            <span className="absolute top-2 end-2 w-2 h-2 rounded-full bg-[#2393F8] ring-2 ring-white dark:ring-[#151B26]" />
           )}
         </button>
       </div>
@@ -3577,6 +3603,7 @@ export default function App() {
   };
 
   return (
+    <I18nProvider language={wallet.settings.language}>
     <div className="min-h-[var(--tg-viewport-stable-height,100dvh)] bg-[#F3F4F6] dark:bg-[#0B0F17] text-[#111827] dark:text-slate-100 flex flex-col transition-colors duration-200">
       {/* Desktop Top Navigation Bar */}
       <header className="hidden lg:block sticky top-0 z-30 bg-[#F3F4F6]/90 dark:bg-[#0B0F17]/90 backdrop-blur-md">
@@ -3584,11 +3611,11 @@ export default function App() {
           <nav className="flex items-center gap-1 bg-black/[0.05] dark:bg-white/[0.08] p-1 rounded-full">
             {(
               [
-                { id: 'wallet', label: 'Wallet' },
-                { id: 'activity', label: 'Activity' },
-                { id: 'earn', label: 'Earn' },
-                { id: 'leaderboard', label: 'Leaderboard' },
-                { id: 'profile', label: 'Profile' },
+                { id: 'wallet', label: t('nav.wallet') },
+                { id: 'activity', label: t('nav.activity') },
+                { id: 'earn', label: t('nav.earn') },
+                { id: 'leaderboard', label: t('nav.leaderboard') },
+                { id: 'profile', label: t('nav.profile') },
               ] as { id: MainTab; label: string }[]
             ).map((tab) => (
               <button
@@ -3874,11 +3901,11 @@ export default function App() {
         >
           <div className="max-w-md mx-auto grid grid-cols-5 h-[62px]">
             {[
-              { id: 'wallet' as MainTab, label: 'Wallet', Icon: WalletIcon },
-              { id: 'activity' as MainTab, label: 'Activity', Icon: Clock },
-              { id: 'earn' as MainTab, label: 'Earn', Icon: DollarSign },
-              { id: 'leaderboard' as MainTab, label: 'Leaders', Icon: Trophy },
-              { id: 'profile' as MainTab, label: 'Profile', Icon: User },
+              { id: 'wallet' as MainTab, label: t('nav.wallet'), Icon: WalletIcon },
+              { id: 'activity' as MainTab, label: t('nav.activity'), Icon: Clock },
+              { id: 'earn' as MainTab, label: t('nav.earn'), Icon: DollarSign },
+              { id: 'leaderboard' as MainTab, label: t('nav.leaders'), Icon: Trophy },
+              { id: 'profile' as MainTab, label: t('nav.profile'), Icon: User },
             ].map(({ id, label, Icon }) => {
               const isActive = activeTab === id;
               return (
@@ -3916,5 +3943,6 @@ export default function App() {
         onDismiss={handleDismissWelcomeSheet}
       />
     </div>
+    </I18nProvider>
   );
 }

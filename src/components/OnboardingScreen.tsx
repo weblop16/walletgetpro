@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Gift } from 'lucide-react';
 import { MotionConfig, motion } from 'motion/react';
 import { AIWallet3DCanvas } from './AIWallet3DCanvas';
+import { useI18n } from '../i18n';
 
 interface OnboardingScreenProps {
   bonusClaimed?: boolean;
@@ -16,6 +17,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
   telegramHandle = '',
   onCreateWallet,
 }) => {
+  const { t } = useI18n();
   const [isCreating, setIsCreating] = useState(false);
 
   const startCreationAnimation = (profile?: { username?: string; handle?: string }) => {
@@ -111,7 +113,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               transition={{ duration: 0.4, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
               className="mt-2.5 text-[16px] text-[#6B7280] dark:text-slate-400 font-normal max-w-[280px] text-balance"
             >
-              Your crypto wallet inside Telegram
+              {t('onboarding.subtitle')}
             </motion.p>
           </div>
 
@@ -128,12 +130,14 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               </div>
               <div className="min-w-0">
                 <h2 className="text-[15px] font-semibold text-[#111827] dark:text-slate-100 leading-snug">
-                  Welcome bonus
+                  {t('onboarding.welcomeBonus')}
                 </h2>
                 <p className="text-[13.5px] text-[#6B7280] dark:text-slate-400 leading-snug mt-0.5">
-                  Create a wallet and get{' '}
-                  <strong className="font-semibold text-[#111827] dark:text-slate-100">500 to 1,000 USDT</strong>{' '}
-                  credited straight to your balance.
+                  {t('onboarding.welcomeDescBefore')}
+                  <strong className="font-semibold text-[#111827] dark:text-slate-100">
+                    {t('onboarding.welcomeDescAmount')}
+                  </strong>
+                  {t('onboarding.welcomeDescAfter')}
                 </p>
               </div>
             </div>
@@ -143,7 +147,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
               onClick={handleStartCreate}
               className="w-full h-[52px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] shadow-sm transition-all flex items-center justify-center cursor-pointer"
             >
-              {bonusClaimed ? 'Open wallet' : 'Create wallet & get bonus'}
+              {bonusClaimed ? t('onboarding.openWallet') : t('onboarding.createWallet')}
             </button>
           </motion.div>
         </main>

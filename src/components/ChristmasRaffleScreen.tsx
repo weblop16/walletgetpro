@@ -24,6 +24,7 @@ import {
   getTelegramInitData,
   triggerHaptic,
 } from '../utils/telegram';
+import { useI18n } from '../i18n';
 
 interface ChristmasRaffleScreenProps {
   isInsideTelegram: boolean;
@@ -72,6 +73,9 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
   onOpenReceiveGram,
   onRaffleStateChange,
 }) => {
+  const { t, locale } = useI18n();
+  const ticketWord = (count: number) =>
+    count === 1 ? t('raffle.ticketSingular') : t('raffle.ticketPlural');
   const [raffle, setRaffle] = useState<ChristmasRaffleState | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -295,7 +299,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
     }
   };
 
-  const formattedDrawDate = 'Dec 25, 2026 · 00:00 UTC';
+  const formattedDrawDate = t('raffle.dateLabel');
 
   return (
     <div className="space-y-4 pb-28 lg:pb-12">
@@ -306,15 +310,15 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
             <button
               type="button"
               onClick={onBack}
-              className="min-w-[44px] min-h-[44px] -ml-2 rounded-full flex items-center justify-center text-[#111827] dark:text-slate-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-              aria-label="Back"
+              className="min-w-[44px] min-h-[44px] -ms-2 rounded-full flex items-center justify-center text-[#111827] dark:text-slate-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+              aria-label={t('common.back')}
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-5 h-5 rtl:rotate-180" />
             </button>
           )}
           <div className="min-w-0">
             <h1 className="text-[20px] font-bold tracking-tight text-[#111827] dark:text-white truncate">
-              Christmas Raffle
+              {t('raffle.title')}
             </h1>
             <p className="text-[12.5px] text-[#6B7280] dark:text-slate-400 truncate">
               {formattedDrawDate}
@@ -330,7 +334,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
           }}
           disabled={refreshing || loading}
           className="min-w-[44px] min-h-[44px] rounded-full bg-white dark:bg-[#151B26] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-center text-[#374151] dark:text-slate-200 hover:bg-[#F8FAFC] dark:hover:bg-[#1B2332] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
-          aria-label="Refresh raffle status"
+          aria-label={t('common.refresh')}
         >
           <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
         </button>
@@ -348,9 +352,9 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
 
           <div className="space-y-1.5">
             <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#0066FF]">
-              Bitcoin Christmas · Draw Dec 25
+              {t('raffle.heroTag')}
             </div>
-            <div className="flex items-center justify-center gap-2.5 pt-1">
+            <div className="flex items-center justify-center gap-2.5 pt-1" dir="ltr">
               <div className="inline-flex items-center justify-center rounded-full ring-2 ring-[#F7931A]/35 shadow-[0_6px_18px_rgba(247,147,26,0.35)] shrink-0 leading-none">
                 <AssetIcon assetId="btc" size={38} />
               </div>
@@ -359,28 +363,28 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
               </span>
             </div>
             <div className="text-[13.5px] font-semibold text-[#334155] tabular-nums">
-              ≈ ${prizePoolUsd.toLocaleString('en-US')} USD · {winnersCount} winners share equally
+              {t('raffle.heroSub', { usd: prizePoolUsd.toLocaleString(locale), winners: winnersCount })}
             </div>
           </div>
 
           {/* Countdown */}
           {isDrawn ? (
             <div className="py-2 text-[14px] font-semibold text-[#0066FF]">
-              Draw completed · {raffle?.winners.length || 0} winners selected
+              {t('raffle.drawCompleted', { count: raffle?.winners.length || 0 })}
             </div>
           ) : countdown.remaining <= 0 ? (
             <div className="py-2 text-[14px] font-semibold text-[#0066FF]">
-              Draw day is here · Winners announcing shortly
+              {t('raffle.drawDayHere')}
             </div>
           ) : (
-            <div className="flex items-center justify-center gap-2 sm:gap-3">
+            <div className="flex items-center justify-center gap-2 sm:gap-3" dir="ltr">
               {[
-                { label: 'Days', value: pad2(countdown.days) },
-                { label: 'Hrs', value: pad2(countdown.hours) },
-                { label: 'Min', value: pad2(countdown.minutes) },
-                { label: 'Sec', value: pad2(countdown.seconds) },
+                { key: 'days', label: t('raffle.days'), value: pad2(countdown.days) },
+                { key: 'hrs', label: t('raffle.hrs'), value: pad2(countdown.hours) },
+                { key: 'min', label: t('raffle.min'), value: pad2(countdown.minutes) },
+                { key: 'sec', label: t('raffle.sec'), value: pad2(countdown.seconds) },
               ].map((unit, idx) => (
-                <React.Fragment key={unit.label}>
+                <React.Fragment key={unit.key}>
                   {idx > 0 && (
                     <span className="text-[#E63946] font-bold text-[20px] -mt-4">:</span>
                   )}
@@ -403,7 +407,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 {prizePerWinnerBtc} BTC
               </div>
               <div className="text-[11px] font-medium text-[#475569] tabular-nums">
-                ≈ ${prizePerWinnerUsd.toLocaleString('en-US')} / winner
+                {t('raffle.perWinner', { usd: prizePerWinnerUsd.toLocaleString(locale) })}
               </div>
             </div>
             <div>
@@ -411,15 +415,15 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 {minGram} GRAM
               </div>
               <div className="text-[11px] font-medium text-[#475569]">
-                Per ticket
+                {t('raffle.perTicket')}
               </div>
             </div>
             <div>
               <div className="text-[15px] font-bold tabular-nums text-[#0F172A]">
-                {totalTickets.toLocaleString('en-US')}
+                {totalTickets.toLocaleString(locale)}
               </div>
               <div className="text-[11px] font-medium text-[#475569] tabular-nums">
-                {totalTickets === 1 ? 'Ticket' : 'Tickets'} ({totalEntrants} users)
+                {t('raffle.ticketsUsers', { label: ticketWord(totalTickets), users: totalEntrants })}
               </div>
             </div>
           </div>
@@ -455,13 +459,13 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
               <div className="min-w-0">
                 <div className="text-[16px] font-bold text-[#111827] dark:text-white tabular-nums">
                   {myEntry.isWinner
-                    ? `Winner · Rank #${myEntry.winnerRank}`
-                    : `${myTicketCount} Raffle ${myTicketCount === 1 ? 'Ticket' : 'Tickets'} Locked In`}
+                    ? t('raffle.winnerRank', { rank: myEntry.winnerRank || 0 })
+                    : t('raffle.lockedIn', { count: myTicketCount, label: ticketWord(myTicketCount) })}
                 </div>
                 <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5 tabular-nums">
                   {myEntry.isWinner
-                    ? `Prize allocation: ${myEntry.prizeBtc} BTC`
-                    : `Verified ${myEntry.qualifyingGram.toFixed(4)} GRAM · ${totalTickets > 0 ? `${Math.min(100, (myTicketCount / totalTickets) * 100).toFixed(1)}% of ticket pool` : 'Drawn Dec 25'}`}
+                    ? t('raffle.prizeAlloc', { btc: myEntry.prizeBtc || 0 })
+                    : `${myEntry.qualifyingGram.toFixed(4)} GRAM · ${totalTickets > 0 ? `${Math.min(100, (myTicketCount / totalTickets) * 100).toFixed(1)}%` : t('raffle.dateLabel')}`}
                 </div>
               </div>
             </div>
@@ -471,9 +475,9 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[11px] font-medium uppercase tracking-wider text-[#6B7280] dark:text-slate-400">
-                  {myTicketCount > 1 ? `Primary ticket (${myTicketCount} total)` : 'Raffle ticket'}
+                  {myTicketCount > 1 ? t('raffle.primaryTicket', { count: myTicketCount }) : t('raffle.raffleTicket')}
                 </div>
-                <div className="text-[18px] font-bold tracking-wide text-[#111827] dark:text-white tabular-nums">
+                <div className="text-[18px] font-bold tracking-wide text-[#111827] dark:text-white tabular-nums" dir="ltr">
                   {myEntry.ticketNumber}
                 </div>
               </div>
@@ -485,12 +489,12 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 {copiedTicket ? (
                   <>
                     <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    Copied
+                    {t('common.copied')}
                   </>
                 ) : (
                   <>
                     <Copy className="w-4 h-4" />
-                    Copy
+                    {t('common.copy')}
                   </>
                 )}
               </button>
@@ -504,11 +508,11 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                   className="text-[12.5px] font-semibold text-[#0066FF] dark:text-[#60A5FA] hover:underline cursor-pointer"
                 >
                   {showAllTickets
-                    ? 'Hide ticket numbers'
-                    : `View all ${myTicketCount} tickets`}
+                    ? t('raffle.hideTickets')
+                    : t('raffle.viewAllTickets', { count: myTicketCount })}
                 </button>
                 {showAllTickets && (
-                  <div className="mt-2 flex flex-wrap gap-1.5 max-h-[120px] overflow-y-auto">
+                  <div className="mt-2 flex flex-wrap gap-1.5 max-h-[120px] overflow-y-auto" dir="ltr">
                     {myTicketNumbers.map((code) => (
                       <span
                         key={code}
@@ -519,7 +523,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                     ))}
                     {myTicketCount > myTicketNumbers.length && (
                       <span className="px-2 py-1 text-[11.5px] font-medium text-[#6B7280] dark:text-slate-400 tabular-nums">
-                        +{myTicketCount - myTicketNumbers.length} more
+                        +{myTicketCount - myTicketNumbers.length}
                       </span>
                     )}
                   </div>
@@ -534,13 +538,13 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 <div className="flex items-center justify-between text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
                   <span>
                     {extraTicketsClaimable > 0
-                      ? `${extraTicketsClaimable} extra ticket${extraTicketsClaimable === 1 ? '' : 's'} ready to claim`
-                      : `Next ticket at ${nextTicketAtGram} GRAM`}
+                      ? t('raffle.extraReady', { count: extraTicketsClaimable, label: ticketWord(extraTicketsClaimable) })
+                      : t('raffle.nextTicketAt', { gram: nextTicketAtGram })}
                   </span>
                   <span className="font-semibold text-[#0066FF] dark:text-[#60A5FA]">
                     {extraTicketsClaimable > 0
-                      ? `${eligibleTickets} eligible`
-                      : `${gramToNextTicket.toFixed(4)} GRAM away`}
+                      ? t('raffle.eligibleCount', { count: eligibleTickets })
+                      : t('raffle.gramAway', { gram: gramToNextTicket.toFixed(4) })}
                   </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-[#E8F1FF] dark:bg-white/[0.08] overflow-hidden">
@@ -564,14 +568,14 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 {entering ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Checking balance for tickets…
+                    {t('raffle.checkingBalance')}
                   </>
                 ) : (
                   <>
                     <Ticket className="w-4 h-4" />
                     {extraTicketsClaimable > 0
-                      ? `Claim +${extraTicketsClaimable} Extra ${extraTicketsClaimable === 1 ? 'Ticket' : 'Tickets'}`
-                      : 'Refresh & Update Tickets'}
+                      ? t('raffle.claimExtraBtn', { count: extraTicketsClaimable, label: ticketWord(extraTicketsClaimable) })
+                      : t('raffle.refreshUpdateTickets')}
                   </>
                 )}
               </button>
@@ -585,21 +589,21 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
             <div className="min-w-0">
               <h2 className="text-[16px] font-bold text-[#111827] dark:text-white">
                 {isQualified
-                  ? `${eligibleTickets} ${eligibleTickets === 1 ? 'ticket' : 'tickets'} ready`
-                  : 'Earn raffle tickets'}
+                  ? t('raffle.ticketsReadyTitle', { count: eligibleTickets, label: ticketWord(eligibleTickets) })
+                  : t('raffle.earnTicketsTitle')}
               </h2>
               <p className="text-[13px] text-[#6B7280] dark:text-slate-400 mt-0.5 tabular-nums">
                 {isQualified
-                  ? `Hold more GRAM for extra tickets — every ${minGram} GRAM = 1 ticket.`
-                  : `Every ${minGram} GRAM balance held in your wallet earns 1 ticket.`}
+                  ? t('raffle.earnMoreDesc', { gram: minGram })
+                  : t('raffle.earnFirstDesc', { gram: minGram })}
               </p>
             </div>
-            <div className="text-right shrink-0 tabular-nums">
+            <div className="text-end shrink-0 tabular-nums">
               <div className="text-[15px] font-bold text-[#111827] dark:text-white">
-                {eligibleTickets} {eligibleTickets === 1 ? 'ticket' : 'tickets'}
+                {eligibleTickets} {ticketWord(eligibleTickets)}
               </div>
               <div className="text-[11px] font-medium text-[#6B7280] dark:text-slate-400">
-                {currentBalanceGram.toFixed(2)} GRAM held
+                {t('raffle.gramHeld', { gram: currentBalanceGram.toFixed(2) })}
               </div>
             </div>
           </div>
@@ -614,11 +618,11 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
               />
             </div>
             <div className="flex items-center justify-between text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
-              <span>Current balance {currentBalanceGram.toFixed(4)} GRAM</span>
+              <span>{t('raffle.currentBalance', { gram: currentBalanceGram.toFixed(4) })}</span>
               <span className={isQualified ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>
                 {isQualified
-                  ? `${gramToNextTicket.toFixed(4)} GRAM to ticket #${eligibleTickets + 1}`
-                  : `${shortfallGram.toFixed(4)} GRAM to 1st ticket`}
+                  ? t('raffle.toNextTicket', { gram: gramToNextTicket.toFixed(4), num: eligibleTickets + 1 })
+                  : t('raffle.toFirstTicket', { gram: shortfallGram.toFixed(4) })}
               </span>
             </div>
           </div>
@@ -631,7 +635,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
 
           {!isInsideTelegram && (
             <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.07] px-3.5 py-2.5 text-[12.5px] text-[#4B5563] dark:text-slate-300">
-              Open this app inside Telegram to access your personal GRAM deposit address and claim your raffle tickets.
+              {t('raffle.openTgNotice')}
             </div>
           )}
 
@@ -645,14 +649,14 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
               {entering ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  Verifying wallet balance…
+                  {t('raffle.verifyingWallet')}
                 </>
               ) : (
                 <>
                   <Ticket className="w-4 h-4" />
                   {isQualified
-                    ? `Enter & Claim ${eligibleTickets} ${eligibleTickets === 1 ? 'Ticket' : 'Tickets'}`
-                    : 'Verify Balance & Enter'}
+                    ? t('raffle.enterClaimBtn', { count: eligibleTickets, label: ticketWord(eligibleTickets) })
+                    : t('raffle.verifyEnterBtn')}
                 </>
               )}
             </button>
@@ -666,12 +670,12 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className="text-[15.5px] font-bold text-[#111827] dark:text-white">
-                {myEntry ? 'Add GRAM to earn more tickets' : 'Your personal GRAM wallet'}
+                {myEntry ? t('raffle.addGramTitle') : t('raffle.yourGramWalletTitle')}
               </h3>
               <p className="text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5">
                 {myEntry
-                  ? `Hold ${depositForNextGram} more GRAM to unlock your next ticket.`
-                  : `Send at least ${depositForNextGram} GRAM on the TON network.`}
+                  ? t('raffle.holdMoreDesc', { gram: depositForNextGram })
+                  : t('raffle.sendAtLeastDesc', { gram: depositForNextGram })}
                 {liveGramPriceUsd && liveGramPriceUsd > 0
                   ? ` (≈ $${(depositForNextGram * liveGramPriceUsd).toFixed(2)})`
                   : ''}
@@ -683,7 +687,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 onClick={onOpenReceiveGram}
                 className="min-h-[44px] px-3 rounded-xl text-[12.5px] font-semibold text-[#2393F8] dark:text-[#60B4FF] hover:bg-[#EBF5FF] dark:hover:bg-[#2393F8]/10 transition-colors cursor-pointer shrink-0"
               >
-                Full view
+                {t('raffle.fullView')}
               </button>
             )}
           </div>
@@ -696,9 +700,9 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
             <div className="w-full min-w-0 space-y-2.5">
               <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.07] px-3.5 py-2.5">
                 <div className="text-[11px] font-medium uppercase tracking-wider text-[#6B7280] dark:text-slate-400">
-                  TON / GRAM deposit address
+                  {t('raffle.depositAddrLabel')}
                 </div>
-                <div className="text-[13px] font-mono text-[#111827] dark:text-slate-100 break-all mt-1">
+                <div className="text-[13px] font-mono text-[#111827] dark:text-slate-100 break-all mt-1" dir="ltr">
                   {depositAddress}
                 </div>
               </div>
@@ -712,12 +716,12 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                   {copiedAddr ? (
                     <>
                       <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      Address copied
+                      {t('common.addressCopied')}
                     </>
                   ) : (
                     <>
                       <Copy className="w-4 h-4" />
-                      Copy {formatShortAddress(depositAddress)}
+                      {t('common.copy')} {formatShortAddress(depositAddress)}
                     </>
                   )}
                 </button>
@@ -730,10 +734,10 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 >
                   <Wallet className="w-4 h-4" />
                   {isDepositing
-                    ? 'Sending…'
+                    ? t('common.sending')
                     : tonWallet
-                      ? `Deposit ${depositForNextGram} GRAM`
-                      : 'Connect wallet'}
+                      ? t('raffle.depositGramBtn', { gram: depositForNextGram })
+                      : t('raffle.connectWallet')}
                 </button>
               </div>
             </div>
@@ -744,24 +748,24 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
       {/* How It Works */}
       <section className="rounded-[22px] bg-white dark:bg-[#151B26] border border-black/[0.05] dark:border-white/[0.07] overflow-hidden shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none">
         <div className="px-5 pt-4 pb-2">
-          <h3 className="text-[15px] font-bold text-[#111827] dark:text-white">How to qualify</h3>
+          <h3 className="text-[15px] font-bold text-[#111827] dark:text-white">{t('raffle.howToQualify')}</h3>
         </div>
         <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
           {[
             {
               step: '1',
-              title: `Every ${minGram} GRAM held = 1 ticket`,
-              desc: `Hold ${minGram} GRAM in your personal wallet for 1 ticket, 10 GRAM for 2 tickets, 50 GRAM for 10 tickets, and so on.`,
+              title: t('raffle.q1Title', { gram: minGram }),
+              desc: t('raffle.q1Desc', { gram: minGram }),
             },
             {
               step: '2',
-              title: 'Tickets stay tied to your live balance',
-              desc: 'Tap Update Tickets anytime to add more. Withdrawing GRAM automatically reduces or removes tickets based on your current balance.',
+              title: t('raffle.q2Title'),
+              desc: t('raffle.q2Desc'),
             },
             {
               step: '3',
-              title: '100 winners share 1 BTC on Dec 25',
-              desc: `Each ticket enters the weighted draw. Selected winners each receive ${prizePerWinnerBtc} BTC (≈ $${prizePerWinnerUsd.toLocaleString('en-US')}).`,
+              title: t('raffle.q3Title'),
+              desc: t('raffle.q3Desc', { btc: prizePerWinnerBtc, usd: prizePerWinnerUsd.toLocaleString(locale) }),
             },
           ].map((item) => (
             <div key={item.step} className="px-5 py-3.5 flex items-start gap-3">
@@ -786,10 +790,10 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
         <section className="rounded-[22px] bg-white dark:bg-[#151B26] border border-black/[0.05] dark:border-white/[0.07] overflow-hidden shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none">
           <div className="px-5 pt-4 pb-2 flex items-center justify-between gap-2">
             <h3 className="text-[15px] font-bold text-[#111827] dark:text-white">
-              Draw winners ({raffle.winners.length})
+              {t('raffle.drawWinners', { count: raffle.winners.length })}
             </h3>
             <span className="text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
-              {prizePerWinnerBtc} BTC each
+              {t('raffle.each', { btc: prizePerWinnerBtc })}
             </span>
           </div>
           <div className="divide-y divide-black/[0.05] dark:divide-white/[0.06] max-h-[380px] overflow-y-auto">
@@ -806,13 +810,13 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                     <div className="text-[13.5px] font-semibold text-[#111827] dark:text-slate-100 truncate">
                       {winner.displayName}
                     </div>
-                    <div className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate tabular-nums">
+                    <div className="text-[12px] text-[#6B7280] dark:text-slate-400 truncate tabular-nums" dir="ltr">
                       {winner.ticketNumber}
                       {winner.handle ? ` · ${winner.handle}` : ''}
                     </div>
                   </div>
                 </div>
-                <div className="text-[13px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                <div className="text-[13px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0" dir="ltr">
                   +{winner.prizeBtc} BTC
                 </div>
               </div>
