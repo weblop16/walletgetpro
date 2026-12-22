@@ -561,3 +561,143 @@ export async function withdrawMyBnbWallet(params: {
   }
 }
 
+export interface RaffleQualificationCheck {
+  configured: boolean;
+  address: string;
+  currentBalanceGram: number;
+  totalDepositedGram: number;
+  qualifyingGram: number;
+  minRequiredGram: number;
+  qualified: boolean;
+  depositCount: number;
+  error?: string;
+}
+
+export interface RafflePublicWinner {
+  rank: number;
+  ticketNumber: string;
+  displayName: string;
+  handle: string;
+  prizeBtc: number;
+}
+
+export interface ChristmasRaffleState {
+  ok: boolean;
+  alreadyEntered?: boolean;
+  error?: string;
+  raffleId: string;
+  title: string;
+  minGram: number;
+  prizePoolBtc: number;
+  winnersCount: number;
+  prizePerWinnerBtc: number;
+  drawAt: number;
+  serverNow: number;
+  btcPriceUsd: number;
+  prizePoolUsd: number;
+  prizePerWinnerUsd: number;
+  totalEntrants: number;
+  drawn: boolean;
+  drawnAt: number | null;
+  winners: RafflePublicWinner[];
+  myQualification: RaffleQualificationCheck | null;
+  myEntry: {
+    ticketNumber: string;
+    enteredAt: number;
+    qualifyingGram: number;
+    isWinner: boolean;
+    winnerRank: number | null;
+    prizeBtc: number;
+  } | null;
+}
+
+export async function fetchChristmasRaffleStatus(
+  initData?: string
+): Promise<ChristmasRaffleState | null> {
+  try {
+    const res = initData
+      ? await fetch('/api/telegram/raffle', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'status', initData }),
+        })
+      : await fetch('/api/telegram/raffle', { method: 'GET' });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return null;
+    const data = (await res.json()) as Partial<ChristmasRaffleState>;
+    if (!data || typeof data.raffleId !== 'string') return null;
+    return {
+      ok: Boolean(data.ok),
+      error: data.error,
+      raffleId: data.raffleId,
+      title: data.title || 'Christmas Raffle Giveaway',
+      minGram: typeof data.minGram === 'number' ? data.minGram : 5,
+      prizePoolBtc: typeof data.prizePoolBtc === 'number' ? data.prizePoolBtc : 1,
+      winnersCount: typeof data.winnersCount === 'number' ? data.winnersCount : 100,
+      prizePerWinnerBtc:
+        typeof data.prizePerWinnerBtc === 'number' ? data.prizePerWinnerBtc : 0.01,
+      drawAt: Number(data.drawAt || Date.UTC(2026, 11, 25, 0, 0, 0, 0)),
+      serverNow: Number(data.serverNow || Date.now()),
+      btcPriceUsd: typeof data.btcPriceUsd === 'number' ? data.btcPriceUsd : 68000,
+      prizePoolUsd: typeof data.prizePoolUsd === 'number' ? data.prizePoolUsd : 68000,
+      prizePerWinnerUsd:
+        typeof data.prizePerWinnerUsd === 'number' ? data.prizePerWinnerUsd : 680,
+      totalEntrants: Number(data.totalEntrants || 0),
+      drawn: Boolean(data.drawn),
+      drawnAt: typeof data.drawnAt === 'number' ? data.drawnAt : null,
+      winners: Array.isArray(data.winners) ? data.winners : [],
+      myQualification: data.myQualification || null,
+      myEntry: data.myEntry || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function enterChristmasRaffle(
+  initData: string
+): Promise<ChristmasRaffleState | { ok: false; error: string }> {
+  if (!initData) {
+    return {
+      ok: false,
+      error: 'Open inside Telegram to verify your personal GRAM deposit and enter.',
+    };
+  }
+  try {
+    const res = await fetch('/api/telegram/raffle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'enter', initData }),
+    });
+    const data = (await res.json()) as Partial<ChristmasRaffleState>;
+    if (!data || typeof data.raffleId !== 'string') {
+      return { ok: false, error: data?.error || 'Could not enter the raffle right now.' };
+    }
+    return {
+      ok: Boolean(data.ok),
+      alreadyEntered: Boolean(data.alreadyEntered),
+      error: data.error,
+      raffleId: data.raffleId,
+      title: data.title || 'Christmas Raffle Giveaway',
+      minGram: typeof data.minGram === 'number' ? data.minGram : 5,
+      prizePoolBtc: typeof data.prizePoolBtc === 'number' ? data.prizePoolBtc : 1,
+      winnersCount: typeof data.winnersCount === 'number' ? data.winnersCount : 100,
+      prizePerWinnerBtc:
+        typeof data.prizePerWinnerBtc === 'number' ? data.prizePerWinnerBtc : 0.01,
+      drawAt: Number(data.drawAt || Date.UTC(2026, 11, 25, 0, 0, 0, 0)),
+      serverNow: Number(data.serverNow || Date.now()),
+      btcPriceUsd: typeof data.btcPriceUsd === 'number' ? data.btcPriceUsd : 68000,
+      prizePoolUsd: typeof data.prizePoolUsd === 'number' ? data.prizePoolUsd : 68000,
+      prizePerWinnerUsd:
+        typeof data.prizePerWinnerUsd === 'number' ? data.prizePerWinnerUsd : 680,
+      totalEntrants: Number(data.totalEntrants || 0),
+      drawn: Boolean(data.drawn),
+      drawnAt: typeof data.drawnAt === 'number' ? data.drawnAt : null,
+      winners: Array.isArray(data.winners) ? data.winners : [],
+      myQualification: data.myQualification || null,
+      myEntry: data.myEntry || null,
+    };
+  } catch {
+    return { ok: false, error: 'Network error while verifying your raffle entry.' };
+  }
+}

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  Gift,
   Megaphone,
   RefreshCw,
   Send as SendIcon,
@@ -24,6 +25,7 @@ import {
   triggerHaptic,
 } from '../utils/telegram';
 import { PlatinumWavePattern, SilverWavePattern } from './SilverWavePattern';
+import { ChristmasLiveBackground } from './ChristmasLiveBackground';
 
 interface EarnScreenProps {
   invitedFriends: InvitedFriend[];
@@ -45,6 +47,7 @@ interface EarnScreenProps {
   showBackButton?: boolean;
   onBack: () => void;
   onOpenLeaderboard?: () => void;
+  onOpenRaffle?: () => void;
   onClaimManualCode: (code: string) => Promise<{ claimed: boolean; reason?: string; referrerName?: string }>;
   onVerifyChannelTask: () => Promise<{
     claimed: boolean;
@@ -76,6 +79,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   showBackButton = true,
   onBack,
   onOpenLeaderboard,
+  onOpenRaffle,
   onClaimManualCode,
   onVerifyChannelTask,
   onRefreshInvites,
@@ -296,6 +300,31 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           </div>
           <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
         </section>
+      )}
+
+      {/* Christmas Raffle Entry Card */}
+      {onOpenRaffle && (
+        <button
+          type="button"
+          onClick={onOpenRaffle}
+          className="relative w-full overflow-hidden text-left bg-[#3B0A12] text-white rounded-[20px] p-4 shadow-[0_8px_22px_rgba(91,12,24,0.24)] border border-amber-300/30 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
+        >
+          <ChristmasLiveBackground variant="banner" />
+          <div className="relative flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-amber-300/25 border border-amber-200/35 text-amber-200 flex items-center justify-center shrink-0 backdrop-blur-sm">
+              <Gift className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[15px] font-bold text-white truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+                Christmas Raffle · 1 BTC Giveaway
+              </div>
+              <div className="text-[12.5px] font-medium text-amber-50/90 truncate tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+                Deposit 5+ GRAM · 100 winners share 1 BTC · Drawn Dec 25
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="relative w-4 h-4 text-amber-200 shrink-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
+        </button>
       )}
 
       {/* Weekly Leaderboard Entry Card */}

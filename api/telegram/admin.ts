@@ -21,6 +21,10 @@ import {
   fetchBnbAddressBalance,
   sendFromDerivedBnbWallet,
 } from '../_lib/bnbWallet.js';
+import {
+  drawChristmasRaffleWinners,
+  getAdminRaffleSummary,
+} from '../_lib/raffle.js';
 
 export default async function handler(
   req: IncomingMessage & { body?: unknown; url?: string },
@@ -356,6 +360,27 @@ export default async function handler(
       return;
     }
     sendJson(res, 200, result);
+    return;
+  }
+
+  if (action === 'get_raffle_summary') {
+    const summary = await getAdminRaffleSummary();
+    sendJson(res, 200, { ok: true, ...summary });
+    return;
+  }
+
+  if (action === 'draw_raffle') {
+    const result = await drawChristmasRaffleWinners();
+    if (!result.ok) {
+      sendJson(res, 400, result);
+      return;
+    }
+    const summary = await getAdminRaffleSummary();
+    sendJson(res, 200, {
+      ok: true,
+      alreadyDrawn: Boolean(result.alreadyDrawn),
+      ...summary,
+    });
     return;
   }
 

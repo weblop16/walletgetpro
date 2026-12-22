@@ -23,7 +23,8 @@ export type SubView =
   | { type: 'send'; assetId: AssetId }
   | { type: 'receive'; assetId: AssetId }
   | { type: 'notifications' }
-  | { type: 'admin' };
+  | { type: 'admin' }
+  | { type: 'raffle' };
 
 export interface PricePoint {
   label: string;
