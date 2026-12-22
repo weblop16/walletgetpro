@@ -919,8 +919,9 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                   Christmas Raffle · 1 BTC Giveaway
                 </div>
                 <div className="text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
-                  {raffleSummary.totalEntrants ?? 0} qualified ·{' '}
-                  {(raffleSummary.totalVerifiedGram ?? 0).toFixed(2)} GRAM verified ·{' '}
+                  {raffleSummary.totalTickets ?? raffleSummary.totalEntrants ?? 0} tickets ·{' '}
+                  {raffleSummary.totalEntrants ?? 0} entrants ·{' '}
+                  {(raffleSummary.totalVerifiedGram ?? 0).toFixed(2)} GRAM ·{' '}
                   {raffleSummary.drawn
                     ? `Drawn (${raffleSummary.winners?.length || 0} winners)`
                     : 'Draw Dec 25, 2026'}
@@ -1026,7 +1027,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                         {entry.displayName}
                       </span>
                       <span className="text-[#6B7280] dark:text-slate-400 ml-1.5 tabular-nums">
-                        {entry.ticketNumber} · id:{entry.telegramId}
+                        {entry.ticketCount ?? 1} {(entry.ticketCount ?? 1) === 1 ? 'ticket' : 'tickets'} · id:{entry.telegramId}
                       </span>
                     </div>
                     <span className="font-semibold text-[#111827] dark:text-slate-200 tabular-nums shrink-0">
@@ -1036,7 +1037,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 ))
               ) : (
                 <div className="text-xs text-[#6B7280] dark:text-slate-400 py-2">
-                  No qualified entrants yet. Users must hold at least 5 GRAM balance in their personal GRAM wallet to enter.
+                  No qualified entrants yet. Every 5 GRAM held in a personal GRAM wallet earns 1 raffle ticket.
                 </div>
               )}
             </div>

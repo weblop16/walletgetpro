@@ -380,6 +380,7 @@ export async function withdrawAdminUserBnbWallet(params: {
 export interface AdminRaffleEntry {
   telegramId: string;
   ticketNumber: string;
+  ticketCount?: number;
   displayName: string;
   handle: string;
   depositAddress: string;
@@ -392,6 +393,7 @@ export interface AdminRaffleEntry {
 export interface AdminRaffleWinner {
   rank: number;
   ticketNumber: string;
+  ticketCount?: number;
   telegramId: string;
   displayName: string;
   handle: string;
@@ -410,6 +412,7 @@ export interface AdminRaffleSummary {
   prizePerWinnerBtc?: number;
   drawAt?: number;
   totalEntrants?: number;
+  totalTickets?: number;
   totalVerifiedGram?: number;
   drawn?: boolean;
   drawnAt?: number | null;

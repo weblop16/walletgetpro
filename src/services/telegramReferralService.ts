@@ -568,6 +568,9 @@ export interface RaffleQualificationCheck {
   totalDepositedGram: number;
   qualifyingGram: number;
   minRequiredGram: number;
+  eligibleTickets: number;
+  nextTicketAtGram: number;
+  gramToNextTicket: number;
   qualified: boolean;
   depositCount: number;
   error?: string;
@@ -576,6 +579,7 @@ export interface RaffleQualificationCheck {
 export interface RafflePublicWinner {
   rank: number;
   ticketNumber: string;
+  ticketCount: number;
   displayName: string;
   handle: string;
   prizeBtc: number;
@@ -584,6 +588,7 @@ export interface RafflePublicWinner {
 export interface ChristmasRaffleState {
   ok: boolean;
   alreadyEntered?: boolean;
+  addedTickets?: number;
   error?: string;
   raffleId: string;
   title: string;
@@ -597,18 +602,92 @@ export interface ChristmasRaffleState {
   prizePoolUsd: number;
   prizePerWinnerUsd: number;
   totalEntrants: number;
+  totalTickets: number;
   drawn: boolean;
   drawnAt: number | null;
   winners: RafflePublicWinner[];
   myQualification: RaffleQualificationCheck | null;
   myEntry: {
     ticketNumber: string;
+    ticketCount: number;
+    ticketNumbers: string[];
     enteredAt: number;
     qualifyingGram: number;
     isWinner: boolean;
     winnerRank: number | null;
     prizeBtc: number;
   } | null;
+}
+
+function normalizeRaffleState(data: Partial<ChristmasRaffleState>): ChristmasRaffleState {
+  return {
+    ok: Boolean(data.ok),
+    alreadyEntered: Boolean(data.alreadyEntered),
+    addedTickets: typeof data.addedTickets === 'number' ? data.addedTickets : 0,
+    error: data.error,
+    raffleId: data.raffleId || 'xmas-2026',
+    title: data.title || 'Christmas Raffle Giveaway',
+    minGram: typeof data.minGram === 'number' ? data.minGram : 5,
+    prizePoolBtc: typeof data.prizePoolBtc === 'number' ? data.prizePoolBtc : 1,
+    winnersCount: typeof data.winnersCount === 'number' ? data.winnersCount : 100,
+    prizePerWinnerBtc:
+      typeof data.prizePerWinnerBtc === 'number' ? data.prizePerWinnerBtc : 0.01,
+    drawAt: Number(data.drawAt || Date.UTC(2026, 11, 25, 0, 0, 0, 0)),
+    serverNow: Number(data.serverNow || Date.now()),
+    btcPriceUsd: typeof data.btcPriceUsd === 'number' ? data.btcPriceUsd : 68000,
+    prizePoolUsd: typeof data.prizePoolUsd === 'number' ? data.prizePoolUsd : 68000,
+    prizePerWinnerUsd:
+      typeof data.prizePerWinnerUsd === 'number' ? data.prizePerWinnerUsd : 680,
+    totalEntrants: Number(data.totalEntrants || 0),
+    totalTickets: Number(data.totalTickets ?? data.totalEntrants ?? 0),
+    drawn: Boolean(data.drawn),
+    drawnAt: typeof data.drawnAt === 'number' ? data.drawnAt : null,
+    winners: Array.isArray(data.winners)
+      ? data.winners.map((w) => ({
+          ...w,
+          ticketCount: typeof w.ticketCount === 'number' && w.ticketCount >= 1 ? w.ticketCount : 1,
+        }))
+      : [],
+    myQualification: data.myQualification
+      ? {
+          ...data.myQualification,
+          eligibleTickets:
+            typeof data.myQualification.eligibleTickets === 'number'
+              ? data.myQualification.eligibleTickets
+              : Math.floor((data.myQualification.currentBalanceGram || 0) / (data.minGram || 5)),
+          nextTicketAtGram:
+            typeof data.myQualification.nextTicketAtGram === 'number'
+              ? data.myQualification.nextTicketAtGram
+              : (Math.floor((data.myQualification.currentBalanceGram || 0) / (data.minGram || 5)) + 1) *
+                (data.minGram || 5),
+          gramToNextTicket:
+            typeof data.myQualification.gramToNextTicket === 'number'
+              ? data.myQualification.gramToNextTicket
+              : Math.max(
+                  0,
+                  +(
+                    (Math.floor((data.myQualification.currentBalanceGram || 0) / (data.minGram || 5)) +
+                      1) *
+                      (data.minGram || 5) -
+                    (data.myQualification.currentBalanceGram || 0)
+                  ).toFixed(4)
+                ),
+        }
+      : null,
+    myEntry: data.myEntry
+      ? {
+          ...data.myEntry,
+          ticketCount:
+            typeof data.myEntry.ticketCount === 'number' && data.myEntry.ticketCount >= 1
+              ? data.myEntry.ticketCount
+              : 1,
+          ticketNumbers:
+            Array.isArray(data.myEntry.ticketNumbers) && data.myEntry.ticketNumbers.length > 0
+              ? data.myEntry.ticketNumbers
+              : [data.myEntry.ticketNumber],
+        }
+      : null,
+  };
 }
 
 export async function fetchChristmasRaffleStatus(
@@ -626,29 +705,7 @@ export async function fetchChristmasRaffleStatus(
     if (!contentType.includes('application/json')) return null;
     const data = (await res.json()) as Partial<ChristmasRaffleState>;
     if (!data || typeof data.raffleId !== 'string') return null;
-    return {
-      ok: Boolean(data.ok),
-      error: data.error,
-      raffleId: data.raffleId,
-      title: data.title || 'Christmas Raffle Giveaway',
-      minGram: typeof data.minGram === 'number' ? data.minGram : 5,
-      prizePoolBtc: typeof data.prizePoolBtc === 'number' ? data.prizePoolBtc : 1,
-      winnersCount: typeof data.winnersCount === 'number' ? data.winnersCount : 100,
-      prizePerWinnerBtc:
-        typeof data.prizePerWinnerBtc === 'number' ? data.prizePerWinnerBtc : 0.01,
-      drawAt: Number(data.drawAt || Date.UTC(2026, 11, 25, 0, 0, 0, 0)),
-      serverNow: Number(data.serverNow || Date.now()),
-      btcPriceUsd: typeof data.btcPriceUsd === 'number' ? data.btcPriceUsd : 68000,
-      prizePoolUsd: typeof data.prizePoolUsd === 'number' ? data.prizePoolUsd : 68000,
-      prizePerWinnerUsd:
-        typeof data.prizePerWinnerUsd === 'number' ? data.prizePerWinnerUsd : 680,
-      totalEntrants: Number(data.totalEntrants || 0),
-      drawn: Boolean(data.drawn),
-      drawnAt: typeof data.drawnAt === 'number' ? data.drawnAt : null,
-      winners: Array.isArray(data.winners) ? data.winners : [],
-      myQualification: data.myQualification || null,
-      myEntry: data.myEntry || null,
-    };
+    return normalizeRaffleState(data);
   } catch {
     return null;
   }
@@ -660,7 +717,7 @@ export async function enterChristmasRaffle(
   if (!initData) {
     return {
       ok: false,
-      error: 'Open inside Telegram to verify your personal GRAM deposit and enter.',
+      error: 'Open inside Telegram to verify your personal GRAM balance and enter.',
     };
   }
   try {
@@ -673,30 +730,7 @@ export async function enterChristmasRaffle(
     if (!data || typeof data.raffleId !== 'string') {
       return { ok: false, error: data?.error || 'Could not enter the raffle right now.' };
     }
-    return {
-      ok: Boolean(data.ok),
-      alreadyEntered: Boolean(data.alreadyEntered),
-      error: data.error,
-      raffleId: data.raffleId,
-      title: data.title || 'Christmas Raffle Giveaway',
-      minGram: typeof data.minGram === 'number' ? data.minGram : 5,
-      prizePoolBtc: typeof data.prizePoolBtc === 'number' ? data.prizePoolBtc : 1,
-      winnersCount: typeof data.winnersCount === 'number' ? data.winnersCount : 100,
-      prizePerWinnerBtc:
-        typeof data.prizePerWinnerBtc === 'number' ? data.prizePerWinnerBtc : 0.01,
-      drawAt: Number(data.drawAt || Date.UTC(2026, 11, 25, 0, 0, 0, 0)),
-      serverNow: Number(data.serverNow || Date.now()),
-      btcPriceUsd: typeof data.btcPriceUsd === 'number' ? data.btcPriceUsd : 68000,
-      prizePoolUsd: typeof data.prizePoolUsd === 'number' ? data.prizePoolUsd : 68000,
-      prizePerWinnerUsd:
-        typeof data.prizePerWinnerUsd === 'number' ? data.prizePerWinnerUsd : 680,
-      totalEntrants: Number(data.totalEntrants || 0),
-      drawn: Boolean(data.drawn),
-      drawnAt: typeof data.drawnAt === 'number' ? data.drawnAt : null,
-      winners: Array.isArray(data.winners) ? data.winners : [],
-      myQualification: data.myQualification || null,
-      myEntry: data.myEntry || null,
-    };
+    return normalizeRaffleState(data);
   } catch {
     return { ok: false, error: 'Network error while verifying your raffle entry.' };
   }

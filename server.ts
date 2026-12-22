@@ -1718,6 +1718,7 @@ async function startServer() {
       res.json({
         ok: true,
         alreadyEntered: Boolean(result.alreadyEntered),
+        addedTickets: result.addedTickets ?? 0,
         ...result.state,
       });
       return;

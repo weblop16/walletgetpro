@@ -78,6 +78,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
   const [entering, setEntering] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
   const [copiedTicket, setCopiedTicket] = useState(false);
+  const [showAllTickets, setShowAllTickets] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [isDepositing, setIsDepositing] = useState(false);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
@@ -141,15 +142,34 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
   const prizePoolUsd = Math.round(prizePoolBtc * effectiveBtcPrice);
   const prizePerWinnerUsd = Math.round(prizePerWinnerBtc * effectiveBtcPrice);
   const totalEntrants = raffle?.totalEntrants ?? 0;
+  const totalTickets = raffle?.totalTickets ?? totalEntrants;
 
   const qualification = raffle?.myQualification || null;
   const depositAddress = qualification?.address || gramDepositAddress || '';
   const currentBalanceGram = qualification?.currentBalanceGram ?? 0;
-  const qualifyingGram = currentBalanceGram;
+  const eligibleTickets =
+    qualification?.eligibleTickets ?? Math.max(0, Math.floor((currentBalanceGram + 1e-9) / minGram));
+  const nextTicketAtGram = qualification?.nextTicketAtGram ?? (eligibleTickets + 1) * minGram;
+  const gramToNextTicket =
+    qualification?.gramToNextTicket ?? Math.max(0, +(nextTicketAtGram - currentBalanceGram).toFixed(4));
+  const progressToNextPct = Math.min(
+    100,
+    Math.round((((currentBalanceGram % minGram) + 1e-9) / minGram) * 100)
+  );
   const shortfallGram = Math.max(0, +(minGram - currentBalanceGram).toFixed(4));
-  const progressPct = Math.min(100, Math.round((currentBalanceGram / minGram) * 100));
-  const isQualified = Boolean(qualification?.qualified && currentBalanceGram >= minGram);
+  const firstTicketProgressPct = Math.min(100, Math.round((currentBalanceGram / minGram) * 100));
+  const isQualified = Boolean(qualification?.qualified && eligibleTickets >= 1);
   const myEntry = raffle?.myEntry || null;
+  const myTicketCount = myEntry?.ticketCount ?? 0;
+  const myTicketNumbers = myEntry?.ticketNumbers ?? (myEntry?.ticketNumber ? [myEntry.ticketNumber] : []);
+  const extraTicketsClaimable = myEntry ? Math.max(0, eligibleTickets - myTicketCount) : 0;
+  const depositForNextGram = myEntry
+    ? gramToNextTicket > 0
+      ? gramToNextTicket
+      : minGram
+    : shortfallGram > 0
+      ? shortfallGram
+      : minGram;
   const isDrawn = Boolean(raffle?.drawn);
 
   const handleCopyAddress = async () => {
@@ -208,11 +228,15 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
       }
 
       triggerHaptic('success');
+      const added = res.addedTickets ?? 0;
+      const newTotal = res.myEntry?.ticketCount ?? 1;
       setFeedback({
         ok: true,
         text: res.alreadyEntered
-          ? 'Your raffle ticket is already confirmed for the Dec 25 draw.'
-          : 'You are officially entered in the Christmas Raffle Giveaway!',
+          ? added > 0
+            ? `Claimed +${added} extra ticket${added === 1 ? '' : 's'}! You now hold ${newTotal} ticket${newTotal === 1 ? '' : 's'}.`
+            : `Your ${newTotal} raffle ticket${newTotal === 1 ? ' is' : 's are'} confirmed. Hold ${gramToNextTicket.toFixed(4)} more GRAM to unlock ticket #${newTotal + 1}.`
+          : `You're in! Claimed ${newTotal} raffle ticket${newTotal === 1 ? '' : 's'} for the Dec 25 draw.`,
       });
     } finally {
       setEntering(false);
@@ -231,7 +255,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
       return;
     }
 
-    const sendAmountGram = shortfallGram > 0 ? shortfallGram : minGram;
+    const sendAmountGram = depositForNextGram;
     setIsDepositing(true);
     triggerHaptic('light');
     try {
@@ -251,7 +275,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
       triggerHaptic('success');
       setFeedback({
         ok: true,
-        text: `Deposit of ${sendAmountGram} GRAM sent! Wait ~10–20s for confirmation, then tap Verify Balance & Enter.`,
+        text: `Deposit of ${sendAmountGram} GRAM sent! Wait ~10–20s for confirmation, then tap ${myEntry ? 'Update Tickets' : 'Verify Balance & Enter'}.`,
       });
       window.setTimeout(() => void loadRaffle(true), 9000);
       window.setTimeout(() => void loadRaffle(true), 20000);
@@ -384,15 +408,15 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 {minGram} GRAM
               </div>
               <div className="text-[11px] font-medium text-[#475569]">
-                Min balance
+                Per ticket
               </div>
             </div>
             <div>
               <div className="text-[15px] font-bold tabular-nums text-[#0F172A]">
-                {totalEntrants.toLocaleString('en-US')}
+                {totalTickets.toLocaleString('en-US')}
               </div>
-              <div className="text-[11px] font-medium text-[#475569]">
-                Entered
+              <div className="text-[11px] font-medium text-[#475569] tabular-nums">
+                {totalTickets === 1 ? 'Ticket' : 'Tickets'} ({totalEntrants} users)
               </div>
             </div>
           </div>
@@ -426,47 +450,130 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 {myEntry.isWinner ? <Trophy className="w-5 h-5" /> : <Ticket className="w-5 h-5" />}
               </div>
               <div className="min-w-0">
-                <div className="text-[16px] font-bold text-[#111827] dark:text-white">
+                <div className="text-[16px] font-bold text-[#111827] dark:text-white tabular-nums">
                   {myEntry.isWinner
                     ? `Winner · Rank #${myEntry.winnerRank}`
-                    : "You're entered in the draw"}
+                    : `${myTicketCount} Raffle ${myTicketCount === 1 ? 'Ticket' : 'Tickets'} Locked In`}
                 </div>
                 <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5 tabular-nums">
                   {myEntry.isWinner
                     ? `Prize allocation: ${myEntry.prizeBtc} BTC`
-                    : `Verified ${myEntry.qualifyingGram.toFixed(4)} GRAM balance · Drawn Dec 25`}
+                    : `Verified ${myEntry.qualifyingGram.toFixed(4)} GRAM · ${totalTickets > 0 ? `${Math.min(100, (myTicketCount / totalTickets) * 100).toFixed(1)}% of ticket pool` : 'Drawn Dec 25'}`}
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.07] px-4 py-3 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-[#6B7280] dark:text-slate-400">
-                Raffle ticket
+          <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.07] px-4 py-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-[#6B7280] dark:text-slate-400">
+                  {myTicketCount > 1 ? `Primary ticket (${myTicketCount} total)` : 'Raffle ticket'}
+                </div>
+                <div className="text-[18px] font-bold tracking-wide text-[#111827] dark:text-white tabular-nums">
+                  {myEntry.ticketNumber}
+                </div>
               </div>
-              <div className="text-[18px] font-bold tracking-wide text-[#111827] dark:text-white tabular-nums">
-                {myEntry.ticketNumber}
-              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyTicket()}
+                className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#151B26] border border-black/[0.06] dark:border-white/[0.1] text-[13px] font-semibold text-[#111827] dark:text-slate-100 hover:bg-[#F1F5F9] dark:hover:bg-[#1E2636] flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              >
+                {copiedTicket ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    Copy
+                  </>
+                )}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => void handleCopyTicket()}
-              className="min-h-[44px] px-3.5 rounded-xl bg-white dark:bg-[#151B26] border border-black/[0.06] dark:border-white/[0.1] text-[13px] font-semibold text-[#111827] dark:text-slate-100 hover:bg-[#F1F5F9] dark:hover:bg-[#1E2636] flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-            >
-              {copiedTicket ? (
-                <>
-                  <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  Copied
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />
-                  Copy
-                </>
-              )}
-            </button>
+
+            {myTicketNumbers.length > 1 && (
+              <div className="pt-2 border-t border-black/[0.05] dark:border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setShowAllTickets((prev) => !prev)}
+                  className="text-[12.5px] font-semibold text-[#0066FF] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                >
+                  {showAllTickets
+                    ? 'Hide ticket numbers'
+                    : `View all ${myTicketCount} tickets`}
+                </button>
+                {showAllTickets && (
+                  <div className="mt-2 flex flex-wrap gap-1.5 max-h-[120px] overflow-y-auto">
+                    {myTicketNumbers.map((code) => (
+                      <span
+                        key={code}
+                        className="px-2 py-1 rounded-lg bg-white dark:bg-[#151B26] border border-black/[0.06] dark:border-white/[0.08] text-[11.5px] font-mono text-[#111827] dark:text-slate-200 tabular-nums"
+                      >
+                        {code}
+                      </span>
+                    ))}
+                    {myTicketCount > myTicketNumbers.length && (
+                      <span className="px-2 py-1 text-[11.5px] font-medium text-[#6B7280] dark:text-slate-400 tabular-nums">
+                        +{myTicketCount - myTicketNumbers.length} more
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+
+          {!isDrawn && (
+            <div className="space-y-2.5 pt-1">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
+                  <span>
+                    {extraTicketsClaimable > 0
+                      ? `${extraTicketsClaimable} extra ticket${extraTicketsClaimable === 1 ? '' : 's'} ready to claim`
+                      : `Next ticket at ${nextTicketAtGram} GRAM`}
+                  </span>
+                  <span className="font-semibold text-[#0066FF] dark:text-[#60A5FA]">
+                    {extraTicketsClaimable > 0
+                      ? `${eligibleTickets} eligible`
+                      : `${gramToNextTicket.toFixed(4)} GRAM away`}
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#E8F1FF] dark:bg-white/[0.08] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      extraTicketsClaimable > 0
+                        ? 'bg-emerald-500'
+                        : 'bg-gradient-to-r from-[#0066FF] to-[#3B82F6]'
+                    }`}
+                    style={{ width: `${extraTicketsClaimable > 0 ? 100 : progressToNextPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleEnterRaffle()}
+                disabled={entering || loading || !isInsideTelegram}
+                className="w-full min-h-[46px] rounded-xl bg-[#0066FF] hover:bg-[#0052CC] disabled:opacity-50 text-white font-semibold text-[14px] flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-[0_6px_16px_rgba(0,102,255,0.2)]"
+              >
+                {entering ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Checking balance for tickets…
+                  </>
+                ) : (
+                  <>
+                    <Ticket className="w-4 h-4" />
+                    {extraTicketsClaimable > 0
+                      ? `Claim +${extraTicketsClaimable} Extra ${extraTicketsClaimable === 1 ? 'Ticket' : 'Tickets'}`
+                      : 'Refresh & Update Tickets'}
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </section>
       ) : (
         /* Qualification & Entry Card */
@@ -474,20 +581,22 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-[16px] font-bold text-[#111827] dark:text-white">
-                {isQualified ? 'Ready to enter' : 'Balance requirement'}
+                {isQualified
+                  ? `${eligibleTickets} ${eligibleTickets === 1 ? 'ticket' : 'tickets'} ready`
+                  : 'Earn raffle tickets'}
               </h2>
               <p className="text-[13px] text-[#6B7280] dark:text-slate-400 mt-0.5 tabular-nums">
                 {isQualified
-                  ? `You hold ${currentBalanceGram.toFixed(4)} GRAM in your wallet.`
-                  : `Hold at least ${minGram} GRAM in your personal GRAM wallet to qualify.`}
+                  ? `Hold more GRAM for extra tickets — every ${minGram} GRAM = 1 ticket.`
+                  : `Every ${minGram} GRAM balance held in your wallet earns 1 ticket.`}
               </p>
             </div>
             <div className="text-right shrink-0 tabular-nums">
               <div className="text-[15px] font-bold text-[#111827] dark:text-white">
-                {qualifyingGram.toFixed(2)} / {minGram}
+                {eligibleTickets} {eligibleTickets === 1 ? 'ticket' : 'tickets'}
               </div>
               <div className="text-[11px] font-medium text-[#6B7280] dark:text-slate-400">
-                GRAM
+                {currentBalanceGram.toFixed(2)} GRAM held
               </div>
             </div>
           </div>
@@ -498,13 +607,15 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 className={`h-full rounded-full transition-all duration-300 ${
                   isQualified ? 'bg-emerald-500' : 'bg-gradient-to-r from-[#0066FF] to-[#3B82F6]'
                 }`}
-                style={{ width: `${progressPct}%` }}
+                style={{ width: `${isQualified ? progressToNextPct : firstTicketProgressPct}%` }}
               />
             </div>
             <div className="flex items-center justify-between text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
               <span>Current balance {currentBalanceGram.toFixed(4)} GRAM</span>
               <span className={isQualified ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>
-                {isQualified ? 'Qualified' : `${shortfallGram.toFixed(4)} GRAM left`}
+                {isQualified
+                  ? `${gramToNextTicket.toFixed(4)} GRAM to ticket #${eligibleTickets + 1}`
+                  : `${shortfallGram.toFixed(4)} GRAM to 1st ticket`}
               </span>
             </div>
           </div>
@@ -517,7 +628,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
 
           {!isInsideTelegram && (
             <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.07] px-3.5 py-2.5 text-[12.5px] text-[#4B5563] dark:text-slate-300">
-              Open this app inside Telegram to access your personal GRAM deposit address and claim your raffle ticket.
+              Open this app inside Telegram to access your personal GRAM deposit address and claim your raffle tickets.
             </div>
           )}
 
@@ -536,7 +647,9 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
               ) : (
                 <>
                   <Ticket className="w-4 h-4" />
-                  {isQualified ? 'Enter Christmas Raffle' : 'Verify Balance & Enter'}
+                  {isQualified
+                    ? `Enter & Claim ${eligibleTickets} ${eligibleTickets === 1 ? 'Ticket' : 'Tickets'}`
+                    : 'Verify Balance & Enter'}
                 </>
               )}
             </button>
@@ -545,17 +658,19 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
       )}
 
       {/* Personal GRAM Deposit Card */}
-      {!myEntry && !isDrawn && depositAddress && (
+      {!isDrawn && depositAddress && (
         <section className="rounded-[22px] bg-white dark:bg-[#151B26] border border-black/[0.05] dark:border-white/[0.07] p-5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className="text-[15.5px] font-bold text-[#111827] dark:text-white">
-                Your personal GRAM wallet
+                {myEntry ? 'Add GRAM to earn more tickets' : 'Your personal GRAM wallet'}
               </h3>
               <p className="text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5">
-                Send at least {shortfallGram > 0 ? `${shortfallGram} GRAM` : `${minGram} GRAM`} on the TON network.
+                {myEntry
+                  ? `Hold ${depositForNextGram} more GRAM to unlock your next ticket.`
+                  : `Send at least ${depositForNextGram} GRAM on the TON network.`}
                 {liveGramPriceUsd && liveGramPriceUsd > 0
-                  ? ` (≈ $${((shortfallGram > 0 ? shortfallGram : minGram) * liveGramPriceUsd).toFixed(2)})`
+                  ? ` (≈ $${(depositForNextGram * liveGramPriceUsd).toFixed(2)})`
                   : ''}
               </p>
             </div>
@@ -614,7 +729,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                   {isDepositing
                     ? 'Sending…'
                     : tonWallet
-                      ? `Deposit ${shortfallGram > 0 ? shortfallGram : minGram} GRAM`
+                      ? `Deposit ${depositForNextGram} GRAM`
                       : 'Connect wallet'}
                 </button>
               </div>
@@ -632,18 +747,18 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
           {[
             {
               step: '1',
-              title: `Hold at least ${minGram} GRAM balance`,
-              desc: 'Keep at least 5 GRAM inside your personal GRAM wallet address above.',
+              title: `Every ${minGram} GRAM held = 1 ticket`,
+              desc: `Hold ${minGram} GRAM in your personal wallet for 1 ticket, 10 GRAM for 2 tickets, 50 GRAM for 10 tickets, and so on.`,
             },
             {
               step: '2',
-              title: 'Verify & claim your ticket',
-              desc: 'Tap Verify Balance & Enter once confirmed on-chain to lock in your ticket number.',
+              title: 'Stack tickets to boost winning odds',
+              desc: 'Tap Verify Balance & Enter (or Update Tickets anytime) to lock in every ticket your balance earns.',
             },
             {
               step: '3',
               title: '100 winners share 1 BTC on Dec 25',
-              desc: `Each selected winner receives ${prizePerWinnerBtc} BTC (≈ $${prizePerWinnerUsd.toLocaleString('en-US')}) after the December 25 draw.`,
+              desc: `Each ticket enters the weighted draw. Selected winners each receive ${prizePerWinnerBtc} BTC (≈ $${prizePerWinnerUsd.toLocaleString('en-US')}).`,
             },
           ].map((item) => (
             <div key={item.step} className="px-5 py-3.5 flex items-start gap-3">

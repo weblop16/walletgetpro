@@ -3157,7 +3157,7 @@ export default function App() {
             Christmas Raffle · 1 BTC Giveaway
           </div>
           <div className="text-[12px] font-medium text-[#475569] truncate tabular-nums mt-0.5">
-            Hold 5 GRAM balance to qualify · 100 winners · Dec 25
+            1 ticket per 5 GRAM held · 100 winners · Dec 25
           </div>
         </div>
       </div>

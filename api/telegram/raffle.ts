@@ -71,6 +71,7 @@ export default async function handler(
     sendJson(res, 200, {
       ok: true,
       alreadyEntered: Boolean(result.alreadyEntered),
+      addedTickets: result.addedTickets ?? 0,
       ...result.state,
     });
     return;
