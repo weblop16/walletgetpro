@@ -69,6 +69,7 @@ import {
   enterChristmasRaffle,
   getAdminRaffleSummary,
   getChristmasRaffleState,
+  syncUserRaffleEntryWithBalance,
 } from './api/_lib/raffle.js';
 
 dotenv.config();
@@ -1551,6 +1552,14 @@ async function startServer() {
         res.status(400).json(result);
         return;
       }
+      if (typeof result.remainingBalanceTon === 'number') {
+        void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
+        await syncUserRaffleEntryWithBalance({
+          telegramId,
+          currentBalanceGram: result.remainingBalanceTon,
+          depositAddress: result.fromAddress,
+        }).catch(() => {});
+      }
       res.json(result);
       return;
     }
@@ -1758,6 +1767,8 @@ async function startServer() {
         res.status(400).json({
           ok: false,
           error: result.error,
+          removedTickets: result.removedTickets ?? 0,
+          entryRemoved: Boolean(result.entryRemoved),
           ...result.state,
         });
         return;
@@ -1767,6 +1778,8 @@ async function startServer() {
         ok: true,
         alreadyEntered: Boolean(result.alreadyEntered),
         addedTickets: result.addedTickets ?? 0,
+        removedTickets: result.removedTickets ?? 0,
+        entryRemoved: Boolean(result.entryRemoved),
         ...result.state,
       });
       return;
@@ -1917,6 +1930,11 @@ async function startServer() {
       ]);
       if (balance.ok) {
         void saveCachedGramBalances({ [telegramId]: balance.balanceTon });
+        void syncUserRaffleEntryWithBalance({
+          telegramId,
+          currentBalanceGram: balance.balanceTon,
+          depositAddress: derived.address,
+        }).catch(() => {});
       }
       res.json({
         ok: true,
@@ -1942,6 +1960,14 @@ async function startServer() {
         res.status(400).json(result);
         return;
       }
+      if (typeof result.remainingBalanceTon === 'number') {
+        void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
+        await syncUserRaffleEntryWithBalance({
+          telegramId,
+          currentBalanceGram: result.remainingBalanceTon,
+          depositAddress: derived.address,
+        }).catch(() => {});
+      }
       res.json(result);
       return;
     }
@@ -1959,6 +1985,14 @@ async function startServer() {
       if (!result.ok) {
         res.status(400).json({ ...result, requiredGram, gramPriceUsd });
         return;
+      }
+      if (typeof result.remainingBalanceTon === 'number') {
+        void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
+        await syncUserRaffleEntryWithBalance({
+          telegramId,
+          currentBalanceGram: result.remainingBalanceTon,
+          depositAddress: derived.address,
+        }).catch(() => {});
       }
       res.json({
         ...result,

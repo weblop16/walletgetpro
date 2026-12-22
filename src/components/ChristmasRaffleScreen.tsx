@@ -229,13 +229,16 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
 
       triggerHaptic('success');
       const added = res.addedTickets ?? 0;
+      const removed = res.removedTickets ?? 0;
       const newTotal = res.myEntry?.ticketCount ?? 1;
       setFeedback({
         ok: true,
         text: res.alreadyEntered
           ? added > 0
             ? `Claimed +${added} extra ticket${added === 1 ? '' : 's'}! You now hold ${newTotal} ticket${newTotal === 1 ? '' : 's'}.`
-            : `Your ${newTotal} raffle ticket${newTotal === 1 ? ' is' : 's are'} confirmed. Hold ${gramToNextTicket.toFixed(4)} more GRAM to unlock ticket #${newTotal + 1}.`
+            : removed > 0
+              ? `Updated for your current balance: ${removed} ticket${removed === 1 ? ' was' : 's were'} removed. You now hold ${newTotal} ticket${newTotal === 1 ? '' : 's'}.`
+              : `Your ${newTotal} raffle ticket${newTotal === 1 ? ' is' : 's are'} confirmed. Hold ${gramToNextTicket.toFixed(4)} more GRAM to unlock ticket #${newTotal + 1}.`
           : `You're in! Claimed ${newTotal} raffle ticket${newTotal === 1 ? '' : 's'} for the Dec 25 draw.`,
       });
     } finally {
@@ -752,8 +755,8 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
             },
             {
               step: '2',
-              title: 'Stack tickets to boost winning odds',
-              desc: 'Tap Verify Balance & Enter (or Update Tickets anytime) to lock in every ticket your balance earns.',
+              title: 'Tickets stay tied to your live balance',
+              desc: 'Tap Update Tickets anytime to add more. Withdrawing GRAM automatically reduces or removes tickets based on your current balance.',
             },
             {
               step: '3',

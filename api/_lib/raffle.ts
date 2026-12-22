@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   deriveUserGramWallet,
   fetchTonAddressBalance,
+  fetchTonAddressesBalancesBulk,
   fetchTonIncomingDeposits,
   isGramWalletMasterConfigured,
   isValidTelegramId,
@@ -299,6 +300,193 @@ async function upsertRaffleEntry(entry: RaffleEntryRecord): Promise<RaffleEntryR
   });
 }
 
+async function deleteRaffleEntry(telegramId: string): Promise<void> {
+  const redisCfg = getRedisConfig();
+  if (redisCfg) {
+    await redisCmd(redisCfg, ['HDEL', REDIS_ENTRIES_KEY, telegramId]);
+    return;
+  }
+
+  await withLocalLock(async () => {
+    const store = await readLocalStore();
+    if (store.entries[telegramId]) {
+      delete store.entries[telegramId];
+      await writeLocalStore(store);
+    }
+  });
+}
+
+/**
+ * Adjusts or removes a user's raffle entry when their current GRAM balance drops.
+ * Safe against transient RPC errors: callers must only invoke with a verified live
+ * balance or immediately after a confirmed withdrawal broadcast.
+ */
+export async function syncUserRaffleEntryWithBalance(params: {
+  telegramId: string;
+  currentBalanceGram: number;
+  totalDepositedGram?: number;
+  depositAddress?: string;
+}): Promise<{
+  changed: boolean;
+  removed: boolean;
+  prevTickets: number;
+  nextTickets: number;
+  entry: RaffleEntryRecord | null;
+}> {
+  const telegramId = params.telegramId.trim();
+  const draw = await getRaffleDrawRecord();
+  if (draw) {
+    return { changed: false, removed: false, prevTickets: 0, nextTickets: 0, entry: null };
+  }
+
+  const existing = await getRaffleEntryByTelegramId(telegramId);
+  if (!existing) {
+    return { changed: false, removed: false, prevTickets: 0, nextTickets: 0, entry: null };
+  }
+
+  const safeBalance = +Math.max(0, Number.isFinite(params.currentBalanceGram) ? params.currentBalanceGram : 0).toFixed(4);
+  const prevTickets = getEntryTicketCount(existing);
+  const eligibleTickets = computeTicketsForGram(safeBalance);
+
+  if (eligibleTickets <= 0) {
+    await deleteRaffleEntry(telegramId);
+    return { changed: true, removed: true, prevTickets, nextTickets: 0, entry: null };
+  }
+
+  if (eligibleTickets < prevTickets) {
+    const prevCodes = getEntryTicketNumbers(existing);
+    const trimmedCodes = prevCodes.slice(0, Math.min(eligibleTickets, MAX_STORED_TICKET_CODES));
+    const updated: RaffleEntryRecord = {
+      ...existing,
+      ticketNumber: trimmedCodes[0] || existing.ticketNumber,
+      ticketCount: eligibleTickets,
+      ticketNumbers: trimmedCodes,
+      depositAddress: params.depositAddress || existing.depositAddress,
+      verifiedBalanceGram: safeBalance,
+      verifiedDepositedGram:
+        typeof params.totalDepositedGram === 'number'
+          ? params.totalDepositedGram
+          : existing.verifiedDepositedGram,
+      qualifyingGram: safeBalance,
+      updatedAt: Date.now(),
+    };
+    await upsertRaffleEntry(updated);
+    return { changed: true, removed: false, prevTickets, nextTickets: eligibleTickets, entry: updated };
+  }
+
+  return { changed: false, removed: false, prevTickets, nextTickets: prevTickets, entry: existing };
+}
+
+/**
+ * Bulk-verifies all stored raffle entrants against live TON balances and trims or
+ * removes entries whose wallets have withdrawn GRAM. Skips any address whose RPC check
+ * fails so transient errors never wipe valid tickets.
+ */
+export async function reconcileAllRaffleEntriesOnChain(
+  entriesInput?: RaffleEntryRecord[]
+): Promise<{ entries: RaffleEntryRecord[]; removedCount: number; trimmedCount: number }> {
+  const entries = entriesInput ?? (await listRaffleEntries());
+  if (entries.length === 0 || !isGramWalletMasterConfigured()) {
+    return { entries, removedCount: 0, trimmedCount: 0 };
+  }
+
+  const addrByTgId = new Map<string, string>();
+  const addresses: string[] = [];
+  for (const entry of entries) {
+    const derived = deriveUserGramWallet(entry.telegramId);
+    const addr = derived?.address || entry.depositAddress;
+    if (!addr) continue;
+    addrByTgId.set(entry.telegramId, addr);
+    addresses.push(addr);
+  }
+
+  if (addresses.length === 0) {
+    return { entries, removedCount: 0, trimmedCount: 0 };
+  }
+
+  const liveBalances = await fetchTonAddressesBalancesBulk(addresses);
+  const kept: RaffleEntryRecord[] = [];
+  const toDelete: string[] = [];
+  const toUpdate: RaffleEntryRecord[] = [];
+  let removedCount = 0;
+  let trimmedCount = 0;
+
+  for (const entry of entries) {
+    const addr = addrByTgId.get(entry.telegramId);
+    const live = addr ? liveBalances[addr] : undefined;
+    if (!live || !live.ok) {
+      // Keep entry untouched if on-chain lookup failed transiently
+      kept.push(entry);
+      continue;
+    }
+
+    const safeBalance = +Math.max(0, live.balanceTon).toFixed(4);
+    const prevTickets = getEntryTicketCount(entry);
+    const eligibleTickets = computeTicketsForGram(safeBalance);
+
+    if (eligibleTickets <= 0) {
+      toDelete.push(entry.telegramId);
+      removedCount += 1;
+      continue;
+    }
+
+    if (eligibleTickets < prevTickets) {
+      const trimmedCodes = getEntryTicketNumbers(entry).slice(
+        0,
+        Math.min(eligibleTickets, MAX_STORED_TICKET_CODES)
+      );
+      const updated: RaffleEntryRecord = {
+        ...entry,
+        ticketNumber: trimmedCodes[0] || entry.ticketNumber,
+        ticketCount: eligibleTickets,
+        ticketNumbers: trimmedCodes,
+        verifiedBalanceGram: safeBalance,
+        qualifyingGram: safeBalance,
+        updatedAt: Date.now(),
+      };
+      toUpdate.push(updated);
+      kept.push(updated);
+      trimmedCount += 1;
+      continue;
+    }
+
+    kept.push(entry);
+  }
+
+  if (toDelete.length > 0 || toUpdate.length > 0) {
+    const redisCfg = getRedisConfig();
+    if (redisCfg) {
+      try {
+        if (toDelete.length > 0) {
+          await redisCmd(redisCfg, ['HDEL', REDIS_ENTRIES_KEY, ...toDelete]);
+        }
+        if (toUpdate.length > 0) {
+          const hsetArgs: Array<string | number> = [];
+          for (const u of toUpdate) {
+            hsetArgs.push(u.telegramId, JSON.stringify(u));
+          }
+          await redisCmd(redisCfg, ['HSET', REDIS_ENTRIES_KEY, ...hsetArgs]);
+        }
+      } catch {
+        // Fallback best-effort individual updates
+        await Promise.all([
+          ...toDelete.map((id) => deleteRaffleEntry(id).catch(() => {})),
+          ...toUpdate.map((u) => upsertRaffleEntry(u).catch(() => {})),
+        ]);
+      }
+    } else {
+      await withLocalLock(async () => {
+        const store = await readLocalStore();
+        for (const id of toDelete) delete store.entries[id];
+        for (const u of toUpdate) store.entries[u.telegramId] = u;
+        await writeLocalStore(store);
+      });
+    }
+  }
+
+  return { entries: kept, removedCount, trimmedCount };
+}
+
 async function saveRaffleDrawRecord(draw: RaffleDrawRecord): Promise<void> {
   const redisCfg = getRedisConfig();
   if (redisCfg) {
@@ -405,16 +593,43 @@ export async function getChristmasRaffleState(params?: {
   telegramId?: string;
 }): Promise<RafflePublicState> {
   const telegramId = params?.telegramId?.trim() || '';
-  const [entries, draw, btcPriceUsd, myQualification] = await Promise.all([
+  const [rawEntries, draw, btcPriceUsd, myQualification] = await Promise.all([
     listRaffleEntries(),
     getRaffleDrawRecord(),
     fetchLiveBtcPriceUsd().catch(() => 68000),
     telegramId ? checkUserGramQualification(telegramId) : Promise.resolve(null),
   ]);
 
-  const existingEntry = telegramId
+  let entries = rawEntries;
+  let existingEntry = telegramId
     ? entries.find((item) => item.telegramId === telegramId) || null
     : null;
+
+  // Automatically trim or remove the user's tickets if their verified live balance dropped
+  if (
+    !draw &&
+    existingEntry &&
+    myQualification &&
+    myQualification.configured &&
+    !myQualification.error
+  ) {
+    const syncRes = await syncUserRaffleEntryWithBalance({
+      telegramId,
+      currentBalanceGram: myQualification.currentBalanceGram,
+      totalDepositedGram: myQualification.totalDepositedGram,
+      depositAddress: myQualification.address,
+    });
+    if (syncRes.changed) {
+      if (syncRes.removed) {
+        entries = entries.filter((item) => item.telegramId !== telegramId);
+        existingEntry = null;
+      } else if (syncRes.entry) {
+        entries = entries.map((item) => (item.telegramId === telegramId ? syncRes.entry! : item));
+        existingEntry = syncRes.entry;
+      }
+    }
+  }
+
   const winningEntry =
     existingEntry && draw
       ? draw.winners.find((w) => w.telegramId === existingEntry.telegramId) || null
@@ -474,6 +689,8 @@ export async function enterChristmasRaffle(params: {
   ok: boolean;
   alreadyEntered?: boolean;
   addedTickets?: number;
+  removedTickets?: number;
+  entryRemoved?: boolean;
   error?: string;
   state: RafflePublicState;
 }> {
@@ -538,12 +755,52 @@ export async function enterChristmasRaffle(params: {
     const prevCodes = getEntryTicketNumbers(existing);
     const targetCount = qualification.eligibleTickets;
 
-    if (targetCount <= prevCount) {
+    if (targetCount <= 0) {
+      await deleteRaffleEntry(telegramId);
+      const state = await getChristmasRaffleState({ telegramId });
+      return {
+        ok: false,
+        removedTickets: prevCount,
+        entryRemoved: true,
+        error: `Your current balance is below ${RAFFLE_MIN_GRAM} GRAM, so your ${prevCount} raffle ${prevCount === 1 ? 'ticket has' : 'tickets have'} been removed.`,
+        state,
+      };
+    }
+
+    if (targetCount < prevCount) {
+      const removedTickets = prevCount - targetCount;
+      const trimmedCodes = prevCodes.slice(0, Math.min(targetCount, MAX_STORED_TICKET_CODES));
+      const updated: RaffleEntryRecord = {
+        ...existing,
+        displayName: (params.displayName || existing.displayName || 'Telegram User').trim().slice(0, 64),
+        handle: (params.handle || existing.handle || '').trim().slice(0, 64),
+        depositAddress: qualification.address || existing.depositAddress,
+        ticketNumber: trimmedCodes[0] || existing.ticketNumber,
+        ticketCount: targetCount,
+        ticketNumbers: trimmedCodes,
+        verifiedBalanceGram: qualification.currentBalanceGram,
+        verifiedDepositedGram: qualification.totalDepositedGram,
+        qualifyingGram: qualification.currentBalanceGram,
+        updatedAt: Date.now(),
+      };
+      await upsertRaffleEntry(updated);
       const state = await getChristmasRaffleState({ telegramId });
       return {
         ok: true,
         alreadyEntered: true,
         addedTickets: 0,
+        removedTickets,
+        state,
+      };
+    }
+
+    if (targetCount === prevCount) {
+      const state = await getChristmasRaffleState({ telegramId });
+      return {
+        ok: true,
+        alreadyEntered: true,
+        addedTickets: 0,
+        removedTickets: 0,
         state,
       };
     }
@@ -564,7 +821,7 @@ export async function enterChristmasRaffle(params: {
       ticketNumbers: newCodes,
       verifiedBalanceGram: qualification.currentBalanceGram,
       verifiedDepositedGram: qualification.totalDepositedGram,
-      qualifyingGram: Math.max(existing.qualifyingGram, qualification.currentBalanceGram),
+      qualifyingGram: qualification.currentBalanceGram,
       updatedAt: Date.now(),
     };
 
@@ -574,6 +831,7 @@ export async function enterChristmasRaffle(params: {
       ok: true,
       alreadyEntered: true,
       addedTickets: extraNeeded,
+      removedTickets: 0,
       state,
     };
   }
@@ -620,9 +878,18 @@ export async function drawChristmasRaffleWinners(): Promise<{
     return { ok: true, alreadyDrawn: true, draw: existingDraw };
   }
 
-  const entries = await listRaffleEntries();
-  if (entries.length === 0) {
+  const rawEntries = await listRaffleEntries();
+  if (rawEntries.length === 0) {
     return { ok: false, error: 'No qualified participants have entered the Christmas Raffle yet.' };
+  }
+
+  // Re-verify all entrants' current live GRAM balances before drawing so withdrawn wallets cannot win
+  const { entries } = await reconcileAllRaffleEntriesOnChain(rawEntries);
+  if (entries.length === 0) {
+    return {
+      ok: false,
+      error: `No participants currently hold at least ${RAFFLE_MIN_GRAM} GRAM in their wallet.`,
+    };
   }
 
   // Weighted sampling without replacement: every ticket held gives 1 proportional draw slot.
@@ -695,7 +962,10 @@ export async function getAdminRaffleSummary(): Promise<{
   entries: Array<RaffleEntryRecord & { ticketCount: number }>;
   winners: RaffleWinnerRecord[];
 }> {
-  const [entries, draw] = await Promise.all([listRaffleEntries(), getRaffleDrawRecord()]);
+  const [rawEntries, draw] = await Promise.all([listRaffleEntries(), getRaffleDrawRecord()]);
+  const entries = !draw && rawEntries.length > 0
+    ? (await reconcileAllRaffleEntriesOnChain(rawEntries)).entries
+    : rawEntries;
   const normalizedEntries = entries.map((e) => ({
     ...e,
     ticketCount: getEntryTicketCount(e),

@@ -589,6 +589,8 @@ export interface ChristmasRaffleState {
   ok: boolean;
   alreadyEntered?: boolean;
   addedTickets?: number;
+  removedTickets?: number;
+  entryRemoved?: boolean;
   error?: string;
   raffleId: string;
   title: string;
@@ -624,6 +626,8 @@ function normalizeRaffleState(data: Partial<ChristmasRaffleState>): ChristmasRaf
     ok: Boolean(data.ok),
     alreadyEntered: Boolean(data.alreadyEntered),
     addedTickets: typeof data.addedTickets === 'number' ? data.addedTickets : 0,
+    removedTickets: typeof data.removedTickets === 'number' ? data.removedTickets : 0,
+    entryRemoved: Boolean(data.entryRemoved),
     error: data.error,
     raffleId: data.raffleId || 'xmas-2026',
     title: data.title || 'Christmas Raffle Giveaway',

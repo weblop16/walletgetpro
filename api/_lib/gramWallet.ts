@@ -647,6 +647,7 @@ export async function sendFromDerivedGramWallet(params: {
   fromAddress?: string;
   toAddress?: string;
   amountTon?: number;
+  remainingBalanceTon?: number;
   seqno?: number;
   error?: string;
 }> {
@@ -746,11 +747,19 @@ export async function sendFromDerivedGramWallet(params: {
       ],
     });
 
+    const remainingNano = params.sendMax
+      ? 0n
+      : balanceNano > transferNano
+        ? balanceNano - transferNano
+        : 0n;
+    const remainingBalanceTon = Math.max(0, +(Number(remainingNano) / 1e9).toFixed(6));
+
     return {
       ok: true,
       fromAddress: derived.address,
       toAddress: normalizedDest,
       amountTon: +(Number(transferNano) / 1e9).toFixed(6),
+      remainingBalanceTon,
       seqno,
     };
   } catch (err) {

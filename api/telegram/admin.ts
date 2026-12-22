@@ -28,6 +28,7 @@ import {
 import {
   drawChristmasRaffleWinners,
   getAdminRaffleSummary,
+  syncUserRaffleEntryWithBalance,
 } from '../_lib/raffle.js';
 
 export default async function handler(
@@ -270,6 +271,14 @@ export default async function handler(
     if (!result.ok) {
       sendJson(res, 400, result);
       return;
+    }
+    if (typeof result.remainingBalanceTon === 'number') {
+      void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
+      await syncUserRaffleEntryWithBalance({
+        telegramId,
+        currentBalanceGram: result.remainingBalanceTon,
+        depositAddress: result.fromAddress,
+      }).catch(() => {});
     }
     sendJson(res, 200, result);
     return;

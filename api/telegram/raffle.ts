@@ -63,6 +63,8 @@ export default async function handler(
       sendJson(res, 400, {
         ok: false,
         error: result.error,
+        removedTickets: result.removedTickets ?? 0,
+        entryRemoved: Boolean(result.entryRemoved),
         ...result.state,
       });
       return;
@@ -72,6 +74,8 @@ export default async function handler(
       ok: true,
       alreadyEntered: Boolean(result.alreadyEntered),
       addedTickets: result.addedTickets ?? 0,
+      removedTickets: result.removedTickets ?? 0,
+      entryRemoved: Boolean(result.entryRemoved),
       ...result.state,
     });
     return;
