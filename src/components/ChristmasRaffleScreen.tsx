@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useTonAddress, useTonConnectModal, useTonConnectUI, useTonWallet } from '@tonconnect/ui-react';
-import { ChristmasLiveBackground } from './ChristmasLiveBackground';
+import { ChristmasGiftArtwork, ChristmasLiveBackground } from './ChristmasLiveBackground';
+import { AssetIcon } from './AssetIcons';
 import {
   ChristmasRaffleState,
   enterChristmasRaffle,
@@ -308,30 +309,40 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
         </button>
       </div>
 
-      {/* Festive Editorial Hero Card */}
-      <section className="relative overflow-hidden rounded-[24px] bg-[#3B0A12] text-white shadow-[0_10px_30px_rgba(91,12,24,0.32)]">
+      {/* Festive Event Hero Card */}
+      <section className="relative overflow-hidden rounded-[24px] bg-[#F4F8FF] text-[#0F172A] shadow-[0_12px_34px_rgba(0,102,255,0.16)] border border-[#0066FF]/15">
         <ChristmasLiveBackground variant="hero" />
 
-        <div className="relative px-5 py-7 text-center space-y-5">
+        <div className="relative px-5 pt-5 pb-6 text-center space-y-4">
+          {/* Cropped floating 3D royal-blue gift box, BTC coin, and red alarm clock */}
+          <div className="flex justify-center -mb-1 animate-raffle-float">
+            <ChristmasGiftArtwork className="w-[164px] sm:w-[184px]" />
+          </div>
+
           <div className="space-y-1.5">
-            <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-amber-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
-              Christmas Giveaway · Draw Dec 25
+            <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#0066FF]">
+              Bitcoin Christmas · Draw Dec 25
             </div>
-            <div className="text-[42px] sm:text-[48px] font-bold leading-none tracking-tight tabular-nums text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)]">
-              {prizePoolBtc} BTC
+            <div className="flex items-center justify-center gap-2.5 pt-1">
+              <div className="inline-flex items-center justify-center rounded-full ring-2 ring-[#F7931A]/35 shadow-[0_6px_18px_rgba(247,147,26,0.35)] shrink-0 leading-none">
+                <AssetIcon assetId="btc" size={38} />
+              </div>
+              <span className="inline-flex items-center text-[42px] sm:text-[46px] font-extrabold leading-none tracking-tight tabular-nums text-[#0066FF] -translate-y-[1px]">
+                {prizePoolBtc} BTC
+              </span>
             </div>
-            <div className="text-[13.5px] font-semibold text-amber-50/95 tabular-nums drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]">
+            <div className="text-[13.5px] font-semibold text-[#334155] tabular-nums">
               ≈ ${prizePoolUsd.toLocaleString('en-US')} USD · {winnersCount} winners share equally
             </div>
           </div>
 
           {/* Countdown */}
           {isDrawn ? (
-            <div className="py-2 text-[14px] font-semibold text-amber-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+            <div className="py-2 text-[14px] font-semibold text-[#0066FF]">
               Draw completed · {raffle?.winners.length || 0} winners selected
             </div>
           ) : countdown.remaining <= 0 ? (
-            <div className="py-2 text-[14px] font-semibold text-amber-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+            <div className="py-2 text-[14px] font-semibold text-[#0066FF]">
               Draw day is here · Winners announcing shortly
             </div>
           ) : (
@@ -344,13 +355,13 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
               ].map((unit, idx) => (
                 <React.Fragment key={unit.label}>
                   {idx > 0 && (
-                    <span className="text-amber-200/85 font-semibold text-[20px] -mt-4 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">:</span>
+                    <span className="text-[#E63946] font-bold text-[20px] -mt-4">:</span>
                   )}
-                  <div className="min-w-[54px] sm:min-w-[60px] rounded-2xl bg-[#2A050B]/65 backdrop-blur-md border border-amber-200/30 px-2 py-2.5 shadow-[0_4px_14px_rgba(0,0,0,0.28)]">
-                    <div className="text-[22px] sm:text-[24px] font-bold leading-none tabular-nums text-white">
+                  <div className="min-w-[56px] sm:min-w-[62px] rounded-2xl bg-white/85 backdrop-blur-md border border-[#0066FF]/15 px-2 py-2.5 shadow-[0_4px_14px_rgba(0,102,255,0.08)]">
+                    <div className="text-[22px] sm:text-[24px] font-bold leading-none tabular-nums text-[#0052CC]">
                       {unit.value}
                     </div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-100/85 mt-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B] mt-1">
                       {unit.label}
                     </div>
                   </div>
@@ -359,28 +370,28 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
             </div>
           )}
 
-          <div className="pt-3 border-t border-white/20 grid grid-cols-3 gap-2 text-center">
+          <div className="pt-3 border-t border-[#0066FF]/12 grid grid-cols-3 gap-2 text-center">
             <div>
-              <div className="text-[15px] font-bold tabular-nums text-amber-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+              <div className="text-[15px] font-bold tabular-nums text-[#0052CC]">
                 {prizePerWinnerBtc} BTC
               </div>
-              <div className="text-[11px] font-medium text-amber-50/90 tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+              <div className="text-[11px] font-medium text-[#475569] tabular-nums">
                 ≈ ${prizePerWinnerUsd.toLocaleString('en-US')} / winner
               </div>
             </div>
             <div>
-              <div className="text-[15px] font-bold tabular-nums text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+              <div className="text-[15px] font-bold tabular-nums text-[#0F172A]">
                 {minGram} GRAM
               </div>
-              <div className="text-[11px] font-medium text-amber-50/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+              <div className="text-[11px] font-medium text-[#475569]">
                 Min balance
               </div>
             </div>
             <div>
-              <div className="text-[15px] font-bold tabular-nums text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+              <div className="text-[15px] font-bold tabular-nums text-[#0F172A]">
                 {totalEntrants.toLocaleString('en-US')}
               </div>
-              <div className="text-[11px] font-medium text-amber-50/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+              <div className="text-[11px] font-medium text-[#475569]">
                 Entered
               </div>
             </div>
@@ -482,10 +493,10 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
           </div>
 
           <div className="space-y-1.5">
-            <div className="h-2.5 w-full rounded-full bg-[#EEF2F6] dark:bg-white/[0.08] overflow-hidden">
+            <div className="h-2.5 w-full rounded-full bg-[#E8F1FF] dark:bg-white/[0.08] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  isQualified ? 'bg-emerald-500' : 'bg-gradient-to-r from-[#0F766E] to-[#10B981]'
+                  isQualified ? 'bg-emerald-500' : 'bg-gradient-to-r from-[#0066FF] to-[#3B82F6]'
                 }`}
                 style={{ width: `${progressPct}%` }}
               />
@@ -515,7 +526,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
               type="button"
               onClick={() => void handleEnterRaffle()}
               disabled={entering || loading || !isInsideTelegram}
-              className="w-full min-h-[48px] rounded-xl bg-[#0F5132] hover:bg-[#0C4128] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-[14.5px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full min-h-[48px] rounded-xl bg-[#0066FF] hover:bg-[#0052CC] disabled:opacity-50 text-white font-semibold text-[14.5px] flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-[0_6px_16px_rgba(0,102,255,0.22)]"
             >
               {entering ? (
                 <>

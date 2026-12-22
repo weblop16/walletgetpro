@@ -908,10 +908,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 
       {/* Christmas Raffle Management Card */}
       {raffleSummary && (
-        <section className="rounded-[18px] bg-white dark:bg-[#151B26] border border-emerald-500/20 dark:border-emerald-500/25 p-4 space-y-3">
+        <section className="rounded-[18px] bg-white dark:bg-[#151B26] border border-[#0066FF]/20 dark:border-[#3B82F6]/30 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-[#EBF3FF] dark:bg-[#0066FF]/15 text-[#0066FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
                 <Gift className="w-5 h-5" />
               </div>
               <div className="min-w-0">
@@ -976,7 +976,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmingRaffleDraw(true)}
-                    className="min-h-[38px] px-3 rounded-xl bg-[#0F5132] hover:bg-[#0C4128] dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                    className="min-h-[38px] px-3 rounded-xl bg-[#0066FF] hover:bg-[#0052CC] text-white text-xs font-semibold cursor-pointer"
                   >
                     Draw winners
                   </button>

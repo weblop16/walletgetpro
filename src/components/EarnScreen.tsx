@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
-  Gift,
   Megaphone,
   RefreshCw,
   Send as SendIcon,
@@ -25,7 +24,7 @@ import {
   triggerHaptic,
 } from '../utils/telegram';
 import { PlatinumWavePattern, SilverWavePattern } from './SilverWavePattern';
-import { ChristmasLiveBackground } from './ChristmasLiveBackground';
+import { ChristmasGiftArtwork, ChristmasLiveBackground } from './ChristmasLiveBackground';
 
 interface EarnScreenProps {
   invitedFriends: InvitedFriend[];
@@ -307,23 +306,23 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         <button
           type="button"
           onClick={onOpenRaffle}
-          className="relative w-full overflow-hidden text-left bg-[#3B0A12] text-white rounded-[20px] p-4 shadow-[0_8px_22px_rgba(91,12,24,0.24)] border border-amber-300/30 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
+          className="relative w-full overflow-hidden text-left bg-[#F4F8FF] text-[#0F172A] rounded-[20px] p-3.5 shadow-[0_8px_22px_rgba(0,102,255,0.13)] border border-[#0066FF]/20 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
         >
           <ChristmasLiveBackground variant="banner" />
           <div className="relative flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-amber-300/25 border border-amber-200/35 text-amber-200 flex items-center justify-center shrink-0 backdrop-blur-sm">
-              <Gift className="w-5 h-5" />
+            <div className="rounded-xl bg-white/80 border border-[#0066FF]/12 p-1 shrink-0 shadow-xs">
+              <ChristmasGiftArtwork className="w-[52px]" />
             </div>
             <div className="min-w-0">
-              <div className="text-[15px] font-bold text-white truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+              <div className="text-[15px] font-bold text-[#0052CC] truncate">
                 Christmas Raffle · 1 BTC Giveaway
               </div>
-              <div className="text-[12.5px] font-medium text-amber-50/90 truncate tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
-                Hold 5+ GRAM balance · 100 winners share 1 BTC · Drawn Dec 25
+              <div className="text-[12.5px] font-medium text-[#475569] truncate tabular-nums">
+                Hold 5+ GRAM balance · 100 winners · Dec 25
               </div>
             </div>
           </div>
-          <ChevronRight className="relative w-4 h-4 text-amber-200 shrink-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
+          <ChevronRight className="relative w-4 h-4 text-[#0066FF] shrink-0" />
         </button>
       )}
 

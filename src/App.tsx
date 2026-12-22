@@ -56,7 +56,7 @@ import { FloatingLeaderboardButton } from './components/FloatingLeaderboardButto
 import { ProfileScreen } from './components/ProfileScreen';
 import { AdminScreen } from './components/AdminScreen';
 import { ChristmasRaffleScreen } from './components/ChristmasRaffleScreen';
-import { ChristmasLiveBackground } from './components/ChristmasLiveBackground';
+import { ChristmasGiftArtwork, ChristmasLiveBackground } from './components/ChristmasLiveBackground';
 import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
 import { MiniSparkline } from './components/MiniSparkline';
@@ -3145,23 +3145,23 @@ export default function App() {
         triggerHaptic('light');
         setSubView({ type: 'raffle' });
       }}
-      className="relative w-full overflow-hidden rounded-[20px] bg-[#3B0A12] text-white text-left shadow-[0_8px_22px_rgba(91,12,24,0.24)] border border-amber-300/30 px-4 py-3.5 min-h-[68px] flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
+      className="relative w-full overflow-hidden rounded-[20px] bg-[#F4F8FF] text-[#0F172A] text-left shadow-[0_8px_22px_rgba(0,102,255,0.13)] border border-[#0066FF]/20 px-3.5 py-2.5 min-h-[70px] flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
     >
       <ChristmasLiveBackground variant="banner" />
       <div className="relative flex items-center gap-3 min-w-0">
-        <div className="w-10 h-10 rounded-full bg-amber-300/25 border border-amber-200/35 text-amber-200 flex items-center justify-center shrink-0 backdrop-blur-sm">
-          <Gift className="w-5 h-5" />
+        <div className="rounded-xl bg-white/80 border border-[#0066FF]/12 p-1 shrink-0 shadow-xs">
+          <ChristmasGiftArtwork className="w-[52px]" />
         </div>
         <div className="min-w-0">
-          <div className="text-[14.5px] font-bold tracking-tight text-white truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+          <div className="text-[14.5px] font-bold tracking-tight text-[#0052CC] truncate">
             Christmas Raffle · 1 BTC Giveaway
           </div>
-          <div className="text-[12px] font-medium text-amber-50/90 truncate tabular-nums mt-0.5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
-            Hold 5 GRAM balance to qualify · 100 winners · Drawn Dec 25
+          <div className="text-[12px] font-medium text-[#475569] truncate tabular-nums mt-0.5">
+            Hold 5 GRAM balance to qualify · 100 winners · Dec 25
           </div>
         </div>
       </div>
-      <ChevronRight className="relative w-4 h-4 text-amber-200 shrink-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]" />
+      <ChevronRight className="relative w-4 h-4 text-[#0066FF] shrink-0" />
     </button>
   );
 

@@ -208,6 +208,20 @@
   will-change: transform, opacity;
 }
 
+@keyframes raffleGiftFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.animate-raffle-float {
+  animation: raffleGiftFloat 4.2s ease-in-out infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-trophy-float,
   .animate-raffle-pan,
@@ -215,7 +229,8 @@
   .animate-raffle-snow-banner,
   .animate-raffle-twinkle,
   .animate-raffle-bokeh,
-  .animate-raffle-sheen {
+  .animate-raffle-sheen,
+  .animate-raffle-float {
     animation: none;
     will-change: auto;
   }
