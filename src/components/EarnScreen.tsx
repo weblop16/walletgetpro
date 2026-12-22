@@ -319,7 +319,7 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
                 Christmas Raffle · 1 BTC Giveaway
               </div>
               <div className="text-[12.5px] font-medium text-amber-50/90 truncate tabular-nums drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
-                Deposit 5+ GRAM · 100 winners share 1 BTC · Drawn Dec 25
+                Hold 5+ GRAM balance · 100 winners share 1 BTC · Drawn Dec 25
               </div>
             </div>
           </div>

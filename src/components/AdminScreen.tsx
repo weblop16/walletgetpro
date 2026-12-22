@@ -1036,7 +1036,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 ))
               ) : (
                 <div className="text-xs text-[#6B7280] dark:text-slate-400 py-2">
-                  No qualified entrants yet. Users must deposit at least 5 GRAM to their personal GRAM wallet to enter.
+                  No qualified entrants yet. Users must hold at least 5 GRAM balance in their personal GRAM wallet to enter.
                 </div>
               )}
             </div>

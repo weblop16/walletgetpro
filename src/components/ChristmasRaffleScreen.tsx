@@ -144,11 +144,10 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
   const qualification = raffle?.myQualification || null;
   const depositAddress = qualification?.address || gramDepositAddress || '';
   const currentBalanceGram = qualification?.currentBalanceGram ?? 0;
-  const totalDepositedGram = qualification?.totalDepositedGram ?? 0;
-  const qualifyingGram = qualification?.qualifyingGram ?? 0;
-  const shortfallGram = Math.max(0, +(minGram - qualifyingGram).toFixed(4));
-  const progressPct = Math.min(100, Math.round((qualifyingGram / minGram) * 100));
-  const isQualified = Boolean(qualification?.qualified || qualifyingGram >= minGram);
+  const qualifyingGram = currentBalanceGram;
+  const shortfallGram = Math.max(0, +(minGram - currentBalanceGram).toFixed(4));
+  const progressPct = Math.min(100, Math.round((currentBalanceGram / minGram) * 100));
+  const isQualified = Boolean(qualification?.qualified && currentBalanceGram >= minGram);
   const myEntry = raffle?.myEntry || null;
   const isDrawn = Boolean(raffle?.drawn);
 
@@ -179,7 +178,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
       triggerHaptic('warning');
       setFeedback({
         ok: false,
-        text: 'Open inside Telegram to verify your personal GRAM deposit and enter.',
+        text: 'Open inside Telegram to verify your personal GRAM balance and enter.',
       });
       return;
     }
@@ -202,7 +201,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
           ok: false,
           text:
             res.error ||
-            `Deposit at least ${minGram} GRAM to your personal GRAM wallet to qualify.`,
+            `Hold at least ${minGram} GRAM balance in your personal GRAM wallet to qualify.`,
         });
         return;
       }
@@ -251,7 +250,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
       triggerHaptic('success');
       setFeedback({
         ok: true,
-        text: `Deposit of ${sendAmountGram} GRAM sent! Wait ~10–20s for confirmation, then tap Verify Deposit & Enter.`,
+        text: `Deposit of ${sendAmountGram} GRAM sent! Wait ~10–20s for confirmation, then tap Verify Balance & Enter.`,
       });
       window.setTimeout(() => void loadRaffle(true), 9000);
       window.setTimeout(() => void loadRaffle(true), 20000);
@@ -374,7 +373,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 {minGram} GRAM
               </div>
               <div className="text-[11px] font-medium text-amber-50/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
-                Min deposit
+                Min balance
               </div>
             </div>
             <div>
@@ -424,7 +423,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
                 <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5 tabular-nums">
                   {myEntry.isWinner
                     ? `Prize allocation: ${myEntry.prizeBtc} BTC`
-                    : `Verified ${myEntry.qualifyingGram.toFixed(4)} GRAM deposit · Drawn Dec 25`}
+                    : `Verified ${myEntry.qualifyingGram.toFixed(4)} GRAM balance · Drawn Dec 25`}
                 </div>
               </div>
             </div>
@@ -464,12 +463,12 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-[16px] font-bold text-[#111827] dark:text-white">
-                {isQualified ? 'Ready to enter' : 'Deposit requirement'}
+                {isQualified ? 'Ready to enter' : 'Balance requirement'}
               </h2>
               <p className="text-[13px] text-[#6B7280] dark:text-slate-400 mt-0.5 tabular-nums">
                 {isQualified
-                  ? `You have ${qualifyingGram.toFixed(4)} GRAM verified on-chain.`
-                  : `Deposit ${minGram} GRAM to your personal GRAM wallet to qualify.`}
+                  ? `You hold ${currentBalanceGram.toFixed(4)} GRAM in your wallet.`
+                  : `Hold at least ${minGram} GRAM in your personal GRAM wallet to qualify.`}
               </p>
             </div>
             <div className="text-right shrink-0 tabular-nums">
@@ -492,9 +491,7 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
               />
             </div>
             <div className="flex items-center justify-between text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
-              <span>
-                Balance {currentBalanceGram.toFixed(4)} · Deposited {totalDepositedGram.toFixed(4)}
-              </span>
+              <span>Current balance {currentBalanceGram.toFixed(4)} GRAM</span>
               <span className={isQualified ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>
                 {isQualified ? 'Qualified' : `${shortfallGram.toFixed(4)} GRAM left`}
               </span>
@@ -523,12 +520,12 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
               {entering ? (
                 <>
                   <RefreshCw className="w-4 h-4 animate-spin" />
-                  Verifying on-chain deposit…
+                  Verifying wallet balance…
                 </>
               ) : (
                 <>
                   <Ticket className="w-4 h-4" />
-                  {isQualified ? 'Enter Christmas Raffle' : 'Verify Deposit & Enter'}
+                  {isQualified ? 'Enter Christmas Raffle' : 'Verify Balance & Enter'}
                 </>
               )}
             </button>
@@ -624,13 +621,13 @@ export const ChristmasRaffleScreen: React.FC<ChristmasRaffleScreenProps> = ({
           {[
             {
               step: '1',
-              title: `Deposit at least ${minGram} GRAM`,
-              desc: 'Send GRAM on the TON network to your personal GRAM wallet address above.',
+              title: `Hold at least ${minGram} GRAM balance`,
+              desc: 'Keep at least 5 GRAM inside your personal GRAM wallet address above.',
             },
             {
               step: '2',
               title: 'Verify & claim your ticket',
-              desc: 'Tap Verify Deposit & Enter once confirmed on-chain to lock in your ticket number.',
+              desc: 'Tap Verify Balance & Enter once confirmed on-chain to lock in your ticket number.',
             },
             {
               step: '3',

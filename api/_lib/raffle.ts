@@ -356,8 +356,7 @@ export async function checkUserGramQualification(
   const totalDepositedGram = +deposits
     .reduce((sum, dep) => sum + (Number.isFinite(dep.amountTon) && dep.amountTon > 0 ? dep.amountTon : 0), 0)
     .toFixed(4);
-  const qualifyingGram = +Math.max(currentBalanceGram, totalDepositedGram).toFixed(4);
-  const bothFailed = !balanceRes.ok && !depositsRes.ok;
+  const qualifyingGram = currentBalanceGram;
 
   return {
     configured: true,
@@ -366,10 +365,10 @@ export async function checkUserGramQualification(
     totalDepositedGram,
     qualifyingGram,
     minRequiredGram: RAFFLE_MIN_GRAM,
-    qualified: qualifyingGram >= RAFFLE_MIN_GRAM,
+    qualified: balanceRes.ok && currentBalanceGram >= RAFFLE_MIN_GRAM,
     depositCount: deposits.length,
-    error: bothFailed
-      ? balanceRes.error || depositsRes.error || 'Could not reach TON network to verify your deposit.'
+    error: !balanceRes.ok
+      ? balanceRes.error || 'Could not reach TON network to verify your GRAM balance.'
       : undefined,
   };
 }
@@ -480,11 +479,11 @@ export async function enterChristmasRaffle(params: {
   }
 
   if (!qualification.qualified) {
-    const remaining = Math.max(0, +(RAFFLE_MIN_GRAM - qualification.qualifyingGram).toFixed(4));
+    const remaining = Math.max(0, +(RAFFLE_MIN_GRAM - qualification.currentBalanceGram).toFixed(4));
     const state = await getChristmasRaffleState({ telegramId });
     return {
       ok: false,
-      error: `Deposit at least ${remaining} more GRAM to your personal GRAM wallet to qualify (minimum ${RAFFLE_MIN_GRAM} GRAM).`,
+      error: `Hold at least ${remaining} more GRAM in your personal GRAM wallet to qualify (minimum ${RAFFLE_MIN_GRAM} GRAM balance required).`,
       state,
     };
   }
