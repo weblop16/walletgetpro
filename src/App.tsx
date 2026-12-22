@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { THEME, useTonAddress, useTonConnectModal, useTonConnectUI } from '@tonconnect/ui-react';
+import { Analytics } from '@vercel/analytics/react';
 import {
   applyLiveCurrencyRates,
   ASSET_ORDER,
@@ -3906,6 +3907,9 @@ export default function App() {
         }}
         onDismiss={handleDismissWelcomeSheet}
       />
+
+      {/* Vercel Web Analytics */}
+      <Analytics />
     </div>
   );
 }
