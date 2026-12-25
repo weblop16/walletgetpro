@@ -13,7 +13,6 @@ import {
   sendJson,
   verifyTelegramInitData,
 } from '../_lib/telegram.js';
-import { syncUserRaffleEntryWithBalance } from '../_lib/raffle.js';
 
 export default async function handler(
   req: IncomingMessage & { body?: unknown },
@@ -79,11 +78,6 @@ export default async function handler(
     ]);
     if (balance.ok) {
       void saveCachedGramBalances({ [telegramId]: balance.balanceTon });
-      void syncUserRaffleEntryWithBalance({
-        telegramId,
-        currentBalanceGram: balance.balanceTon,
-        depositAddress: derived.address,
-      }).catch(() => {});
     }
     sendJson(res, 200, {
       ok: true,
@@ -111,11 +105,6 @@ export default async function handler(
     }
     if (typeof result.remainingBalanceTon === 'number') {
       void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
-      await syncUserRaffleEntryWithBalance({
-        telegramId,
-        currentBalanceGram: result.remainingBalanceTon,
-        depositAddress: derived.address,
-      }).catch(() => {});
     }
     sendJson(res, 200, result);
     return;

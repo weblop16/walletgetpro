@@ -7,7 +7,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  Gift,
   KeyRound,
   LogOut,
   Minus,
@@ -25,12 +24,9 @@ import {
 } from 'lucide-react';
 import {
   AdminDashboardStats,
-  AdminRaffleSummary,
   AdminUserSummary,
-  drawAdminChristmasRaffle,
   fetchAdminBnbWalletBalance,
   fetchAdminBnbWalletsBalances,
-  fetchAdminRaffleSummary,
   fetchAdminStatus,
   fetchAdminUsers,
   fetchAdminWalletBalance,
@@ -113,12 +109,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawSendMax, setWithdrawSendMax] = useState(false);
   const [withdrawingWallet, setWithdrawingWallet] = useState(false);
-
-  const [raffleSummary, setRaffleSummary] = useState<AdminRaffleSummary | null>(null);
-  const [showRaffleDetails, setShowRaffleDetails] = useState(false);
-  const [confirmingRaffleDraw, setConfirmingRaffleDraw] = useState(false);
-  const [drawingRaffle, setDrawingRaffle] = useState(false);
-  const [raffleNotice, setRaffleNotice] = useState('');
 
   const checkStatus = useCallback(async (currentToken?: string) => {
     setCheckingStatus(true);
@@ -242,21 +232,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   );
 
   const loadUsers = useCallback(
-    async (activeToken: string, queryText = '', options?: { skipRaffle?: boolean }) => {
+    async (activeToken: string, queryText = '') => {
       if (!activeToken) return;
       setLoadingUsers(true);
       setListError('');
       try {
-        const usersPromise = fetchAdminUsers({ token: activeToken, query: queryText });
-        const rafflePromise = options?.skipRaffle
-          ? Promise.resolve(null)
-          : fetchAdminRaffleSummary(activeToken).catch(() => null);
-        const [res, raffleRes] = await Promise.all([usersPromise, rafflePromise]);
+        const res = await fetchAdminUsers({ token: activeToken, query: queryText });
         setUsers(res.users);
         setStats(res.stats);
-        if (raffleRes && raffleRes.ok) {
-          setRaffleSummary(raffleRes);
-        }
 
         // Seed cached balances immediately so the table shows values while live bulk refresh runs
         if (res.users.length > 0) {
@@ -319,7 +302,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     const q = searchQuery.trim();
     if (!q) return;
     const timer = window.setTimeout(() => {
-      void loadUsers(token, q, { skipRaffle: true });
+      void loadUsers(token, q);
     }, 350);
     return () => window.clearTimeout(timer);
   }, [token, searchQuery, isServerListTruncated, loadUsers]);
@@ -963,145 +946,6 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               {stats.weeklyReferrals.toLocaleString('en-US')}
             </div>
           </div>
-        </section>
-      )}
-
-      {/* Christmas Raffle Management Card */}
-      {raffleSummary && (
-        <section className="rounded-[18px] bg-white dark:bg-[#151B26] border border-[#0066FF]/20 dark:border-[#3B82F6]/30 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[#EBF3FF] dark:bg-[#0066FF]/15 text-[#0066FF] dark:text-[#60A5FA] flex items-center justify-center shrink-0">
-                <Gift className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[14.5px] font-bold text-[#111827] dark:text-white truncate">
-                  Christmas Raffle · 1 BTC Giveaway
-                </div>
-                <div className="text-[12px] text-[#6B7280] dark:text-slate-400 tabular-nums">
-                  {raffleSummary.totalTickets ?? raffleSummary.totalEntrants ?? 0} tickets ·{' '}
-                  {raffleSummary.totalEntrants ?? 0} entrants ·{' '}
-                  {(raffleSummary.totalVerifiedGram ?? 0).toFixed(2)} GRAM ·{' '}
-                  {raffleSummary.drawn
-                    ? `Drawn (${raffleSummary.winners?.length || 0} winners)`
-                    : 'Draw Dec 25, 2026'}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowRaffleDetails((prev) => !prev)}
-                className="min-h-[38px] px-3 rounded-xl bg-[#F3F4F6] hover:bg-[#E5E7EB] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-semibold text-[#111827] dark:text-slate-100 cursor-pointer"
-              >
-                {showRaffleDetails ? 'Hide list' : 'View entrants'}
-              </button>
-              {!raffleSummary.drawn && (raffleSummary.totalEntrants ?? 0) > 0 && (
-                confirmingRaffleDraw ? (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={drawingRaffle}
-                      onClick={async () => {
-                        setDrawingRaffle(true);
-                        setRaffleNotice('');
-                        try {
-                          const res = await drawAdminChristmasRaffle(token);
-                          if (!res.ok) {
-                            setRaffleNotice(res.error || 'Could not draw winners.');
-                          } else {
-                            setRaffleSummary(res);
-                            setShowRaffleDetails(true);
-                            setRaffleNotice(
-                              `Draw complete! Selected ${res.winners?.length || 0} winners.`
-                            );
-                          }
-                        } finally {
-                          setDrawingRaffle(false);
-                          setConfirmingRaffleDraw(false);
-                        }
-                      }}
-                      className="min-h-[38px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
-                    >
-                      {drawingRaffle ? 'Drawing…' : 'Confirm draw'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingRaffleDraw(false)}
-                      className="min-h-[38px] px-2.5 rounded-xl bg-[#F3F4F6] dark:bg-white/[0.08] text-xs font-semibold text-[#4B5563] dark:text-slate-300 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingRaffleDraw(true)}
-                    className="min-h-[38px] px-3 rounded-xl bg-[#0066FF] hover:bg-[#0052CC] text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Draw winners
-                  </button>
-                )
-              )}
-            </div>
-          </div>
-
-          {raffleNotice && (
-            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/25 px-3 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200">
-              {raffleNotice}
-            </div>
-          )}
-
-          {showRaffleDetails && (
-            <div className="border-t border-black/[0.06] dark:border-white/[0.08] pt-3 space-y-2 max-h-[260px] overflow-y-auto">
-              {raffleSummary.drawn && raffleSummary.winners && raffleSummary.winners.length > 0 ? (
-                raffleSummary.winners.map((w) => (
-                  <div
-                    key={w.ticketNumber}
-                    className="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-black/[0.04] dark:border-white/[0.05] last:border-b-0"
-                  >
-                    <div className="min-w-0 truncate">
-                      <span className="font-bold text-emerald-600 dark:text-emerald-400 mr-1.5 tabular-nums">
-                        #{w.rank}
-                      </span>
-                      <span className="font-semibold text-[#111827] dark:text-white">
-                        {w.displayName}
-                      </span>
-                      <span className="text-[#6B7280] dark:text-slate-400 ml-1.5 tabular-nums">
-                        {w.ticketNumber} · id:{w.telegramId}
-                      </span>
-                    </div>
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-                      {w.prizeBtc} BTC
-                    </span>
-                  </div>
-                ))
-              ) : raffleSummary.entries && raffleSummary.entries.length > 0 ? (
-                raffleSummary.entries.map((entry) => (
-                  <div
-                    key={entry.ticketNumber}
-                    className="flex items-center justify-between gap-2 text-xs py-1.5 border-b border-black/[0.04] dark:border-white/[0.05] last:border-b-0"
-                  >
-                    <div className="min-w-0 truncate">
-                      <span className="font-semibold text-[#111827] dark:text-white">
-                        {entry.displayName}
-                      </span>
-                      <span className="text-[#6B7280] dark:text-slate-400 ml-1.5 tabular-nums">
-                        {entry.ticketCount ?? 1} {(entry.ticketCount ?? 1) === 1 ? 'ticket' : 'tickets'} · id:{entry.telegramId}
-                      </span>
-                    </div>
-                    <span className="font-semibold text-[#111827] dark:text-slate-200 tabular-nums shrink-0">
-                      {entry.qualifyingGram.toFixed(4)} GRAM
-                    </span>
-                  </div>
-                ))
-              ) : (
-                <div className="text-xs text-[#6B7280] dark:text-slate-400 py-2">
-                  No qualified entrants yet. Every 5 GRAM held in a personal GRAM wallet earns 1 raffle ticket.
-                </div>
-              )}
-            </div>
-          )}
         </section>
       )}
 

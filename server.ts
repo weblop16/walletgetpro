@@ -61,13 +61,6 @@ import {
   isBnbWalletMasterConfigured,
   sendFromDerivedBnbWallet,
 } from './api/_lib/bnbWallet.js';
-import {
-  drawChristmasRaffleWinners,
-  enterChristmasRaffle,
-  getAdminRaffleSummary,
-  getChristmasRaffleState,
-  syncUserRaffleEntryWithBalance,
-} from './api/_lib/raffle.js';
 
 dotenv.config();
 
@@ -1551,11 +1544,6 @@ async function startServer() {
       }
       if (typeof result.remainingBalanceTon === 'number') {
         void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
-        await syncUserRaffleEntryWithBalance({
-          telegramId,
-          currentBalanceGram: result.remainingBalanceTon,
-          depositAddress: result.fromAddress,
-        }).catch(() => {});
       }
       res.json(result);
       return;
@@ -1697,95 +1685,7 @@ async function startServer() {
       return;
     }
 
-    if (action === 'get_raffle_summary') {
-      const summary = await getAdminRaffleSummary();
-      res.json({ ok: true, ...summary });
-      return;
-    }
-
-    if (action === 'draw_raffle') {
-      const result = await drawChristmasRaffleWinners();
-      if (!result.ok) {
-        res.status(400).json(result);
-        return;
-      }
-      const summary = await getAdminRaffleSummary();
-      res.json({
-        ok: true,
-        alreadyDrawn: Boolean(result.alreadyDrawn),
-        ...summary,
-      });
-      return;
-    }
-
     res.status(400).json({ ok: false, error: 'Unknown admin action.' });
-  });
-
-  app.get('/api/telegram/raffle', async (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const state = await getChristmasRaffleState();
-    res.json({ ok: true, ...state });
-  });
-
-  app.post('/api/telegram/raffle', async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const body = (req.body || {}) as {
-      action?: string;
-      initData?: string;
-    };
-    const action = typeof body.action === 'string' ? body.action.trim() : 'status';
-    const initData = typeof body.initData === 'string' ? body.initData : '';
-    const botToken = getBotToken();
-    const verified = initData && botToken ? verifyTelegramInitData(initData, botToken) : null;
-
-    if (action === 'enter') {
-      if (!botToken) {
-        res.status(503).json({
-          ok: false,
-          error: 'Telegram server authentication is not configured.',
-        });
-        return;
-      }
-      if (!verified) {
-        res.status(401).json({
-          ok: false,
-          error: 'Open inside Telegram to verify your personal GRAM deposit and enter the raffle.',
-        });
-        return;
-      }
-
-      const result = await enterChristmasRaffle({
-        telegramId: String(verified.user.id),
-        displayName: verified.user.displayName,
-        handle: verified.user.handle,
-      });
-
-      if (!result.ok) {
-        res.status(400).json({
-          ok: false,
-          error: result.error,
-          removedTickets: result.removedTickets ?? 0,
-          entryRemoved: Boolean(result.entryRemoved),
-          ...result.state,
-        });
-        return;
-      }
-
-      res.json({
-        ok: true,
-        alreadyEntered: Boolean(result.alreadyEntered),
-        addedTickets: result.addedTickets ?? 0,
-        removedTickets: result.removedTickets ?? 0,
-        entryRemoved: Boolean(result.entryRemoved),
-        ...result.state,
-      });
-      return;
-    }
-
-    const state = await getChristmasRaffleState({
-      telegramId: verified ? String(verified.user.id) : undefined,
-    });
-    res.json({ ok: true, ...state });
   });
 
   app.post('/api/telegram/bnb-wallet', async (req, res) => {
@@ -1927,11 +1827,6 @@ async function startServer() {
       ]);
       if (balance.ok) {
         void saveCachedGramBalances({ [telegramId]: balance.balanceTon });
-        void syncUserRaffleEntryWithBalance({
-          telegramId,
-          currentBalanceGram: balance.balanceTon,
-          depositAddress: derived.address,
-        }).catch(() => {});
       }
       res.json({
         ok: true,
@@ -1959,11 +1854,6 @@ async function startServer() {
       }
       if (typeof result.remainingBalanceTon === 'number') {
         void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
-        await syncUserRaffleEntryWithBalance({
-          telegramId,
-          currentBalanceGram: result.remainingBalanceTon,
-          depositAddress: derived.address,
-        }).catch(() => {});
       }
       res.json(result);
       return;

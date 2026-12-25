@@ -5,7 +5,6 @@ import {
   Bell,
   Check,
   ChevronDown,
-  ChevronRight,
   Clock,
   Copy,
   DollarSign,
@@ -55,8 +54,6 @@ import { LeaderboardScreen } from './components/LeaderboardScreen';
 import { FloatingLeaderboardButton } from './components/FloatingLeaderboardButton';
 import { ProfileScreen } from './components/ProfileScreen';
 import { AdminScreen } from './components/AdminScreen';
-import { ChristmasRaffleScreen } from './components/ChristmasRaffleScreen';
-import { ChristmasGiftArtwork, ChristmasLiveBackground } from './components/ChristmasLiveBackground';
 import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
 import { MiniSparkline } from './components/MiniSparkline';
@@ -3080,33 +3077,6 @@ export default function App() {
     return null;
   };
 
-  const renderChristmasRaffleBanner = () => (
-    <button
-      type="button"
-      onClick={() => {
-        triggerHaptic('light');
-        setSubView({ type: 'raffle' });
-      }}
-      className="relative w-full overflow-hidden rounded-[20px] bg-[#F4F8FF] text-[#0F172A] text-start shadow-[0_8px_22px_rgba(0,102,255,0.13)] border border-[#0066FF]/20 px-3.5 py-2.5 min-h-[70px] flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
-    >
-      <ChristmasLiveBackground variant="banner" />
-      <div className="relative flex items-center gap-3 min-w-0">
-        <div className="rounded-xl bg-white/80 border border-[#0066FF]/12 p-1 shrink-0 shadow-xs">
-          <ChristmasGiftArtwork className="w-[52px]" />
-        </div>
-        <div className="min-w-0">
-          <div className="text-[14.5px] font-bold tracking-tight text-[#0052CC] truncate">
-            {t('home.raffleBannerTitle')}
-          </div>
-          <div className="text-[12px] font-medium text-[#475569] truncate tabular-nums mt-0.5">
-            {t('home.raffleBannerSub')}
-          </div>
-        </div>
-      </div>
-      <ChevronRight className="relative w-4 h-4 text-[#0066FF] shrink-0 rtl:rotate-180" />
-    </button>
-  );
-
   const sortedAssetOrder = [...ASSET_ORDER].sort((a, b) => {
     const balA = wallet.balances[a] || 0;
     const balB = wallet.balances[b] || 0;
@@ -3506,19 +3476,6 @@ export default function App() {
         />
       );
     }
-    if (subView.type === 'raffle') {
-      return (
-        <ChristmasRaffleScreen
-          isInsideTelegram={inTelegram}
-          gramDepositAddress={tgSyncMeta.gramDepositAddress}
-          liveBtcPriceUsd={liveAssets.btc.priceUsd}
-          liveGramPriceUsd={liveAssets.gram.priceUsd}
-          showBackButton={showBack}
-          onBack={() => setSubView({ type: 'none' })}
-          onOpenReceiveGram={() => handleOpenReceive('gram')}
-        />
-      );
-    }
     return null;
   };
 
@@ -3569,7 +3526,6 @@ export default function App() {
               {renderUserTopRow()}
               {renderBalanceCard()}
               {renderPendingReferralBanner()}
-              {renderChristmasRaffleBanner()}
               {renderAssetsList()}
               {renderRecentActivityPreview()}
             </div>
@@ -3608,10 +3564,6 @@ export default function App() {
                 triggerHaptic('light');
                 setActiveTab('leaderboard');
                 setSubView({ type: 'none' });
-              }}
-              onOpenRaffle={() => {
-                triggerHaptic('light');
-                setSubView({ type: 'raffle' });
               }}
               onClaimManualCode={handleClaimManualCode}
               onVerifyChannelTask={handleVerifyChannelTask}
@@ -3701,7 +3653,6 @@ export default function App() {
               {renderPendingReferralBanner()}
               {activeTab === 'wallet' && (
                 <>
-                  {renderChristmasRaffleBanner()}
                   {renderAssetsList()}
                   {renderRecentActivityPreview()}
                 </>
@@ -3738,10 +3689,6 @@ export default function App() {
                     triggerHaptic('light');
                     setActiveTab('leaderboard');
                     setSubView({ type: 'none' });
-                  }}
-                  onOpenRaffle={() => {
-                    triggerHaptic('light');
-                    setSubView({ type: 'raffle' });
                   }}
                   onClaimManualCode={handleClaimManualCode}
                   onVerifyChannelTask={handleVerifyChannelTask}

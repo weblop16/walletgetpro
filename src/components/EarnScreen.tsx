@@ -24,7 +24,6 @@ import {
   triggerHaptic,
 } from '../utils/telegram';
 import { PlatinumWavePattern, SilverWavePattern } from './SilverWavePattern';
-import { ChristmasGiftArtwork, ChristmasLiveBackground } from './ChristmasLiveBackground';
 import { useI18n } from '../i18n';
 
 interface EarnScreenProps {
@@ -47,7 +46,6 @@ interface EarnScreenProps {
   showBackButton?: boolean;
   onBack: () => void;
   onOpenLeaderboard?: () => void;
-  onOpenRaffle?: () => void;
   onClaimManualCode: (code: string) => Promise<{ claimed: boolean; reason?: string; referrerName?: string }>;
   onVerifyChannelTask: () => Promise<{
     claimed: boolean;
@@ -79,7 +77,6 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   showBackButton = true,
   onBack,
   onOpenLeaderboard,
-  onOpenRaffle,
   onClaimManualCode,
   onVerifyChannelTask,
   onRefreshInvites,
@@ -301,31 +298,6 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           </div>
           <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
         </section>
-      )}
-
-      {/* Christmas Raffle Entry Card */}
-      {onOpenRaffle && (
-        <button
-          type="button"
-          onClick={onOpenRaffle}
-          className="relative w-full overflow-hidden text-start bg-[#F4F8FF] text-[#0F172A] rounded-[20px] p-3.5 shadow-[0_8px_22px_rgba(0,102,255,0.13)] border border-[#0066FF]/20 flex items-center justify-between gap-3 active:scale-[0.99] transition-transform cursor-pointer"
-        >
-          <ChristmasLiveBackground variant="banner" />
-          <div className="relative flex items-center gap-3 min-w-0">
-            <div className="rounded-xl bg-white/80 border border-[#0066FF]/12 p-1 shrink-0 shadow-xs">
-              <ChristmasGiftArtwork className="w-[52px]" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-[15px] font-bold text-[#0052CC] truncate">
-                {t('home.raffleBannerTitle')}
-              </div>
-              <div className="text-[12.5px] font-medium text-[#475569] truncate tabular-nums">
-                {t('home.raffleBannerSub')}
-              </div>
-            </div>
-          </div>
-          <ChevronRight className="relative w-4 h-4 text-[#0066FF] shrink-0 rtl:rotate-180" />
-        </button>
       )}
 
       {/* Weekly Leaderboard Entry Card */}
