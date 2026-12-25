@@ -575,7 +575,7 @@ export default function App() {
                 fiatUsd: delta,
                 timestamp: cloudSnapshot.updatedAt || Date.now(),
                 txHash: `sync_send_${Math.round(maxSent * 100)}`,
-                status: prev.usdtEarlyAccessUnlocked ? 'Pending' : 'Confirmed',
+                status: 'Confirmed',
               });
             }
 
@@ -1360,7 +1360,7 @@ export default function App() {
                 fiatUsd: diff,
                 timestamp: Date.now(),
                 txHash: `sync_send_${Math.round(serverSentUsdt * 100)}`,
-                status: prev.usdtEarlyAccessUnlocked ? 'Pending' : 'Confirmed',
+                status: 'Confirmed',
               },
               ...nextTxs,
             ];
@@ -2456,14 +2456,12 @@ export default function App() {
       if (!bnbCheck.valid) return;
       normalizedAddress = bnbCheck.normalized;
     }
-    const isPendingUsdtWithdrawal =
-      assetId === 'usdt' && Boolean(walletRef.current.usdtEarlyAccessUnlocked);
     const now = Date.now();
     const txHash = providedTxHash || `0x${Math.random().toString(16).slice(2, 18)}${now.toString(16)}`;
     const newTx: WalletTransaction = {
       id: providedTxId || `tx_send_${now}`,
       type: 'send',
-      title: isPendingUsdtWithdrawal ? 'USDT Withdrawal' : `Sent ${asset.symbol}`,
+      title: `Sent ${asset.symbol}`,
       assetId,
       amount,
       fiatUsd: amount * asset.priceUsd,
@@ -2471,12 +2469,12 @@ export default function App() {
       address: normalizedAddress,
       fee,
       txHash,
-      status: isPendingUsdtWithdrawal ? 'Pending' : 'Confirmed',
+      status: 'Confirmed',
     };
     const newNotif: WalletNotification = {
       id: `notif_send_${now}`,
       type: 'send',
-      title: isPendingUsdtWithdrawal ? 'USDT Withdrawal Pending' : `Sent ${asset.name}`,
+      title: `Sent ${asset.name}`,
       amountText: `-${formatCryptoAmount(amount, assetId)} ${asset.symbol}`,
       timestamp: now,
       read: false,
@@ -2499,82 +2497,6 @@ export default function App() {
     }));
 
     if (cloudUser) {
-      void syncCloudBalances(cloudUser.uid, nextBalances);
-    }
-  };
-
-  const handleUnlockUsdtEarlyAccess = ({
-    method,
-    amountGram,
-    fiatUsd,
-    toAddress,
-    txBoc,
-  }: {
-    method: 'ton_connect' | 'in_app' | 'bot_wallet';
-    amountGram: number;
-    fiatUsd: number;
-    toAddress: string;
-    txBoc?: string;
-    fromAddress?: string;
-  }) => {
-    if (walletRef.current.usdtEarlyAccessUnlocked) return;
-    if (method === 'ton_connect' && !txBoc) return;
-    if (method === 'in_app' && walletRef.current.balances.gram + 1e-9 < amountGram) return;
-
-    const now = Date.now();
-    const txHash =
-      method === 'ton_connect' && txBoc
-        ? `ton:${txBoc.slice(0, 24)}`
-        : method === 'bot_wallet' && txBoc
-        ? txBoc
-        : `0x${Math.random().toString(16).slice(2, 18)}${now.toString(16)}`;
-    const newTx: WalletTransaction = {
-      id: `tx_usdt_early_access_${now}`,
-      type: 'send',
-      title: 'USDT Withdrawal Early Access',
-      assetId: 'gram',
-      amount: amountGram,
-      fiatUsd,
-      timestamp: now,
-      address: toAddress,
-      txHash,
-      status: 'Confirmed',
-    };
-    const newNotif: WalletNotification = {
-      id: `notif_usdt_early_access_${now}`,
-      type: 'send',
-      title: 'Early Access Unlocked',
-      amountText: `-${formatCryptoAmount(amountGram, 'gram')} GRAM`,
-      timestamp: now,
-      read: false,
-      assetId: 'gram',
-    };
-
-    const nextBalances =
-      method === 'in_app'
-        ? {
-            ...walletRef.current.balances,
-            gram: Math.max(0, +(walletRef.current.balances.gram - amountGram).toFixed(8)),
-          }
-        : walletRef.current.balances;
-
-    setWallet((prev) => ({
-      ...prev,
-      usdtEarlyAccessUnlocked: true,
-      usdtEarlyAccessPaidAt: now,
-      usdtEarlyAccessTxHash: txHash,
-      balances:
-        method === 'in_app'
-          ? {
-              ...prev.balances,
-              gram: Math.max(0, +(prev.balances.gram - amountGram).toFixed(8)),
-            }
-          : prev.balances,
-      transactions: [newTx, ...prev.transactions],
-      notifications: [newNotif, ...prev.notifications],
-    }));
-
-    if (method === 'in_app' && cloudUser) {
       void syncCloudBalances(cloudUser.uid, nextBalances);
     }
   };
@@ -3530,7 +3452,6 @@ export default function App() {
           balances={wallet.balances}
           currency={currency}
           invitedFriendsCount={wallet.invitedFriends.length}
-          usdtEarlyAccessUnlocked={Boolean(wallet.usdtEarlyAccessUnlocked)}
           gramDepositAddress={tgSyncMeta.gramDepositAddress}
           onGramBalanceChange={applyOnChainGramBalance}
           bnbDepositAddress={tgSyncMeta.bnbDepositAddress}
@@ -3543,7 +3464,6 @@ export default function App() {
             setActiveTab('earn');
             setSubView({ type: 'none' });
           }}
-          onUnlockUsdtEarlyAccess={handleUnlockUsdtEarlyAccess}
           onExecuteSend={handleExecuteSend}
         />
       );

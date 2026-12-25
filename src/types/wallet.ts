@@ -105,8 +105,5 @@ export interface WalletState {
   notifications: WalletNotification[];
   invitedFriends: InvitedFriend[];
   welcomeSheetDismissed: boolean;
-  usdtEarlyAccessUnlocked?: boolean;
-  usdtEarlyAccessPaidAt?: number;
-  usdtEarlyAccessTxHash?: string;
   settings: WalletSettings;
 }

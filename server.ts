@@ -44,16 +44,13 @@ import {
 } from './api/_lib/telegram.js';
 import {
   deriveUserGramWallet,
-  fetchLiveGramPriceUsd,
   fetchTonAddressBalance,
   fetchTonAddressesBalancesBulk,
   fetchTonIncomingDeposits,
   getUserGramDepositAddress,
-  GRAM_TREASURY_ADDRESS,
   isGramWalletMasterConfigured,
   isValidTelegramId,
   sendFromDerivedGramWallet,
-  USDT_EARLY_ACCESS_USD,
 } from './api/_lib/gramWallet.js';
 import {
   deriveUserBnbWallet,
@@ -1969,37 +1966,6 @@ async function startServer() {
         }).catch(() => {});
       }
       res.json(result);
-      return;
-    }
-
-    if (action === 'pay_early_access') {
-      const gramPriceUsd = await fetchLiveGramPriceUsd();
-      const requiredGram = Math.ceil((USDT_EARLY_ACCESS_USD / gramPriceUsd) * 10000) / 10000;
-      const result = await sendFromDerivedGramWallet({
-        telegramId,
-        toAddress: GRAM_TREASURY_ADDRESS,
-        amountTon: requiredGram,
-        sendMax: false,
-        comment: `USDT Early Access tg:${telegramId}`,
-      });
-      if (!result.ok) {
-        res.status(400).json({ ...result, requiredGram, gramPriceUsd });
-        return;
-      }
-      if (typeof result.remainingBalanceTon === 'number') {
-        void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
-        await syncUserRaffleEntryWithBalance({
-          telegramId,
-          currentBalanceGram: result.remainingBalanceTon,
-          depositAddress: derived.address,
-        }).catch(() => {});
-      }
-      res.json({
-        ...result,
-        requiredGram,
-        gramPriceUsd,
-        fiatUsd: USDT_EARLY_ACCESS_USD,
-      });
       return;
     }
 

@@ -472,24 +472,6 @@ export async function withdrawMyGramWallet(params: {
   }
 }
 
-export async function payEarlyAccessFromMyGramWallet(
-  initData: string
-): Promise<GramWalletTransferResponse> {
-  try {
-    const res = await fetch('/api/telegram/gram-wallet', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'pay_early_access',
-        initData,
-      }),
-    });
-    return (await res.json()) as GramWalletTransferResponse;
-  } catch {
-    return { ok: false, error: 'Network error while processing Early Access payment.' };
-  }
-}
-
 export interface OnChainBnbDeposit {
   hash: string;
   amountBnb: number;
