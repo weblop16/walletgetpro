@@ -56,6 +56,7 @@ import { ProfileScreen } from './components/ProfileScreen';
 import { AdminScreen } from './components/AdminScreen';
 import { ActivityList } from './components/ActivityList';
 import { NotificationsScreen } from './components/NotificationsScreen';
+import { UsdtWithdrawalCountdownBanner } from './components/UsdtWithdrawalCountdown';
 import { MiniSparkline } from './components/MiniSparkline';
 import { PlatinumWavePattern, SilverWavePattern } from './components/SilverWavePattern';
 import {
@@ -3526,6 +3527,12 @@ export default function App() {
               {renderUserTopRow()}
               {renderBalanceCard()}
               {renderPendingReferralBanner()}
+              <UsdtWithdrawalCountdownBanner
+                onClick={() => {
+                  triggerHaptic('light');
+                  handleOpenSend('usdt');
+                }}
+              />
               {renderAssetsList()}
               {renderRecentActivityPreview()}
             </div>
@@ -3653,6 +3660,12 @@ export default function App() {
               {renderPendingReferralBanner()}
               {activeTab === 'wallet' && (
                 <>
+                  <UsdtWithdrawalCountdownBanner
+                    onClick={() => {
+                      triggerHaptic('light');
+                      handleOpenSend('usdt');
+                    }}
+                  />
                   {renderAssetsList()}
                   {renderRecentActivityPreview()}
                 </>

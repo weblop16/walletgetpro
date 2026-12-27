@@ -39,6 +39,10 @@ import {
   withdrawMyGramWallet,
 } from '../services/telegramReferralService';
 import { useI18n } from '../i18n';
+import {
+  UsdtWithdrawalCountdownCard,
+  useUsdtCountdown,
+} from './UsdtWithdrawalCountdown';
 
 const GRAM_GAS_RESERVE = 0.012;
 
@@ -232,6 +236,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const remainingFriends = Math.max(0, 15 - invitedFriendsCount);
   const isUsdtBonusLocked = isUsdt && remainingFriends > 0;
   const isUsdtOpeningSoon = isUsdt && remainingFriends === 0;
+  const withdrawalCountdown = useUsdtCountdown(isUsdtOpeningSoon);
 
   const shortBotWalletAddress =
     botWalletAddress && botWalletAddress.length > 14
@@ -1017,6 +1022,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               ~{effectiveFee} {asset.symbol}
             </span>
           </div>
+
+          {isUsdtOpeningSoon && (
+            <UsdtWithdrawalCountdownCard countdown={withdrawalCountdown} />
+          )}
 
           {/* Continue / Sending Button */}
           <button
