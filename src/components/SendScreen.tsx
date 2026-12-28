@@ -74,6 +74,7 @@ interface SendScreenProps {
     toAddress: string;
     amount: number;
     fee: number;
+    network?: 'ton' | 'bep20';
     txHash?: string;
     txId?: string;
   }) => void;
@@ -99,6 +100,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const { t } = useI18n();
 
   const [selectedAsset, setSelectedAsset] = useState<AssetId>(initialAssetId);
+  const [usdtNetwork, setUsdtNetwork] = useState<'ton' | 'bep20'>('ton');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [toAddress, setToAddress] = useState('');
   const [amountInput, setAmountInput] = useState('');
@@ -247,17 +249,23 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       ? `${botBnbAddress.slice(0, 6)}...${botBnbAddress.slice(-4)}`
       : botBnbAddress;
 
+  const isUsdtBep20 = isUsdt && usdtNetwork === 'bep20';
+  const usdtNetworkLabel = isUsdtBep20 ? 'USDT (BEP-20)' : 'USDT (TON Network)';
   const trimmedAddress = toAddress.trim();
   const btcSegwitCheck = isBtc ? validateBtcSegwitAddress(trimmedAddress) : null;
-  const usdtTonCheck = isUsdt ? validateTonAddress(trimmedAddress) : null;
+  const usdtAddressCheck = isUsdt
+    ? isUsdtBep20
+      ? validateBnbAddress(trimmedAddress)
+      : validateTonAddress(trimmedAddress)
+    : null;
   const bnbAddressCheck = isBnb ? validateBnbAddress(trimmedAddress) : null;
   const btcAddressError =
     isBtc && trimmedAddress.length > 0 && btcSegwitCheck && !btcSegwitCheck.valid
       ? btcSegwitCheck.error
       : '';
   const usdtAddressError =
-    isUsdt && trimmedAddress.length > 0 && usdtTonCheck && !usdtTonCheck.valid
-      ? usdtTonCheck.error
+    isUsdt && trimmedAddress.length > 0 && usdtAddressCheck && !usdtAddressCheck.valid
+      ? usdtAddressCheck.error
       : '';
   const bnbAddressError =
     isBnb && trimmedAddress.length > 0 && bnbAddressCheck && !bnbAddressCheck.valid
@@ -266,8 +274,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const resolvedAddress =
     isBtc && btcSegwitCheck && btcSegwitCheck.valid
       ? btcSegwitCheck.normalized
-      : isUsdt && usdtTonCheck && usdtTonCheck.valid
-      ? usdtTonCheck.normalized
+      : isUsdt && usdtAddressCheck && usdtAddressCheck.valid
+      ? usdtAddressCheck.normalized
       : isBnb && bnbAddressCheck && bnbAddressCheck.valid
       ? bnbAddressCheck.normalized
       : trimmedAddress;
@@ -287,7 +295,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const isAddressValid = isBtc
     ? Boolean(btcSegwitCheck && btcSegwitCheck.valid)
     : isUsdt
-    ? Boolean(usdtTonCheck && usdtTonCheck.valid)
+    ? Boolean(usdtAddressCheck && usdtAddressCheck.valid)
     : isBnb
     ? Boolean(bnbAddressCheck && bnbAddressCheck.valid)
     : trimmedAddress.length >= 8;
@@ -334,12 +342,17 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             : check.error || 'Only Bitcoin SegWit (bc1q...) addresses are supported'
         );
       } else if (selectedAsset === 'usdt') {
-        const check = validateTonAddress(trimmed);
+        const check = isUsdtBep20
+          ? validateBnbAddress(trimmed)
+          : validateTonAddress(trimmed);
         setToAddress(check.valid ? check.normalized : trimmed);
         showNotice(
           check.valid
-            ? 'Pasted valid USDT (TON Network) address'
-            : check.error || 'Only USDT (TON Network) addresses (UQ... or EQ...) are supported'
+            ? `Pasted valid ${usdtNetworkLabel} address`
+            : check.error ||
+              (isUsdtBep20
+                ? 'Only USDT (BEP-20) 0x addresses are supported'
+                : 'Only USDT (TON Network) addresses (UQ... or EQ...) are supported')
         );
       } else if (selectedAsset === 'bnb') {
         const check = validateBnbAddress(trimmed);
@@ -382,13 +395,17 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     }
 
     if (targetAssetId === 'usdt') {
-      const check = validateTonAddress(address);
+      const check = isUsdtBep20
+        ? validateBnbAddress(address)
+        : validateTonAddress(address);
       if (!check.valid) {
         return {
           accepted: false,
           error:
             check.error ||
-            'Only USDT (TON Network) addresses are supported for withdrawals (starts with UQ or EQ).',
+            (isUsdtBep20
+              ? 'Only USDT (BEP-20) 0x addresses are supported on this network.'
+              : 'Only USDT (TON Network) addresses are supported on this network (starts with UQ or EQ).'),
         };
       }
     }
@@ -482,7 +499,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       setStep('form');
       return;
     }
-    if (isUsdt && (!usdtTonCheck || !usdtTonCheck.valid)) {
+    if (isUsdt && (!usdtAddressCheck || !usdtAddressCheck.valid)) {
       setStep('form');
       return;
     }
@@ -575,6 +592,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       toAddress: resolvedAddress,
       amount: numericAmount,
       fee: asset.fee,
+      ...(isUsdt ? { network: usdtNetwork } : {}),
     });
     setStep('success');
   };
@@ -609,7 +627,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 {isBtc
                   ? 'Bitcoin (SegWit)'
                   : isUsdt
-                  ? 'USDT (TON Network)'
+                  ? usdtNetworkLabel
                   : asset.network}
               </span>
             </div>
@@ -693,7 +711,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 {isBtc
                   ? 'Bitcoin (SegWit)'
                   : isUsdt
-                  ? 'USDT (TON Network)'
+                  ? usdtNetworkLabel
                   : asset.network}
               </span>
             </div>
@@ -891,6 +909,74 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </div>
           )}
 
+          {isUsdt && (
+            <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-3.5 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] space-y-2.5">
+              <div className="px-0.5 text-[13px] font-medium text-[#6B7280] dark:text-slate-400">
+                {t('send.selectNetwork')}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setUsdtNetwork('ton');
+                    setStatusNotice('');
+                  }}
+                  className={`rounded-xl px-3 py-2.5 border text-start transition-all flex items-center gap-2.5 cursor-pointer ${
+                    usdtNetwork === 'ton'
+                      ? 'bg-[#EBF5FF] dark:bg-[#2393F8]/15 border-[#2393F8] dark:border-[#2393F8]/60 ring-1 ring-[#2393F8]/20'
+                      : 'bg-[#F8FAFC] dark:bg-[#10151F] border-black/[0.06] dark:border-white/[0.08] hover:bg-[#F1F5F9] dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <AssetIcon assetId="gram" size={22} />
+                  <div className="min-w-0">
+                    <div
+                      className={`text-[13px] font-bold leading-tight truncate ${
+                        usdtNetwork === 'ton'
+                          ? 'text-[#2393F8] dark:text-[#60B4FF]'
+                          : 'text-[#111827] dark:text-slate-100'
+                      }`}
+                    >
+                      TON
+                    </div>
+                    <div className="text-[11px] text-[#6B7280] dark:text-slate-400 truncate">
+                      UQ / EQ
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setUsdtNetwork('bep20');
+                    setStatusNotice('');
+                  }}
+                  className={`rounded-xl px-3 py-2.5 border text-start transition-all flex items-center gap-2.5 cursor-pointer ${
+                    usdtNetwork === 'bep20'
+                      ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-500 dark:border-amber-400/60 ring-1 ring-amber-500/20'
+                      : 'bg-[#F8FAFC] dark:bg-[#10151F] border-black/[0.06] dark:border-white/[0.08] hover:bg-[#F1F5F9] dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <AssetIcon assetId="bnb" size={22} />
+                  <div className="min-w-0">
+                    <div
+                      className={`text-[13px] font-bold leading-tight truncate ${
+                        usdtNetwork === 'bep20'
+                          ? 'text-[#D97706] dark:text-amber-400'
+                          : 'text-[#111827] dark:text-slate-100'
+                      }`}
+                    >
+                      BEP-20
+                    </div>
+                    <div className="text-[11px] text-[#6B7280] dark:text-slate-400 truncate">
+                      BSC · 0x...
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* To Address Input */}
           <div className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07]">
             <div className="flex items-center justify-between gap-2">
@@ -903,8 +989,14 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 </span>
               )}
               {isUsdt && (
-                <span className="text-[11.5px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
-                  {t('send.tonOnly')}
+                <span
+                  className={`text-[11.5px] font-medium ${
+                    isUsdtBep20
+                      ? 'text-[#D97706] dark:text-amber-400'
+                      : 'text-[#2393F8] dark:text-[#60B4FF]'
+                  }`}
+                >
+                  {isUsdtBep20 ? t('send.bep20Only') : t('send.tonOnly')}
                 </span>
               )}
               {isBnb && (
@@ -925,7 +1017,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   isBtc
                     ? 'bc1q... (SegWit address)'
                     : isUsdt
-                    ? 'UQ... or EQ... (TON Network)'
+                    ? isUsdtBep20
+                      ? '0x... (BEP-20 address)'
+                      : 'UQ... or EQ... (TON Network)'
                     : isBnb
                     ? '0x... (BEP-20 address)'
                     : t('common.address')

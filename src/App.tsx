@@ -2428,6 +2428,7 @@ export default function App() {
     toAddress,
     amount,
     fee,
+    network,
     txHash: providedTxHash,
     txId: providedTxId,
   }: {
@@ -2435,6 +2436,7 @@ export default function App() {
     toAddress: string;
     amount: number;
     fee: number;
+    network?: 'ton' | 'bep20';
     txHash?: string;
     txId?: string;
   }) => {
@@ -2446,9 +2448,15 @@ export default function App() {
       if (amount * asset.priceUsd + 1e-6 < BTC_MIN_WITHDRAWAL_USD) return;
       normalizedAddress = segwitCheck.normalized;
     } else if (assetId === 'usdt') {
-      const tonCheck = validateTonAddress(normalizedAddress);
-      if (!tonCheck.valid) return;
-      normalizedAddress = tonCheck.normalized;
+      if (network === 'bep20') {
+        const bnbCheck = validateBnbAddress(normalizedAddress);
+        if (!bnbCheck.valid) return;
+        normalizedAddress = bnbCheck.normalized;
+      } else {
+        const tonCheck = validateTonAddress(normalizedAddress);
+        if (!tonCheck.valid) return;
+        normalizedAddress = tonCheck.normalized;
+      }
     } else if (assetId === 'bnb') {
       const bnbCheck = validateBnbAddress(normalizedAddress);
       if (!bnbCheck.valid) return;
