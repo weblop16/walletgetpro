@@ -35,11 +35,8 @@ export const GramDiamondLogo: React.FC<{ size?: number; className?: string }> = 
 export const AssetIcon: React.FC<AssetIconProps> = ({
   assetId,
   size = 40,
-  showNetworkBadge = true,
   className = '',
 }) => {
-  const badgeSize = Math.max(14, Math.round(size * 0.42));
-
   if (assetId === 'usdt') {
     return (
       <div
@@ -60,20 +57,6 @@ export const AssetIcon: React.FC<AssetIconProps> = ({
             fill="#FFFFFF"
           />
         </svg>
-        {showNetworkBadge && (
-          <div
-            className="absolute -bottom-0.5 -right-0.5 flex items-center justify-center rounded-full bg-white p-[1.5px] shadow-sm"
-            style={{ width: badgeSize, height: badgeSize }}
-          >
-            <svg viewBox="0 0 24 24" className="h-full w-full" fill="none">
-              <circle cx="12" cy="12" r="12" fill="#0098EA" />
-              <path
-                d="M15.8 7.5H8.2C7.2 7.5 6.6 8.6 7.1 9.4L11.4 16.9C11.7 17.4 12.3 17.4 12.6 16.9L16.9 9.4C17.4 8.6 16.8 7.5 15.8 7.5ZM11.3 14.5L8.9 10.2C8.7 9.8 9 9.3 9.4 9.3H11.3V14.5ZM15.1 10.2L12.7 14.5V9.3H14.6C15 9.3 15.3 9.8 15.1 10.2Z"
-                fill="#FFFFFF"
-              />
-            </svg>
-          </div>
-        )}
       </div>
     );
   }
