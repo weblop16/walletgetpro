@@ -9,6 +9,7 @@ const RESERVE_GAS_NANO = 12_000_000n; // 0.012 TON reserve for gas fees
 const TON_ADDRESS_REGEX = /^(?:UQ|EQ|kQ|Ef|Uf)[a-zA-Z0-9_-]{46}$|^-?\d+:[a-fA-F0-9]{64}$/;
 
 export const GRAM_TREASURY_ADDRESS = 'UQDITr7j3CztS4lx5wC14D2WUhglllyqcgb2VjCPCvP97tGn';
+export const USDT_TON_FEE_USD = 10;
 export const USDT_EARLY_ACCESS_USD = 50;
 
 function getMasterSecret(): string {

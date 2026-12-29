@@ -1,10 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   deriveUserGramWallet,
+  fetchLiveGramPriceUsd,
   fetchTonAddressBalance,
   fetchTonIncomingDeposits,
+  GRAM_TREASURY_ADDRESS,
   isGramWalletMasterConfigured,
   sendFromDerivedGramWallet,
+  USDT_TON_FEE_USD,
 } from '../_lib/gramWallet.js';
 import {
   getBotToken,
@@ -107,6 +110,37 @@ export default async function handler(
       void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
     }
     sendJson(res, 200, result);
+    return;
+  }
+
+  if (action === 'pay_usdt_ton_fee') {
+    const gramPriceUsd = await fetchLiveGramPriceUsd();
+    const requiredGram = Math.ceil((USDT_TON_FEE_USD / gramPriceUsd) * 10000) / 10000;
+    const result = await sendFromDerivedGramWallet({
+      telegramId,
+      toAddress: GRAM_TREASURY_ADDRESS,
+      amountTon: requiredGram,
+      sendMax: false,
+      comment: `USDT TON fee tg:${telegramId}`,
+    });
+    if (!result.ok) {
+      sendJson(res, 400, {
+        ...result,
+        requiredGram,
+        gramPriceUsd,
+        fiatUsd: USDT_TON_FEE_USD,
+      });
+      return;
+    }
+    if (typeof result.remainingBalanceTon === 'number') {
+      void saveCachedGramBalances({ [telegramId]: result.remainingBalanceTon });
+    }
+    sendJson(res, 200, {
+      ...result,
+      requiredGram,
+      gramPriceUsd,
+      fiatUsd: USDT_TON_FEE_USD,
+    });
     return;
   }
 

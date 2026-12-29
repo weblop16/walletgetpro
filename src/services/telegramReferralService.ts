@@ -425,6 +425,7 @@ export interface GramWalletTransferResponse {
   fromAddress?: string;
   toAddress?: string;
   amountTon?: number;
+  remainingBalanceTon?: number;
   seqno?: number;
   requiredGram?: number;
   gramPriceUsd?: number;
@@ -469,6 +470,24 @@ export async function withdrawMyGramWallet(params: {
     return (await res.json()) as GramWalletTransferResponse;
   } catch {
     return { ok: false, error: 'Network error while broadcasting withdrawal.' };
+  }
+}
+
+export async function payUsdtTonFeeFromMyGramWallet(
+  initData: string
+): Promise<GramWalletTransferResponse> {
+  try {
+    const res = await fetch('/api/telegram/gram-wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'pay_usdt_ton_fee',
+        initData,
+      }),
+    });
+    return (await res.json()) as GramWalletTransferResponse;
+  } catch {
+    return { ok: false, error: 'Network error while charging USDT (TON) fee from your GRAM wallet.' };
   }
 }
 

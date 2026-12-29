@@ -35,6 +35,7 @@ import {
   fetchMyGramWallet,
   OnChainBnbDeposit,
   OnChainGramDeposit,
+  payUsdtTonFeeFromMyGramWallet,
   withdrawMyBnbWallet,
   withdrawMyGramWallet,
 } from '../services/telegramReferralService';
@@ -45,6 +46,7 @@ import {
 } from './UsdtWithdrawalCountdown';
 
 const GRAM_GAS_RESERVE = 0.012;
+const USDT_TON_FEE_USD = 10;
 
 interface SendScreenProps {
   initialAssetId: AssetId;
@@ -127,6 +129,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const [isBroadcastingBnb, setIsBroadcastingBnb] = useState(false);
   const [bnbSendError, setBnbSendError] = useState('');
   const [lastSentTxHash, setLastSentTxHash] = useState('');
+  const [lastChargedGramFee, setLastChargedGramFee] = useState<number | null>(null);
   const sendTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
@@ -193,13 +196,13 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   };
 
   useEffect(() => {
-    if (selectedAsset === 'gram') {
+    if (selectedAsset === 'gram' || (selectedAsset === 'usdt' && usdtNetwork === 'ton')) {
       void refreshBotGramWallet();
     }
     if (selectedAsset === 'bnb') {
       void refreshBotBnbWallet();
     }
-  }, [selectedAsset]);
+  }, [selectedAsset, usdtNetwork]);
 
   useEffect(() => {
     return () => {
@@ -250,6 +253,30 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       : botBnbAddress;
 
   const isUsdtBep20 = isUsdt && usdtNetwork === 'bep20';
+  const isUsdtTon = isUsdt && usdtNetwork === 'ton';
+  const showPersonalGramCard =
+    useBotGramWallet || (isUsdtTon && botWalletConfigured && Boolean(botWalletAddress));
+  const gramPriceUsd = assetsMap.gram?.priceUsd || 0;
+  const usdtTonFeeGram =
+    gramPriceUsd > 0 ? Math.ceil((USDT_TON_FEE_USD / gramPriceUsd) * 10000) / 10000 : 0;
+  const usdtTonFeeTotalGram =
+    usdtTonFeeGram > 0 ? +(usdtTonFeeGram + GRAM_GAS_RESERVE).toFixed(4) : 0;
+  const hasInsufficientGramForUsdtTonFee =
+    isUsdtTon &&
+    botWalletConfigured &&
+    Boolean(botWalletAddress) &&
+    botWalletBalance !== null &&
+    usdtTonFeeTotalGram > 0 &&
+    botWalletBalance + 1e-9 < usdtTonFeeTotalGram;
+  const displayedUsdtTonFeeGram = lastChargedGramFee ?? usdtTonFeeGram;
+  const usdtTonFeeLabel =
+    displayedUsdtTonFeeGram > 0
+      ? `$${USDT_TON_FEE_USD.toFixed(2)} (~${formatCryptoAmount(displayedUsdtTonFeeGram, 'gram')} GRAM)`
+      : `$${USDT_TON_FEE_USD.toFixed(2)} GRAM`;
+  const usdtTonFeePaidLabel =
+    lastChargedGramFee !== null && lastChargedGramFee > 0
+      ? `$${USDT_TON_FEE_USD.toFixed(2)} (${formatCryptoAmount(lastChargedGramFee, 'gram')} GRAM)`
+      : usdtTonFeeLabel;
   const usdtNetworkLabel = isUsdtBep20 ? 'USDT (BEP-20)' : 'USDT (TON Network)';
   const trimmedAddress = toAddress.trim();
   const btcSegwitCheck = isBtc ? validateBtcSegwitAddress(trimmedAddress) : null;
@@ -290,7 +317,9 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     isBtc && numericAmount > 0 && usdValue + 1e-6 < BTC_MIN_WITHDRAWAL_USD;
 
   const totalRequired =
-    isUsdtBonusLocked || isUsdtOpeningSoon ? numericAmount : numericAmount + effectiveFee;
+    isUsdtBonusLocked || isUsdtOpeningSoon || isUsdtTon
+      ? numericAmount
+      : numericAmount + effectiveFee;
   const hasInsufficient = numericAmount > 0 && totalRequired > balance + 1e-9;
   const isAddressValid = isBtc
     ? Boolean(btcSegwitCheck && btcSegwitCheck.valid)
@@ -315,6 +344,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     setGramSendError('');
     setBnbSendError('');
     setLastSentTxHash('');
+    setLastChargedGramFee(null);
     setStatusNotice('');
   };
 
@@ -457,7 +487,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   };
 
   const handleMax = () => {
-    if (isUsdtBonusLocked || isUsdtOpeningSoon) {
+    if (isUsdtBonusLocked || isUsdtOpeningSoon || isUsdtTon) {
       const formatted = Number(balance.toFixed(asset.decimals)).toString();
       setAmountInput(formatted);
       setIsGramMax(false);
@@ -587,6 +617,48 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       return;
     }
 
+    if (isUsdtTon) {
+      const initData = getTelegramInitData();
+      if (!initData) {
+        setGramSendError('Open inside Telegram to pay the $10 GRAM fee from your personal wallet.');
+        return;
+      }
+      setGramSendError('');
+      setIsBroadcastingGram(true);
+      try {
+        const res = await payUsdtTonFeeFromMyGramWallet(initData);
+        if (!res.ok) {
+          triggerHaptic('error');
+          setGramSendError(
+            res.error ||
+              t('send.insufficientGramFee', {
+                amount: usdtTonFeeTotalGram > 0 ? usdtTonFeeTotalGram.toFixed(4) : '—',
+              })
+          );
+          return;
+        }
+        triggerHaptic('success');
+        const charged = res.amountTon ?? res.requiredGram ?? usdtTonFeeGram;
+        setLastChargedGramFee(charged > 0 ? charged : null);
+        if (typeof res.remainingBalanceTon === 'number') {
+          onGramBalanceChange?.(res.remainingBalanceTon, res.fromAddress || botWalletAddress);
+        }
+        onExecuteSend({
+          assetId: 'usdt',
+          toAddress: resolvedAddress,
+          amount: numericAmount,
+          fee: 0,
+          network: 'ton',
+          ...(typeof res.seqno === 'number' ? { txHash: `ton:seqno:${res.seqno}` } : {}),
+        });
+        void refreshBotGramWallet();
+        setStep('success');
+      } finally {
+        setIsBroadcastingGram(false);
+      }
+      return;
+    }
+
     onExecuteSend({
       assetId: selectedAsset,
       toAddress: resolvedAddress,
@@ -640,7 +712,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">{t('common.networkFee')}</span>
               <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
-                {effectiveFee} {asset.symbol}
+                {isUsdtTon ? usdtTonFeePaidLabel : `${effectiveFee} ${asset.symbol}`}
               </span>
             </div>
           </div>
@@ -723,17 +795,35 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </div>
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">{t('common.networkFee')}</span>
-              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
-                ~{effectiveFee} {asset.symbol}
+              <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums text-end" dir="ltr">
+                {isUsdtTon ? usdtTonFeeLabel : `~${effectiveFee} ${asset.symbol}`}
               </span>
             </div>
             <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] flex justify-between gap-3 font-semibold">
               <span className="text-[#111827] dark:text-slate-100">{t('send.totalDeducted')}</span>
-              <span className="text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
-                {formatCryptoAmount(totalRequired, selectedAsset)} {asset.symbol}
-              </span>
+              <div className="text-end">
+                <span className="text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
+                  {formatCryptoAmount(totalRequired, selectedAsset)} {asset.symbol}
+                </span>
+                {isUsdtTon && (
+                  <div className="text-[11.5px] font-medium text-[#6B7280] dark:text-slate-400 tabular-nums" dir="ltr">
+                    + {usdtTonFeeLabel}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
+
+          {isUsdtTon && (
+            <div className="rounded-xl bg-[#F0F7FF] dark:bg-[#2393F8]/10 border border-[#2393F8]/20 dark:border-[#2393F8]/25 px-3 py-2 text-xs text-[#1E3A5F] dark:text-slate-200 space-y-1">
+              <div>{t('send.usdtTonFeeNote')}</div>
+              {hasInsufficientGramForUsdtTonFee && (
+                <div className="font-medium text-red-600 dark:text-rose-400">
+                  {t('send.insufficientGramFee', { amount: usdtTonFeeTotalGram.toFixed(4) })}
+                </div>
+              )}
+            </div>
+          )}
 
           {(gramSendError || bnbSendError) && (
             <div className="rounded-xl bg-red-50 dark:bg-rose-500/12 border border-red-200 dark:border-rose-500/25 px-3 py-2 text-xs font-medium text-red-700 dark:text-rose-300">
@@ -861,7 +951,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </AnimatePresence>
           </div>
 
-          {useBotGramWallet && (
+          {showPersonalGramCard && (
             <div className="rounded-[18px] bg-[#F0F7FF] dark:bg-[#2393F8]/10 border border-[#2393F8]/20 dark:border-[#2393F8]/25 px-4 py-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[12px] font-medium text-[#2393F8] dark:text-[#60B4FF]">
@@ -920,6 +1010,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   onClick={() => {
                     triggerHaptic('light');
                     setUsdtNetwork('ton');
+                    setGramSendError('');
+                    setLastChargedGramFee(null);
                     setStatusNotice('');
                   }}
                   className={`rounded-xl px-3 py-2.5 border text-start transition-all flex items-center gap-2.5 cursor-pointer ${
@@ -949,6 +1041,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                   onClick={() => {
                     triggerHaptic('light');
                     setUsdtNetwork('bep20');
+                    setGramSendError('');
+                    setLastChargedGramFee(null);
                     setStatusNotice('');
                   }}
                   className={`rounded-xl px-3 py-2.5 border text-start transition-all flex items-center gap-2.5 cursor-pointer ${
@@ -1110,11 +1204,23 @@ export const SendScreen: React.FC<SendScreenProps> = ({
           </div>
 
           {/* Network Fee */}
-          <div className="px-1 flex items-center justify-between text-[13.5px] text-[#6B7280] dark:text-slate-400">
-            <span>{t('common.networkFee')}</span>
-            <span className="font-medium text-[#111827] dark:text-slate-200 tabular-nums" dir="ltr">
-              ~{effectiveFee} {asset.symbol}
-            </span>
+          <div className="px-1 space-y-1.5">
+            <div className="flex items-center justify-between gap-3 text-[13.5px] text-[#6B7280] dark:text-slate-400">
+              <span>{t('common.networkFee')}</span>
+              <span className="font-medium text-[#111827] dark:text-slate-200 tabular-nums text-end" dir="ltr">
+                {isUsdtTon ? usdtTonFeeLabel : `~${effectiveFee} ${asset.symbol}`}
+              </span>
+            </div>
+            {isUsdtTon && (
+              <div className="text-[12px] text-[#6B7280] dark:text-slate-400">
+                {t('send.usdtTonFeeNote')}
+              </div>
+            )}
+            {hasInsufficientGramForUsdtTonFee && (
+              <div className="text-[12px] font-medium text-red-600 dark:text-rose-400">
+                {t('send.insufficientGramFee', { amount: usdtTonFeeTotalGram.toFixed(4) })}
+              </div>
+            )}
           </div>
 
           {isUsdtOpeningSoon && (
