@@ -7,7 +7,6 @@ import {
   ChevronUp,
   Clock,
   ExternalLink,
-  Gift,
   Lock,
   RefreshCw,
   ScanLine,
@@ -35,6 +34,7 @@ import {
   fetchMyGramWallet,
   OnChainBnbDeposit,
   OnChainGramDeposit,
+  payUsdtBep20FeeFromMyBnbWallet,
   payUsdtTonFeeFromMyGramWallet,
   withdrawMyBnbWallet,
   withdrawMyGramWallet,
@@ -47,13 +47,13 @@ import {
 
 const GRAM_GAS_RESERVE = 0.012;
 const USDT_TON_FEE_USD = 10;
+const USDT_BEP20_FEE_USD = 10;
 
 interface SendScreenProps {
   initialAssetId: AssetId;
   assetsMap?: Record<AssetId, AssetConfig>;
   balances: Record<AssetId, number>;
   currency: CurrencyCode;
-  invitedFriendsCount: number;
   gramDepositAddress?: string;
   onGramBalanceChange?: (
     balanceTon: number,
@@ -70,7 +70,6 @@ interface SendScreenProps {
   savedPin: string;
   showBackButton?: boolean;
   onBack: () => void;
-  onInviteFriends: () => void;
   onExecuteSend: (payload: {
     assetId: AssetId;
     toAddress: string;
@@ -87,7 +86,6 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   assetsMap = ASSETS,
   balances,
   currency,
-  invitedFriendsCount,
   gramDepositAddress,
   onGramBalanceChange,
   bnbDepositAddress,
@@ -96,7 +94,6 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   savedPin,
   showBackButton = true,
   onBack,
-  onInviteFriends,
   onExecuteSend,
 }) => {
   const { t } = useI18n();
@@ -107,8 +104,6 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const [toAddress, setToAddress] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [step, setStep] = useState<'form' | 'confirm' | 'success'>('form');
-  const [isSending, setIsSending] = useState(false);
-  const [showAlmostThereSheet, setShowAlmostThereSheet] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [statusNotice, setStatusNotice] = useState('');
@@ -130,7 +125,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const [bnbSendError, setBnbSendError] = useState('');
   const [lastSentTxHash, setLastSentTxHash] = useState('');
   const [lastChargedGramFee, setLastChargedGramFee] = useState<number | null>(null);
-  const sendTimerRef = useRef<number | null>(null);
+  const [lastChargedBnbFee, setLastChargedBnbFee] = useState<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -199,14 +194,13 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     if (selectedAsset === 'gram' || (selectedAsset === 'usdt' && usdtNetwork === 'ton')) {
       void refreshBotGramWallet();
     }
-    if (selectedAsset === 'bnb') {
+    if (selectedAsset === 'bnb' || (selectedAsset === 'usdt' && usdtNetwork === 'bep20')) {
       void refreshBotBnbWallet();
     }
   }, [selectedAsset, usdtNetwork]);
 
   useEffect(() => {
     return () => {
-      if (sendTimerRef.current) window.clearTimeout(sendTimerRef.current);
       if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
     };
   }, []);
@@ -238,10 +232,8 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const numericAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0;
   const isBtc = selectedAsset === 'btc';
   const isUsdt = selectedAsset === 'usdt';
-  const remainingFriends = Math.max(0, 15 - invitedFriendsCount);
-  const isUsdtBonusLocked = isUsdt && remainingFriends > 0;
-  const isUsdtOpeningSoon = isUsdt && remainingFriends === 0;
-  const withdrawalCountdown = useUsdtCountdown(isUsdtOpeningSoon);
+  const withdrawalCountdown = useUsdtCountdown(isUsdt);
+  const isUsdtCountdownActive = isUsdt && !withdrawalCountdown.ended;
 
   const shortBotWalletAddress =
     botWalletAddress && botWalletAddress.length > 14
@@ -277,6 +269,29 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     lastChargedGramFee !== null && lastChargedGramFee > 0
       ? `$${USDT_TON_FEE_USD.toFixed(2)} (${formatCryptoAmount(lastChargedGramFee, 'gram')} GRAM)`
       : usdtTonFeeLabel;
+  const showPersonalBnbCard =
+    useBotBnbWallet || (isUsdtBep20 && botBnbConfigured && Boolean(botBnbAddress));
+  const bnbPriceUsd = assetsMap.bnb?.priceUsd || 0;
+  const usdtBep20FeeBnb =
+    bnbPriceUsd > 0 ? Math.ceil((USDT_BEP20_FEE_USD / bnbPriceUsd) * 1_000_000) / 1_000_000 : 0;
+  const usdtBep20FeeTotalBnb =
+    usdtBep20FeeBnb > 0 ? +(usdtBep20FeeBnb + botBnbFee).toFixed(6) : 0;
+  const hasInsufficientBnbForUsdtBep20Fee =
+    isUsdtBep20 &&
+    botBnbConfigured &&
+    Boolean(botBnbAddress) &&
+    botBnbBalance !== null &&
+    usdtBep20FeeTotalBnb > 0 &&
+    botBnbBalance + 1e-9 < usdtBep20FeeTotalBnb;
+  const displayedUsdtBep20FeeBnb = lastChargedBnbFee ?? usdtBep20FeeBnb;
+  const usdtBep20FeeLabel =
+    displayedUsdtBep20FeeBnb > 0
+      ? `$${USDT_BEP20_FEE_USD.toFixed(2)} (~${formatCryptoAmount(displayedUsdtBep20FeeBnb, 'bnb')} BNB)`
+      : `$${USDT_BEP20_FEE_USD.toFixed(2)} BNB`;
+  const usdtBep20FeePaidLabel =
+    lastChargedBnbFee !== null && lastChargedBnbFee > 0
+      ? `$${USDT_BEP20_FEE_USD.toFixed(2)} (${formatCryptoAmount(lastChargedBnbFee, 'bnb')} BNB)`
+      : usdtBep20FeeLabel;
   const usdtNetworkLabel = isUsdtBep20 ? 'USDT (BEP-20)' : 'USDT (TON Network)';
   const trimmedAddress = toAddress.trim();
   const btcSegwitCheck = isBtc ? validateBtcSegwitAddress(trimmedAddress) : null;
@@ -316,10 +331,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   const isBelowBtcMinimum =
     isBtc && numericAmount > 0 && usdValue + 1e-6 < BTC_MIN_WITHDRAWAL_USD;
 
-  const totalRequired =
-    isUsdtBonusLocked || isUsdtOpeningSoon || isUsdtTon
-      ? numericAmount
-      : numericAmount + effectiveFee;
+  const totalRequired = isUsdt ? numericAmount : numericAmount + effectiveFee;
   const hasInsufficient = numericAmount > 0 && totalRequired > balance + 1e-9;
   const isAddressValid = isBtc
     ? Boolean(btcSegwitCheck && btcSegwitCheck.valid)
@@ -332,8 +344,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     isAddressValid &&
     numericAmount > 0 &&
     !hasInsufficient &&
-    !isBelowBtcMinimum &&
-    !isSending;
+    !isBelowBtcMinimum;
 
   const handleSelectAsset = (id: AssetId) => {
     setSelectedAsset(id);
@@ -345,6 +356,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
     setBnbSendError('');
     setLastSentTxHash('');
     setLastChargedGramFee(null);
+    setLastChargedBnbFee(null);
     setStatusNotice('');
   };
 
@@ -487,7 +499,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   };
 
   const handleMax = () => {
-    if (isUsdtBonusLocked || isUsdtOpeningSoon || isUsdtTon) {
+    if (isUsdt) {
       const formatted = Number(balance.toFixed(asset.decimals)).toString();
       setAmountInput(formatted);
       setIsGramMax(false);
@@ -509,16 +521,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
   };
 
   const handleContinueClick = () => {
-    if (isUsdtOpeningSoon) return;
-    if (!canContinue) return;
-    if (isUsdtBonusLocked) {
-      setIsSending(true);
-      sendTimerRef.current = window.setTimeout(() => {
-        setIsSending(false);
-        setShowAlmostThereSheet(true);
-      }, 1100);
-      return;
-    }
+    if (isUsdtCountdownActive || !canContinue) return;
     setGramSendError('');
     setBnbSendError('');
     setStep('confirm');
@@ -659,6 +662,52 @@ export const SendScreen: React.FC<SendScreenProps> = ({
       return;
     }
 
+    if (isUsdtBep20) {
+      const initData = getTelegramInitData();
+      if (!initData) {
+        setBnbSendError('Open inside Telegram to pay the $10 BNB fee from your personal wallet.');
+        return;
+      }
+      setBnbSendError('');
+      setIsBroadcastingBnb(true);
+      try {
+        const res = await payUsdtBep20FeeFromMyBnbWallet(initData);
+        if (!res.ok) {
+          triggerHaptic('error');
+          setBnbSendError(
+            res.error ||
+              t('send.insufficientBnbFee', {
+                amount: usdtBep20FeeTotalBnb > 0 ? usdtBep20FeeTotalBnb.toFixed(6) : '—',
+              })
+          );
+          return;
+        }
+        triggerHaptic('success');
+        const charged = res.amountBnb ?? res.requiredBnb ?? usdtBep20FeeBnb;
+        setLastChargedBnbFee(charged > 0 ? charged : null);
+        const txHash = typeof res.txHash === 'string' ? res.txHash : '';
+        if (txHash) {
+          setLastSentTxHash(txHash);
+        }
+        if (typeof res.remainingBalanceBnb === 'number') {
+          onBnbBalanceChange?.(res.remainingBalanceBnb, res.fromAddress || botBnbAddress);
+        }
+        onExecuteSend({
+          assetId: 'usdt',
+          toAddress: resolvedAddress,
+          amount: numericAmount,
+          fee: 0,
+          network: 'bep20',
+          ...(txHash ? { txHash, txId: `tx_usdt_bep20_fee_${txHash}` } : {}),
+        });
+        void refreshBotBnbWallet();
+        setStep('success');
+      } finally {
+        setIsBroadcastingBnb(false);
+      }
+      return;
+    }
+
     onExecuteSend({
       assetId: selectedAsset,
       toAddress: resolvedAddress,
@@ -712,12 +761,16 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">{t('common.networkFee')}</span>
               <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums" dir="ltr">
-                {isUsdtTon ? usdtTonFeePaidLabel : `${effectiveFee} ${asset.symbol}`}
+                {isUsdtTon
+                  ? usdtTonFeePaidLabel
+                  : isUsdtBep20
+                  ? usdtBep20FeePaidLabel
+                  : `${effectiveFee} ${asset.symbol}`}
               </span>
             </div>
           </div>
 
-          {isBnb && /^0x[a-fA-F0-9]{64}$/.test(lastSentTxHash) && (
+          {(isBnb || isUsdtBep20) && /^0x[a-fA-F0-9]{64}$/.test(lastSentTxHash) && (
             <a
               href={`https://bscscan.com/tx/${encodeURIComponent(lastSentTxHash)}`}
               target="_blank"
@@ -796,7 +849,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="flex justify-between gap-3">
               <span className="text-[#6B7280] dark:text-slate-400">{t('common.networkFee')}</span>
               <span className="font-medium text-[#111827] dark:text-slate-100 tabular-nums text-end" dir="ltr">
-                {isUsdtTon ? usdtTonFeeLabel : `~${effectiveFee} ${asset.symbol}`}
+                {isUsdtTon
+                  ? usdtTonFeeLabel
+                  : isUsdtBep20
+                  ? usdtBep20FeeLabel
+                  : `~${effectiveFee} ${asset.symbol}`}
               </span>
             </div>
             <div className="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] flex justify-between gap-3 font-semibold">
@@ -810,6 +867,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                     + {usdtTonFeeLabel}
                   </div>
                 )}
+                {isUsdtBep20 && (
+                  <div className="text-[11.5px] font-medium text-[#6B7280] dark:text-slate-400 tabular-nums" dir="ltr">
+                    + {usdtBep20FeeLabel}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -820,6 +882,17 @@ export const SendScreen: React.FC<SendScreenProps> = ({
               {hasInsufficientGramForUsdtTonFee && (
                 <div className="font-medium text-red-600 dark:text-rose-400">
                   {t('send.insufficientGramFee', { amount: usdtTonFeeTotalGram.toFixed(4) })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {isUsdtBep20 && (
+            <div className="rounded-xl bg-amber-50/90 dark:bg-amber-500/10 border border-amber-300/40 dark:border-amber-400/25 px-3 py-2 text-xs text-[#92400E] dark:text-amber-200 space-y-1">
+              <div>{t('send.usdtBep20FeeNote')}</div>
+              {hasInsufficientBnbForUsdtBep20Fee && (
+                <div className="font-medium text-red-600 dark:text-rose-400">
+                  {t('send.insufficientBnbFee', { amount: usdtBep20FeeTotalBnb.toFixed(6) })}
                 </div>
               )}
             </div>
@@ -975,7 +1048,7 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             </div>
           )}
 
-          {useBotBnbWallet && (
+          {showPersonalBnbCard && (
             <div className="rounded-[18px] bg-amber-50/90 dark:bg-amber-500/10 border border-amber-300/40 dark:border-amber-400/25 px-4 py-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-[12px] font-medium text-[#D97706] dark:text-amber-400">
@@ -1011,7 +1084,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                     triggerHaptic('light');
                     setUsdtNetwork('ton');
                     setGramSendError('');
+                    setBnbSendError('');
                     setLastChargedGramFee(null);
+                    setLastChargedBnbFee(null);
+                    setLastSentTxHash('');
                     setStatusNotice('');
                   }}
                   className={`rounded-xl px-3 py-2.5 border text-start transition-all flex items-center gap-2.5 cursor-pointer ${
@@ -1042,7 +1118,10 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                     triggerHaptic('light');
                     setUsdtNetwork('bep20');
                     setGramSendError('');
+                    setBnbSendError('');
                     setLastChargedGramFee(null);
+                    setLastChargedBnbFee(null);
+                    setLastSentTxHash('');
                     setStatusNotice('');
                   }}
                   className={`rounded-xl px-3 py-2.5 border text-start transition-all flex items-center gap-2.5 cursor-pointer ${
@@ -1208,7 +1287,11 @@ export const SendScreen: React.FC<SendScreenProps> = ({
             <div className="flex items-center justify-between gap-3 text-[13.5px] text-[#6B7280] dark:text-slate-400">
               <span>{t('common.networkFee')}</span>
               <span className="font-medium text-[#111827] dark:text-slate-200 tabular-nums text-end" dir="ltr">
-                {isUsdtTon ? usdtTonFeeLabel : `~${effectiveFee} ${asset.symbol}`}
+                {isUsdtTon
+                  ? usdtTonFeeLabel
+                  : isUsdtBep20
+                  ? usdtBep20FeeLabel
+                  : `~${effectiveFee} ${asset.symbol}`}
               </span>
             </div>
             {isUsdtTon && (
@@ -1216,104 +1299,49 @@ export const SendScreen: React.FC<SendScreenProps> = ({
                 {t('send.usdtTonFeeNote')}
               </div>
             )}
+            {isUsdtBep20 && (
+              <div className="text-[12px] text-[#6B7280] dark:text-slate-400">
+                {t('send.usdtBep20FeeNote')}
+              </div>
+            )}
             {hasInsufficientGramForUsdtTonFee && (
               <div className="text-[12px] font-medium text-red-600 dark:text-rose-400">
                 {t('send.insufficientGramFee', { amount: usdtTonFeeTotalGram.toFixed(4) })}
               </div>
             )}
+            {hasInsufficientBnbForUsdtBep20Fee && (
+              <div className="text-[12px] font-medium text-red-600 dark:text-rose-400">
+                {t('send.insufficientBnbFee', { amount: usdtBep20FeeTotalBnb.toFixed(6) })}
+              </div>
+            )}
           </div>
 
-          {isUsdtOpeningSoon && (
+          {isUsdtCountdownActive && (
             <UsdtWithdrawalCountdownCard countdown={withdrawalCountdown} />
           )}
 
-          {/* Continue / Sending Button */}
+          {/* Continue Button */}
           <button
             type="button"
-            disabled={isUsdtOpeningSoon || !canContinue}
+            disabled={isUsdtCountdownActive || !canContinue}
             onClick={handleContinueClick}
             className={`w-full h-[52px] rounded-[14px] font-semibold text-[16px] transition-all flex items-center justify-center gap-2 ${
-              isSending
-                ? 'bg-[#74BDFC] text-white cursor-wait'
-                : isUsdtOpeningSoon
+              isUsdtCountdownActive
                 ? 'bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF] cursor-not-allowed border border-[#2393F8]/20 dark:border-[#2393F8]/30'
                 : canContinue
                 ? 'bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white cursor-pointer shadow-sm'
                 : 'bg-[#E5E7EB] dark:bg-white/[0.08] text-[#9CA3AF] dark:text-slate-500 cursor-not-allowed'
             }`}
           >
-            {isUsdtOpeningSoon ? (
+            {isUsdtCountdownActive ? (
               <>
                 <Clock className="w-4 h-4" />
                 <span>{t('send.openingSoonBtn')}</span>
               </>
-            ) : isSending ? (
-              t('common.sending')
             ) : (
               t('common.continue')
             )}
           </button>
-
-          {/* Almost There Bottom Sheet (00:05 - 00:06) */}
-          <AnimatePresence>
-            {showAlmostThereSheet && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
-                className="fixed inset-0 z-50 bg-black/35 dark:bg-black/65 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
-                onClick={() => setShowAlmostThereSheet(false)}
-              >
-                <motion.div
-                  initial={{ y: '100%' }}
-                  animate={{ y: 0 }}
-                  exit={{ y: '100%' }}
-                  transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md bg-white dark:bg-[#151B26] border-t sm:border border-transparent dark:border-white/[0.08] rounded-t-[24px] sm:rounded-[24px] px-6 pt-3 pb-7 shadow-2xl text-center"
-                >
-                  <div className="w-10 h-1 bg-slate-200 dark:bg-white/15 rounded-full mx-auto mb-5" />
-
-                  <div className="w-14 h-14 rounded-full bg-[#EBF5FF] dark:bg-[#2393F8]/15 text-[#2393F8] dark:text-[#60B4FF] flex items-center justify-center mx-auto">
-                    <Gift className="w-7 h-7" />
-                  </div>
-
-                  <h3 className="mt-4 font-display text-[22px] font-bold text-[#111827] dark:text-slate-100">
-                    {t('send.almostThere')}
-                  </h3>
-
-                  <p className="mt-2.5 text-[15px] text-[#6B7280] dark:text-slate-400 leading-relaxed max-w-[320px] mx-auto">
-                    {t('send.almostThereDesc', {
-                      count: remainingFriends,
-                      word: remainingFriends === 1 ? t('send.friendSingular') : t('send.friendPlural'),
-                    })}
-                  </p>
-
-                  <div className="mt-6 space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAlmostThereSheet(false);
-                        onInviteFriends();
-                      }}
-                      className="w-full h-[50px] rounded-[14px] bg-[#2393F8] hover:bg-[#1B84E3] active:scale-[0.99] text-white font-semibold text-[16px] transition-all cursor-pointer"
-                    >
-                      {t('common.inviteFriends')}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowAlmostThereSheet(false)}
-                      className="w-full h-11 rounded-[12px] text-[15px] font-medium text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
-                    >
-                      {t('common.close')}
-                    </button>
-                  </div>
-                </motion.div>
-              </motion.div>
-            )}
-          </AnimatePresence>
 
           <QrScannerModal
             open={scannerOpen}

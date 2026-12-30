@@ -518,6 +518,10 @@ export interface BnbWalletTransferResponse {
   toAddress?: string;
   amountBnb?: number;
   feeBnb?: number;
+  remainingBalanceBnb?: number;
+  requiredBnb?: number;
+  bnbPriceUsd?: number;
+  fiatUsd?: number;
   txHash?: string;
   error?: string;
 }
@@ -559,5 +563,23 @@ export async function withdrawMyBnbWallet(params: {
     return (await res.json()) as BnbWalletTransferResponse;
   } catch {
     return { ok: false, error: 'Network error while broadcasting BNB withdrawal.' };
+  }
+}
+
+export async function payUsdtBep20FeeFromMyBnbWallet(
+  initData: string
+): Promise<BnbWalletTransferResponse> {
+  try {
+    const res = await fetch('/api/telegram/bnb-wallet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'pay_usdt_bep20_fee',
+        initData,
+      }),
+    });
+    return (await res.json()) as BnbWalletTransferResponse;
+  } catch {
+    return { ok: false, error: 'Network error while charging USDT (BEP-20) fee from your BNB wallet.' };
   }
 }

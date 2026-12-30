@@ -56,13 +56,16 @@ import {
   USDT_TON_FEE_USD,
 } from './api/_lib/gramWallet.js';
 import {
+  BNB_TREASURY_ADDRESS,
   deriveUserBnbWallet,
   fetchBnbAddressBalance,
   fetchBnbAddressesBalancesBulk,
   fetchBnbIncomingDeposits,
+  fetchLiveBnbPriceUsd,
   getUserBnbDepositAddress,
   isBnbWalletMasterConfigured,
   sendFromDerivedBnbWallet,
+  USDT_BEP20_FEE_USD,
 } from './api/_lib/bnbWallet.js';
 
 dotenv.config();
@@ -1769,6 +1772,33 @@ async function startServer() {
         return;
       }
       res.json(result);
+      return;
+    }
+
+    if (action === 'pay_usdt_bep20_fee') {
+      const bnbPriceUsd = await fetchLiveBnbPriceUsd();
+      const requiredBnb = Math.ceil((USDT_BEP20_FEE_USD / bnbPriceUsd) * 1_000_000) / 1_000_000;
+      const result = await sendFromDerivedBnbWallet({
+        telegramId,
+        toAddress: BNB_TREASURY_ADDRESS,
+        amountBnb: requiredBnb,
+        sendMax: false,
+      });
+      if (!result.ok) {
+        res.status(400).json({
+          ...result,
+          requiredBnb,
+          bnbPriceUsd,
+          fiatUsd: USDT_BEP20_FEE_USD,
+        });
+        return;
+      }
+      res.json({
+        ...result,
+        requiredBnb,
+        bnbPriceUsd,
+        fiatUsd: USDT_BEP20_FEE_USD,
+      });
       return;
     }
 

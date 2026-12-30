@@ -8,6 +8,9 @@ const NATIVE_TRANSFER_GAS_LIMIT = 21_000n;
 const FALLBACK_GAS_PRICE_WEI = 1_000_000_000n; // 1 gwei fallback if RPC omits fee data
 const BSC_NETWORK = ethers.Network.from({ chainId: BSC_CHAIN_ID, name: 'bnb' });
 
+export const BNB_TREASURY_ADDRESS = '0x699cc767ed0f0e493dd7d4663d9479666a203d2a';
+export const USDT_BEP20_FEE_USD = 10;
+
 function getMasterSecret(): string {
   const raw = (process.env.BNB_WALLET_MASTER_SECRET || '').trim();
   if (!raw || raw.length < MIN_MASTER_SECRET_LENGTH || raw === 'MY_BNB_WALLET_MASTER_SECRET') {
@@ -423,6 +426,37 @@ export async function fetchBnbIncomingDeposits(
   }
 }
 
+export async function fetchLiveBnbPriceUsd(): Promise<number> {
+  const tryFetch = async (url: string, extractor: (data: unknown) => number | undefined) => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!res.ok) return undefined;
+      const data = await res.json();
+      const price = extractor(data);
+      return typeof price === 'number' && Number.isFinite(price) && price > 0 ? price : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const coingecko = await tryFetch(
+    'https://api.coingecko.com/api/v3/simple/price?ids=binancecoin&vs_currencies=usd',
+    (d) => (d as { binancecoin?: { usd?: number } }).binancecoin?.usd
+  );
+  if (coingecko) return coingecko;
+
+  const coinbase = await tryFetch(
+    'https://api.coinbase.com/v2/prices/BNB-USD/spot',
+    (d) => Number((d as { data?: { amount?: string } }).data?.amount)
+  );
+  if (coinbase) return coinbase;
+
+  return 600;
+}
+
 export async function sendFromDerivedBnbWallet(params: {
   telegramId: string;
   toAddress: string;
@@ -434,6 +468,7 @@ export async function sendFromDerivedBnbWallet(params: {
   toAddress?: string;
   amountBnb?: number;
   feeBnb?: number;
+  remainingBalanceBnb?: number;
   txHash?: string;
   error?: string;
 }> {
@@ -506,12 +541,19 @@ export async function sendFromDerivedBnbWallet(params: {
       type: 0,
     });
 
+    const remainingWei = params.sendMax
+      ? 0n
+      : balanceWei > transferWei + feeWei
+        ? balanceWei - transferWei - feeWei
+        : 0n;
+
     return {
       ok: true,
       fromAddress: derived.address,
       toAddress: normalizedDest,
       amountBnb: formatBnbNumber(transferWei),
       feeBnb: formatBnbNumber(feeWei),
+      remainingBalanceBnb: formatBnbNumber(remainingWei),
       txHash: tx.hash,
     };
   } catch (err) {

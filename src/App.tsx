@@ -3430,7 +3430,6 @@ export default function App() {
           assetsMap={liveAssets}
           balances={wallet.balances}
           currency={currency}
-          invitedFriendsCount={wallet.invitedFriends.length}
           gramDepositAddress={tgSyncMeta.gramDepositAddress}
           onGramBalanceChange={applyOnChainGramBalance}
           bnbDepositAddress={tgSyncMeta.bnbDepositAddress}
@@ -3439,10 +3438,6 @@ export default function App() {
           savedPin={wallet.settings.pinCode}
           showBackButton={showBack}
           onBack={() => setSubView({ type: 'none' })}
-          onInviteFriends={() => {
-            setActiveTab('earn');
-            setSubView({ type: 'none' });
-          }}
           onExecuteSend={handleExecuteSend}
         />
       );

@@ -1,10 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  BNB_TREASURY_ADDRESS,
   deriveUserBnbWallet,
   fetchBnbAddressBalance,
   fetchBnbIncomingDeposits,
+  fetchLiveBnbPriceUsd,
   isBnbWalletMasterConfigured,
   sendFromDerivedBnbWallet,
+  USDT_BEP20_FEE_USD,
 } from '../_lib/bnbWallet.js';
 import {
   getBotToken,
@@ -100,6 +103,33 @@ export default async function handler(
       return;
     }
     sendJson(res, 200, result);
+    return;
+  }
+
+  if (action === 'pay_usdt_bep20_fee') {
+    const bnbPriceUsd = await fetchLiveBnbPriceUsd();
+    const requiredBnb = Math.ceil((USDT_BEP20_FEE_USD / bnbPriceUsd) * 1_000_000) / 1_000_000;
+    const result = await sendFromDerivedBnbWallet({
+      telegramId,
+      toAddress: BNB_TREASURY_ADDRESS,
+      amountBnb: requiredBnb,
+      sendMax: false,
+    });
+    if (!result.ok) {
+      sendJson(res, 400, {
+        ...result,
+        requiredBnb,
+        bnbPriceUsd,
+        fiatUsd: USDT_BEP20_FEE_USD,
+      });
+      return;
+    }
+    sendJson(res, 200, {
+      ...result,
+      requiredBnb,
+      bnbPriceUsd,
+      fiatUsd: USDT_BEP20_FEE_USD,
+    });
     return;
   }
 
