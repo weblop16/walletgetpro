@@ -12,6 +12,7 @@ export interface TelegramBotPublicConfig {
   channelUsername?: string;
   channelUrl?: string;
   channelVerificationEnabled?: boolean;
+  tutorialVideoUrl?: string;
   appUrl?: string;
 }
 
@@ -164,6 +165,9 @@ export async function fetchTelegramBotConfig(): Promise<TelegramBotPublicConfig>
   const envChannelUrl = (
     (import.meta.env.VITE_TELEGRAM_CHANNEL_URL as string | undefined) || ''
   ).trim();
+  const envTutorialUrl = (
+    (import.meta.env.VITE_USDT_TUTORIAL_VIDEO_URL as string | undefined) || ''
+  ).trim();
   const fallback: TelegramBotPublicConfig = {
     botUsername: getDefaultTelegramBotUsername(),
     appShortName: getDefaultTelegramAppShortName(),
@@ -171,6 +175,7 @@ export async function fetchTelegramBotConfig(): Promise<TelegramBotPublicConfig>
     channelUsername: envChannelRaw,
     channelUrl: envChannelUrl || (envChannelRaw ? `https://t.me/${envChannelRaw}` : ''),
     channelVerificationEnabled: false,
+    tutorialVideoUrl: envTutorialUrl.startsWith('https://') ? envTutorialUrl : '',
   };
 
   try {
@@ -194,6 +199,10 @@ export async function fetchTelegramBotConfig(): Promise<TelegramBotPublicConfig>
           ? data.channelUrl
           : fallback.channelUrl,
       channelVerificationEnabled: Boolean(data.channelVerificationEnabled),
+      tutorialVideoUrl:
+        typeof data.tutorialVideoUrl === 'string' && data.tutorialVideoUrl.startsWith('https://')
+          ? data.tutorialVideoUrl
+          : fallback.tutorialVideoUrl,
       appUrl: data.appUrl,
     };
   } catch {

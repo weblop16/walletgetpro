@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Megaphone,
+  PlayCircle,
   RefreshCw,
   Send as SendIcon,
   Sparkles,
@@ -24,6 +25,7 @@ import {
   triggerHaptic,
 } from '../utils/telegram';
 import { PlatinumWavePattern, SilverWavePattern } from './SilverWavePattern';
+import { UsdtTutorialModal } from './UsdtTutorialModal';
 import { useI18n } from '../i18n';
 
 interface EarnScreenProps {
@@ -41,11 +43,13 @@ interface EarnScreenProps {
   channelUrl?: string;
   channelVerificationEnabled?: boolean;
   channelTaskClaimed: boolean;
+  tutorialVideoUrl?: string;
   leaderboard?: WeeklyLeaderboardSummary | null;
   liveBtcPriceUsd?: number;
   showBackButton?: boolean;
   onBack: () => void;
   onOpenLeaderboard?: () => void;
+  onWithdrawUsdt?: () => void;
   onClaimManualCode: (code: string) => Promise<{ claimed: boolean; reason?: string; referrerName?: string }>;
   onVerifyChannelTask: () => Promise<{
     claimed: boolean;
@@ -72,11 +76,13 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   channelUrl,
   channelVerificationEnabled,
   channelTaskClaimed,
+  tutorialVideoUrl,
   leaderboard,
   liveBtcPriceUsd = 68000,
   showBackButton = true,
   onBack,
   onOpenLeaderboard,
+  onWithdrawUsdt,
   onClaimManualCode,
   onVerifyChannelTask,
   onRefreshInvites,
@@ -93,6 +99,34 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
   const [channelTaskStatus, setChannelTaskStatus] = useState<{ ok: boolean; text: string } | null>(
     null
   );
+  const tutorialStorageKey = `gw_usdt_tutorial_watched_${telegramId || 'default'}`;
+  const [showTutorialModal, setShowTutorialModal] = useState(false);
+  const [tutorialWatched, setTutorialWatched] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem(tutorialStorageKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  React.useEffect(() => {
+    try {
+      setTutorialWatched(
+        typeof window !== 'undefined' && window.localStorage.getItem(tutorialStorageKey) === '1'
+      );
+    } catch {
+      setTutorialWatched(false);
+    }
+  }, [tutorialStorageKey]);
+
+  const handleMarkTutorialWatched = React.useCallback(() => {
+    setTutorialWatched(true);
+    try {
+      window.localStorage.setItem(tutorialStorageKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, [tutorialStorageKey]);
 
   const effectiveBtcPrice =
     leaderboard?.btcPriceUsd && leaderboard.btcPriceUsd > 1000
@@ -443,6 +477,75 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
         )}
       </section>
 
+      {/* Earn Task: Watch USDT Withdrawal Video Tutorial */}
+      <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] space-y-3.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                tutorialWatched
+                  ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400'
+                  : 'bg-[#EBF5FF] text-[#2393F8] dark:bg-[#2393F8]/15 dark:text-[#60B4FF]'
+              }`}
+            >
+              {tutorialWatched ? (
+                <Check className="w-5 h-5" />
+              ) : (
+                <PlayCircle className="w-5 h-5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold text-[#111827] dark:text-slate-100">
+                {t('earn.watchTutorialTitle')}
+              </div>
+              <div className="text-[12.5px] text-[#6B7280] dark:text-slate-400 mt-0.5 leading-relaxed">
+                {t('earn.watchTutorialDesc')}
+              </div>
+            </div>
+          </div>
+          <span
+            className={`text-[12.5px] font-semibold whitespace-nowrap shrink-0 pt-0.5 ${
+              tutorialWatched
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-[#2393F8] dark:text-[#60B4FF]'
+            }`}
+          >
+            {tutorialWatched ? t('earn.completed') : t('earn.guideBadge')}
+          </span>
+        </div>
+
+        <div className={`grid gap-2.5 ${onWithdrawUsdt ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setShowTutorialModal(true);
+            }}
+            className={`min-h-[44px] px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              tutorialWatched
+                ? 'bg-[#EBF5FF] hover:bg-[#DBEAFE] text-[#2393F8] dark:bg-[#2393F8]/15 dark:hover:bg-[#2393F8]/25 dark:text-[#60B4FF]'
+                : 'bg-[#2393F8] hover:bg-[#1B84E3] text-white'
+            }`}
+          >
+            <PlayCircle className="w-4 h-4 shrink-0" />
+            <span>{tutorialWatched ? t('earn.rewatchTutorialBtn') : t('earn.watchTutorialBtn')}</span>
+          </button>
+          {onWithdrawUsdt && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                onWithdrawUsdt();
+              }}
+              className="min-h-[44px] px-4 rounded-xl bg-[#F4F6F9] hover:bg-[#E5E9F0] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] text-[#111827] dark:text-slate-100 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>{t('earn.withdrawUsdtBtn')}</span>
+              <ChevronRight className="w-3.5 h-3.5 shrink-0 rtl:rotate-180" />
+            </button>
+          )}
+        </div>
+      </section>
+
       {/* Invite Link Card */}
       <section className="bg-white dark:bg-[#151B26] rounded-[20px] p-4 shadow-[0_1px_3px_rgba(16,24,40,0.05)] dark:shadow-none border border-black/[0.04] dark:border-white/[0.07] space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -649,6 +752,14 @@ export const EarnScreen: React.FC<EarnScreenProps> = ({
           </button>
         </div>
       )}
+      <UsdtTutorialModal
+        open={showTutorialModal}
+        videoUrl={tutorialVideoUrl}
+        watched={tutorialWatched}
+        onClose={() => setShowTutorialModal(false)}
+        onMarkWatched={handleMarkTutorialWatched}
+        onWithdrawUsdt={onWithdrawUsdt}
+      />
     </div>
   );
 };

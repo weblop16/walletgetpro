@@ -26,6 +26,23 @@ export default async function handler(
   const checkWebhook = Boolean(req.url && req.url.includes('checkWebhook=1'));
   const webhookInfo = checkWebhook && botToken ? await getTelegramWebhookInfo(botToken) : undefined;
 
+  const rawTutorialUrl = (
+    process.env.USDT_TUTORIAL_VIDEO_URL ||
+    process.env.VITE_USDT_TUTORIAL_VIDEO_URL ||
+    ''
+  ).trim();
+  let tutorialVideoUrl = '';
+  if (rawTutorialUrl) {
+    try {
+      const parsed = new URL(rawTutorialUrl);
+      if (parsed.protocol === 'https:') {
+        tutorialVideoUrl = parsed.toString();
+      }
+    } catch {
+      tutorialVideoUrl = '';
+    }
+  }
+
   sendJson(res, 200, {
     botUsername,
     appShortName: getAppShortName(),
@@ -35,6 +52,7 @@ export default async function handler(
     channelUsername: channelCfg.channelUsername,
     channelUrl: channelCfg.channelUrl,
     channelVerificationEnabled: channelCfg.channelVerificationEnabled,
+    ...(tutorialVideoUrl ? { tutorialVideoUrl } : {}),
     appUrl: getSafeAppUrl(req),
     ...(webhookInfo ? { webhookInfo } : {}),
   });

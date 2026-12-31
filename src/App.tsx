@@ -3566,6 +3566,7 @@ export default function App() {
               channelUrl={tgBotConfig.channelUrl}
               channelVerificationEnabled={tgBotConfig.channelVerificationEnabled}
               channelTaskClaimed={isChannelTaskClaimed}
+              tutorialVideoUrl={tgBotConfig.tutorialVideoUrl}
               leaderboard={weeklyLeaderboard}
               liveBtcPriceUsd={liveAssets.btc.priceUsd}
               showBackButton={true}
@@ -3575,6 +3576,7 @@ export default function App() {
                 setActiveTab('leaderboard');
                 setSubView({ type: 'none' });
               }}
+              onWithdrawUsdt={() => handleOpenSend('usdt')}
               onClaimManualCode={handleClaimManualCode}
               onVerifyChannelTask={handleVerifyChannelTask}
               onRefreshInvites={async () => {
@@ -3697,6 +3699,7 @@ export default function App() {
                   channelUrl={tgBotConfig.channelUrl}
                   channelVerificationEnabled={tgBotConfig.channelVerificationEnabled}
                   channelTaskClaimed={isChannelTaskClaimed}
+                  tutorialVideoUrl={tgBotConfig.tutorialVideoUrl}
                   leaderboard={weeklyLeaderboard}
                   liveBtcPriceUsd={liveAssets.btc.priceUsd}
                   showBackButton={false}
@@ -3706,6 +3709,7 @@ export default function App() {
                     setActiveTab('leaderboard');
                     setSubView({ type: 'none' });
                   }}
+                  onWithdrawUsdt={() => handleOpenSend('usdt')}
                   onClaimManualCode={handleClaimManualCode}
                   onVerifyChannelTask={handleVerifyChannelTask}
                   onRefreshInvites={async () => {

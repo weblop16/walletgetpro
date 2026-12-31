@@ -613,6 +613,22 @@ async function startServer() {
     const channelCfg = getChannelConfig();
     const checkWebhook = req.query.checkWebhook === '1';
     const webhookInfo = checkWebhook && botToken ? await getTelegramWebhookInfo(botToken) : undefined;
+    const rawTutorialUrl = (
+      process.env.USDT_TUTORIAL_VIDEO_URL ||
+      process.env.VITE_USDT_TUTORIAL_VIDEO_URL ||
+      ''
+    ).trim();
+    let tutorialVideoUrl = '';
+    if (rawTutorialUrl) {
+      try {
+        const parsed = new URL(rawTutorialUrl);
+        if (parsed.protocol === 'https:') {
+          tutorialVideoUrl = parsed.toString();
+        }
+      } catch {
+        tutorialVideoUrl = '';
+      }
+    }
     res.json({
       botUsername,
       appShortName: getAppShortName(),
@@ -622,6 +638,7 @@ async function startServer() {
       channelUsername: channelCfg.channelUsername,
       channelUrl: channelCfg.channelUrl,
       channelVerificationEnabled: channelCfg.channelVerificationEnabled,
+      ...(tutorialVideoUrl ? { tutorialVideoUrl } : {}),
       appUrl: getSafeAppUrl(req),
       ...(webhookInfo ? { webhookInfo } : {}),
     });
