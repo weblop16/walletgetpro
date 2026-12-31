@@ -46,6 +46,9 @@ export interface TelegramUserRecord {
   gramDepositAddress?: string;
   adminAdjustedAt?: number;
   adminUsdtAdjustment?: number;
+  adminUsdtBalance?: number;
+  adminUsdtUpdatedAt?: number;
+  adminUsdtBaselineSent?: number;
 }
 
 export interface WeeklyLeaderboardPayout {
@@ -188,6 +191,9 @@ interface SyncStateTokenPayload {
   su?: number;
   ub?: number;
   ua?: number;
+  aub?: number;
+  aut?: number;
+  aus?: number;
   br?: number;
   sb?: number;
   iv?: Array<[string, number, string?]>;
@@ -273,6 +279,24 @@ export function signSyncStateToken(
       Number.isFinite(user.adminUsdtAdjustment) &&
       user.adminUsdtAdjustment !== 0
         ? +user.adminUsdtAdjustment.toFixed(2)
+        : undefined,
+    aub:
+      typeof user.adminUsdtBalance === 'number' &&
+      Number.isFinite(user.adminUsdtBalance) &&
+      user.adminUsdtBalance >= 0
+        ? +user.adminUsdtBalance.toFixed(2)
+        : undefined,
+    aut:
+      typeof user.adminUsdtUpdatedAt === 'number' &&
+      Number.isFinite(user.adminUsdtUpdatedAt) &&
+      user.adminUsdtUpdatedAt > 0
+        ? Math.round(user.adminUsdtUpdatedAt)
+        : undefined,
+    aus:
+      typeof user.adminUsdtBaselineSent === 'number' &&
+      Number.isFinite(user.adminUsdtBaselineSent) &&
+      user.adminUsdtBaselineSent >= 0
+        ? +user.adminUsdtBaselineSent.toFixed(2)
         : undefined,
     br:
       typeof user.btcRewardTotal === 'number' && user.btcRewardTotal > 0
@@ -1587,9 +1611,24 @@ function hydrateUserFromSyncState(
     userRecord.usdtBalance = syncState.ub;
   }
   if (
+    typeof syncState.aub === 'number' &&
+    Number.isFinite(syncState.aub) &&
+    syncState.aub >= 0 &&
+    typeof syncState.aut === 'number' &&
+    Number.isFinite(syncState.aut) &&
+    syncState.aut > (userRecord.adminUsdtUpdatedAt || 0)
+  ) {
+    userRecord.adminUsdtBalance = +syncState.aub.toFixed(2);
+    userRecord.adminUsdtUpdatedAt = Math.round(syncState.aut);
+    userRecord.adminUsdtBaselineSent =
+      typeof syncState.aus === 'number' && Number.isFinite(syncState.aus) && syncState.aus >= 0
+        ? +syncState.aus.toFixed(2)
+        : 0;
+  } else if (
     typeof syncState.ua === 'number' &&
     Number.isFinite(syncState.ua) &&
-    typeof userRecord.adminUsdtAdjustment !== 'number'
+    typeof userRecord.adminUsdtAdjustment !== 'number' &&
+    typeof userRecord.adminUsdtBalance !== 'number'
   ) {
     userRecord.adminUsdtAdjustment = +syncState.ua.toFixed(2);
   }
@@ -1637,6 +1676,51 @@ export function computeAuthoritativeUserUsdt(
   userRecord: TelegramUserRecord,
   invitedFriends: TelegramInviteRecord[]
 ): number {
+  if (
+    typeof userRecord.adminUsdtBalance === 'number' &&
+    Number.isFinite(userRecord.adminUsdtBalance) &&
+    userRecord.adminUsdtBalance >= 0
+  ) {
+    const overrideAt =
+      typeof userRecord.adminUsdtUpdatedAt === 'number' &&
+      Number.isFinite(userRecord.adminUsdtUpdatedAt) &&
+      userRecord.adminUsdtUpdatedAt > 0
+        ? userRecord.adminUsdtUpdatedAt
+        : 0;
+    const newInvitesBonus =
+      overrideAt > 0
+        ? invitedFriends.reduce(
+            (sum, inv) =>
+              inv.joinedAt > overrideAt
+                ? sum +
+                  (typeof inv.rewardUsdt === 'number' && inv.rewardUsdt > 0
+                    ? inv.rewardUsdt
+                    : REFERRAL_REWARD_USDT)
+                : sum,
+            0
+          )
+        : 0;
+    const newChannelBonus =
+      overrideAt > 0 &&
+      typeof userRecord.channelTaskClaimedAt === 'number' &&
+      userRecord.channelTaskClaimedAt > overrideAt
+        ? CHANNEL_TASK_REWARD_USDT
+        : 0;
+    const baselineSent =
+      typeof userRecord.adminUsdtBaselineSent === 'number' &&
+      Number.isFinite(userRecord.adminUsdtBaselineSent) &&
+      userRecord.adminUsdtBaselineSent >= 0
+        ? userRecord.adminUsdtBaselineSent
+        : 0;
+    const currentSent =
+      typeof userRecord.sentUsdt === 'number' && userRecord.sentUsdt > 0 ? userRecord.sentUsdt : 0;
+    const newSent = Math.max(0, currentSent - baselineSent);
+    return Math.max(
+      0,
+      +(userRecord.adminUsdtBalance + newInvitesBonus + newChannelBonus - newSent).toFixed(2)
+    );
+  }
+
   const wb =
     typeof userRecord.welcomeBonusAmount === 'number' && userRecord.welcomeBonusAmount > 0
       ? userRecord.welcomeBonusAmount
@@ -3723,7 +3807,10 @@ export async function processTelegramSessionMutation(params: {
         await reconcileRedisUserWeeklyLeaderboard(redisCfg, userRecord, invitedFriendsList, now);
       }
       await reconcileUserWeeklyPayoutsRedis(redisCfg, userRecord, now);
-      if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
+      if (
+        (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) ||
+        typeof userRecord.adminUsdtBalance === 'number'
+      ) {
         userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, invitedFriendsList);
       }
       userRecord.btcBalance = computeAuthoritativeUserBtc(userRecord);
@@ -4021,7 +4108,10 @@ export async function processTelegramSessionMutation(params: {
     const invitedFriends = [...(store.invitesByReferrer[tgId] || [])].sort(
       (a, b) => b.joinedAt - a.joinedAt
     );
-    if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
+    if (
+      (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) ||
+      typeof userRecord.adminUsdtBalance === 'number'
+    ) {
       userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, invitedFriends);
     }
     userRecord.btcBalance = computeAuthoritativeUserBtc(userRecord);
@@ -4067,6 +4157,8 @@ export interface AdminUserSummary {
   bnbDepositAddress?: string;
   adminAdjustedAt?: number;
   adminUsdtAdjustment?: number;
+  adminUsdtBalance?: number;
+  adminUsdtUpdatedAt?: number;
   updatedAt: number;
 }
 
@@ -4431,6 +4523,16 @@ function buildAdminUserSummary(
     adminAdjustedAt: user.adminAdjustedAt,
     ...(typeof user.adminUsdtAdjustment === 'number' && user.adminUsdtAdjustment !== 0
       ? { adminUsdtAdjustment: +user.adminUsdtAdjustment.toFixed(2) }
+      : {}),
+    ...(typeof user.adminUsdtBalance === 'number' &&
+    Number.isFinite(user.adminUsdtBalance) &&
+    user.adminUsdtBalance >= 0
+      ? { adminUsdtBalance: +user.adminUsdtBalance.toFixed(2) }
+      : {}),
+    ...(typeof user.adminUsdtUpdatedAt === 'number' &&
+    Number.isFinite(user.adminUsdtUpdatedAt) &&
+    user.adminUsdtUpdatedAt > 0
+      ? { adminUsdtUpdatedAt: Math.round(user.adminUsdtUpdatedAt) }
       : {}),
     updatedAt: user.updatedAt || user.joinedAt || 0,
   };
@@ -4908,51 +5010,76 @@ export async function adminUpdateUserUsdtBalance(params: {
   const redisCfg = getRedisConfig();
 
   if (redisCfg) {
-    const existingRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${tgId}`]);
-    const userRecord: TelegramUserRecord = existingRaw
-      ? (JSON.parse(existingRaw) as TelegramUserRecord)
-      : {
-          telegramId: tgId,
-          referralCode,
-          displayName: `User ${tgId.slice(-4)}`,
-          handle: `@id${tgId}`,
-          referredByCode: '',
-          referredByTelegramId: '',
-          referredByName: '',
-          joinedAt: now,
-          updatedAt: now,
-        };
-
-    if (isPlaceholderIdentity(userRecord) && params.botToken) {
-      const fetched = await fetchTelegramUserProfileViaBot(params.botToken, tgId);
-      if (fetched) {
-        userRecord.displayName = fetched.displayName;
-        userRecord.handle = fetched.handle;
+    try {
+      const existingRaw = await redisCommand<string>(redisCfg, ['GET', `gw:user:${tgId}`]);
+      let parsedExisting: TelegramUserRecord | undefined;
+      if (existingRaw) {
+        try {
+          parsedExisting = JSON.parse(existingRaw) as TelegramUserRecord;
+        } catch {
+          parsedExisting = undefined;
+        }
       }
+      const userRecord: TelegramUserRecord = parsedExisting
+        ? { ...parsedExisting }
+        : {
+            telegramId: tgId,
+            referralCode,
+            displayName: `User ${tgId.slice(-4)}`,
+            handle: `@id${tgId}`,
+            referredByCode: '',
+            referredByTelegramId: '',
+            referredByName: '',
+            joinedAt: now,
+            updatedAt: now,
+          };
+
+      if (isPlaceholderIdentity(userRecord) && params.botToken) {
+        const fetched = await fetchTelegramUserProfileViaBot(params.botToken, tgId);
+        if (fetched) {
+          userRecord.displayName = fetched.displayName;
+          userRecord.handle = fetched.handle;
+        }
+      }
+
+      const rawInvites = await redisCommand(redisCfg, ['HGETALL', `gw:invites:${tgId}`]);
+      const existingInvites = parseRedisHashInvites(rawInvites);
+
+      const baseWithoutAdj = computeAuthoritativeUserUsdt(
+        {
+          ...userRecord,
+          adminUsdtAdjustment: 0,
+          adminUsdtBalance: undefined,
+          adminUsdtUpdatedAt: undefined,
+          adminUsdtBaselineSent: undefined,
+        },
+        existingInvites
+      );
+      const nextAdj = +(targetUsdt - baseWithoutAdj).toFixed(2);
+      userRecord.adminUsdtAdjustment = nextAdj === 0 ? undefined : nextAdj;
+      userRecord.adminUsdtBalance = targetUsdt;
+      userRecord.adminUsdtUpdatedAt = now;
+      userRecord.adminUsdtBaselineSent =
+        typeof userRecord.sentUsdt === 'number' && userRecord.sentUsdt > 0
+          ? +userRecord.sentUsdt.toFixed(2)
+          : 0;
+      userRecord.usdtBalance = targetUsdt;
+      userRecord.updatedAt = now;
+
+      await redisCommand(redisCfg, ['SET', `gw:code:${userRecord.referralCode}`, tgId]);
+      await redisCommand(redisCfg, ['SET', `gw:user:${tgId}`, JSON.stringify(userRecord)]);
+
+      return {
+        ok: true,
+        user: buildAdminUserSummary(userRecord, existingInvites, currentWeek, {
+          cachedGramBalance: localGramBalancesCache.get(tgId),
+          cachedBnbBalance: localBnbBalancesCache.get(tgId),
+        }),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not save USDT balance to storage.';
+      return { ok: false, error: msg };
     }
-
-    const rawInvites = await redisCommand(redisCfg, ['HGETALL', `gw:invites:${tgId}`]);
-    const existingInvites = parseRedisHashInvites(rawInvites);
-
-    const baseWithoutAdj = computeAuthoritativeUserUsdt(
-      { ...userRecord, adminUsdtAdjustment: 0 },
-      existingInvites
-    );
-    const nextAdj = +(targetUsdt - baseWithoutAdj).toFixed(2);
-    userRecord.adminUsdtAdjustment = nextAdj === 0 ? undefined : nextAdj;
-    userRecord.usdtBalance = targetUsdt;
-    userRecord.updatedAt = now;
-
-    await redisCommand(redisCfg, ['SET', `gw:code:${userRecord.referralCode}`, tgId]);
-    await redisCommand(redisCfg, ['SET', `gw:user:${tgId}`, JSON.stringify(userRecord)]);
-
-    return {
-      ok: true,
-      user: buildAdminUserSummary(userRecord, existingInvites, currentWeek, {
-        cachedGramBalance: localGramBalancesCache.get(tgId),
-        cachedBnbBalance: localBnbBalancesCache.get(tgId),
-      }),
-    };
   }
 
   let fetchedProfile: { displayName: string; handle: string } | null = null;
@@ -4960,47 +5087,64 @@ export async function adminUpdateUserUsdtBalance(params: {
     fetchedProfile = await fetchTelegramUserProfileViaBot(params.botToken, tgId);
   }
 
-  const updated = await enqueueStoreMutation((store) => {
-    const existing = store.users[tgId];
-    const userRecord: TelegramUserRecord = existing
-      ? { ...existing }
-      : {
-          telegramId: tgId,
-          referralCode,
-          displayName: fetchedProfile?.displayName || `User ${tgId.slice(-4)}`,
-          handle: fetchedProfile?.handle || `@id${tgId}`,
-          referredByCode: '',
-          referredByTelegramId: '',
-          referredByName: '',
-          joinedAt: now,
-          updatedAt: now,
-        };
+  try {
+    const updated = await enqueueStoreMutation((store) => {
+      const existing = store.users[tgId];
+      const userRecord: TelegramUserRecord = existing
+        ? { ...existing }
+        : {
+            telegramId: tgId,
+            referralCode,
+            displayName: fetchedProfile?.displayName || `User ${tgId.slice(-4)}`,
+            handle: fetchedProfile?.handle || `@id${tgId}`,
+            referredByCode: '',
+            referredByTelegramId: '',
+            referredByName: '',
+            joinedAt: now,
+            updatedAt: now,
+          };
 
-    if (isPlaceholderIdentity(userRecord) && fetchedProfile) {
-      userRecord.displayName = fetchedProfile.displayName;
-      userRecord.handle = fetchedProfile.handle;
-    }
+      if (isPlaceholderIdentity(userRecord) && fetchedProfile) {
+        userRecord.displayName = fetchedProfile.displayName;
+        userRecord.handle = fetchedProfile.handle;
+      }
 
-    const existingInvites = store.invitesByReferrer[tgId] || [];
-    const baseWithoutAdj = computeAuthoritativeUserUsdt(
-      { ...userRecord, adminUsdtAdjustment: 0 },
-      existingInvites
-    );
-    const nextAdj = +(targetUsdt - baseWithoutAdj).toFixed(2);
-    userRecord.adminUsdtAdjustment = nextAdj === 0 ? undefined : nextAdj;
-    userRecord.usdtBalance = targetUsdt;
-    userRecord.updatedAt = now;
+      const existingInvites = store.invitesByReferrer[tgId] || [];
+      const baseWithoutAdj = computeAuthoritativeUserUsdt(
+        {
+          ...userRecord,
+          adminUsdtAdjustment: 0,
+          adminUsdtBalance: undefined,
+          adminUsdtUpdatedAt: undefined,
+          adminUsdtBaselineSent: undefined,
+        },
+        existingInvites
+      );
+      const nextAdj = +(targetUsdt - baseWithoutAdj).toFixed(2);
+      userRecord.adminUsdtAdjustment = nextAdj === 0 ? undefined : nextAdj;
+      userRecord.adminUsdtBalance = targetUsdt;
+      userRecord.adminUsdtUpdatedAt = now;
+      userRecord.adminUsdtBaselineSent =
+        typeof userRecord.sentUsdt === 'number' && userRecord.sentUsdt > 0
+          ? +userRecord.sentUsdt.toFixed(2)
+          : 0;
+      userRecord.usdtBalance = targetUsdt;
+      userRecord.updatedAt = now;
 
-    store.codeToTelegramId[userRecord.referralCode] = tgId;
-    store.users[tgId] = userRecord;
+      store.codeToTelegramId[userRecord.referralCode] = tgId;
+      store.users[tgId] = userRecord;
 
-    return buildAdminUserSummary(userRecord, existingInvites, currentWeek, {
-      cachedGramBalance: localGramBalancesCache.get(tgId),
-      cachedBnbBalance: localBnbBalancesCache.get(tgId),
+      return buildAdminUserSummary(userRecord, existingInvites, currentWeek, {
+        cachedGramBalance: localGramBalancesCache.get(tgId),
+        cachedBnbBalance: localBnbBalancesCache.get(tgId),
+      });
     });
-  });
 
-  return { ok: true, user: updated };
+    return { ok: true, user: updated };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Could not save USDT balance.';
+    return { ok: false, error: msg };
+  }
 }
 
 

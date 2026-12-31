@@ -111,6 +111,9 @@ interface TelegramUserRecord {
   ethBalance?: number;
   adminAdjustedAt?: number;
   adminUsdtAdjustment?: number;
+  adminUsdtBalance?: number;
+  adminUsdtUpdatedAt?: number;
+  adminUsdtBaselineSent?: number;
 }
 
 interface TelegramInviteRecord {
@@ -806,9 +809,26 @@ async function startServer() {
               userRecord.usdtBalance = parsedSyncState.ub;
             }
             if (
+              typeof parsedSyncState.aub === 'number' &&
+              Number.isFinite(parsedSyncState.aub) &&
+              parsedSyncState.aub >= 0 &&
+              typeof parsedSyncState.aut === 'number' &&
+              Number.isFinite(parsedSyncState.aut) &&
+              parsedSyncState.aut > (userRecord.adminUsdtUpdatedAt || 0)
+            ) {
+              userRecord.adminUsdtBalance = +parsedSyncState.aub.toFixed(2);
+              userRecord.adminUsdtUpdatedAt = Math.round(parsedSyncState.aut);
+              userRecord.adminUsdtBaselineSent =
+                typeof parsedSyncState.aus === 'number' &&
+                Number.isFinite(parsedSyncState.aus) &&
+                parsedSyncState.aus >= 0
+                  ? +parsedSyncState.aus.toFixed(2)
+                  : 0;
+            } else if (
               typeof parsedSyncState.ua === 'number' &&
               Number.isFinite(parsedSyncState.ua) &&
-              typeof userRecord.adminUsdtAdjustment !== 'number'
+              typeof userRecord.adminUsdtAdjustment !== 'number' &&
+              typeof userRecord.adminUsdtBalance !== 'number'
             ) {
               userRecord.adminUsdtAdjustment = +parsedSyncState.ua.toFixed(2);
             }
@@ -1104,7 +1124,10 @@ async function startServer() {
             !alreadyNotifiedInvitee;
 
           const myInvites = store.invitesByReferrer[tgId] || [];
-          if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
+          if (
+            (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) ||
+            typeof userRecord.adminUsdtBalance === 'number'
+          ) {
             userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, myInvites);
           }
           userRecord.btcBalance = computeAuthoritativeUserBtc(userRecord);
@@ -2026,7 +2049,10 @@ async function startServer() {
         if (existing) {
           existing.channelTaskClaimedAt = result.profile!.channelTaskClaimedAt || Date.now();
           existing.updatedAt = Date.now();
-          if (existing.welcomeBonusAmount && existing.welcomeBonusAmount > 0) {
+          if (
+            (existing.welcomeBonusAmount && existing.welcomeBonusAmount > 0) ||
+            typeof existing.adminUsdtBalance === 'number'
+          ) {
             existing.usdtBalance = computeAuthoritativeUserUsdt(
               existing,
               store.invitesByReferrer[tgId] || []
@@ -2147,9 +2173,26 @@ async function startServer() {
               userRecord.sentUsdt = parsedSyncState.su;
             }
             if (
+              typeof parsedSyncState.aub === 'number' &&
+              Number.isFinite(parsedSyncState.aub) &&
+              parsedSyncState.aub >= 0 &&
+              typeof parsedSyncState.aut === 'number' &&
+              Number.isFinite(parsedSyncState.aut) &&
+              parsedSyncState.aut > (userRecord.adminUsdtUpdatedAt || 0)
+            ) {
+              userRecord.adminUsdtBalance = +parsedSyncState.aub.toFixed(2);
+              userRecord.adminUsdtUpdatedAt = Math.round(parsedSyncState.aut);
+              userRecord.adminUsdtBaselineSent =
+                typeof parsedSyncState.aus === 'number' &&
+                Number.isFinite(parsedSyncState.aus) &&
+                parsedSyncState.aus >= 0
+                  ? +parsedSyncState.aus.toFixed(2)
+                  : 0;
+            } else if (
               typeof parsedSyncState.ua === 'number' &&
               Number.isFinite(parsedSyncState.ua) &&
-              typeof userRecord.adminUsdtAdjustment !== 'number'
+              typeof userRecord.adminUsdtAdjustment !== 'number' &&
+              typeof userRecord.adminUsdtBalance !== 'number'
             ) {
               userRecord.adminUsdtAdjustment = +parsedSyncState.ua.toFixed(2);
             }
@@ -2192,7 +2235,10 @@ async function startServer() {
           }
 
           const myInvites = store.invitesByReferrer[tgId] || [];
-          if (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) {
+          if (
+            (userRecord.welcomeBonusAmount && userRecord.welcomeBonusAmount > 0) ||
+            typeof userRecord.adminUsdtBalance === 'number'
+          ) {
             userRecord.usdtBalance = computeAuthoritativeUserUsdt(userRecord, myInvites);
           }
 

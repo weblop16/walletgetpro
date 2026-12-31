@@ -100,6 +100,9 @@ export interface WalletState {
   handle: string;
   welcomeBonusAmount: number;
   adminUsdtAdjustment?: number;
+  adminUsdtBalance?: number;
+  adminUsdtUpdatedAt?: number;
+  adminUsdtBaselineSent?: number;
   balances: Record<AssetId, number>;
   transactions: WalletTransaction[];
   notifications: WalletNotification[];

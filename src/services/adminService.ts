@@ -22,6 +22,8 @@ export interface AdminUserSummary {
   bnbDepositAddress?: string;
   adminAdjustedAt?: number;
   adminUsdtAdjustment?: number;
+  adminUsdtBalance?: number;
+  adminUsdtUpdatedAt?: number;
   updatedAt: number;
 }
 
@@ -155,7 +157,24 @@ export async function updateAdminUserUsdtBalance(params: {
       usdtBalance: params.usdtBalance,
     }),
   });
-  return (await res.json()) as { ok: boolean; user?: AdminUserSummary; error?: string };
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    return {
+      ok: false,
+      error: `Server returned an unexpected response (${res.status}). Make sure the latest backend changes are deployed.`,
+    };
+  }
+  const data = (await res.json()) as { ok?: boolean; user?: AdminUserSummary; error?: string };
+  if (!res.ok || !data.ok) {
+    return {
+      ok: false,
+      error:
+        data.error === 'Unknown admin action.'
+          ? 'The live server does not have the USDT balance edit update yet. Please redeploy/publish the app.'
+          : data.error || `Could not update USDT balance (${res.status}).`,
+    };
+  }
+  return { ok: true, user: data.user };
 }
 
 export interface AdminWalletBalanceResponse {

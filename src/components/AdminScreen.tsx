@@ -825,7 +825,12 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     }
 
     if (editingTarget.mode === 'usdt') {
-      const parsedUsdt = Number(editingTarget.usdtBalance);
+      const cleanedInput = editingTarget.usdtBalance.replace(/,/g, '').trim();
+      if (!cleanedInput) {
+        setEditError('Enter a USDT balance (use 0 to set it to zero).');
+        return;
+      }
+      const parsedUsdt = Number(cleanedInput);
       if (!Number.isFinite(parsedUsdt) || parsedUsdt < 0 || parsedUsdt > 10_000_000) {
         setEditError('Enter a valid USDT balance between 0 and 10,000,000.');
         return;
@@ -842,25 +847,34 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           setEditError(res.error || 'Could not update USDT balance.');
           return;
         }
+        const savedUser = res.user;
         triggerHaptic('success');
         setSuccessNotice(
-          `Updated ${res.user.displayName} (${res.user.telegramId}) USDT balance to ${res.user.usdtBalance.toFixed(2)} USDT (referrals unchanged).`
+          `Updated ${savedUser.displayName} (${savedUser.telegramId}) USDT balance to ${savedUser.usdtBalance.toFixed(2)} USDT (referrals unchanged).`
         );
         setUsers((prev) =>
-          prev.map((u) =>
-            u.telegramId === res.user!.telegramId
-              ? {
-                  ...u,
-                  usdtBalance: res.user!.usdtBalance,
-                  adminUsdtAdjustment: res.user!.adminUsdtAdjustment,
-                }
-              : u
-          )
+          prev.some((u) => u.telegramId === savedUser.telegramId)
+            ? prev.map((u) =>
+                u.telegramId === savedUser.telegramId
+                  ? {
+                      ...u,
+                      usdtBalance: savedUser.usdtBalance,
+                      adminUsdtAdjustment: savedUser.adminUsdtAdjustment,
+                      adminUsdtBalance: savedUser.adminUsdtBalance,
+                      adminUsdtUpdatedAt: savedUser.adminUsdtUpdatedAt,
+                    }
+                  : u
+              )
+            : [savedUser, ...prev]
         );
         setEditingTarget(null);
-        await loadUsers(token, searchQuery);
-      } catch {
-        setEditError('Network error while saving USDT balance.');
+        await onReferralDataUpdated?.();
+      } catch (err) {
+        setEditError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Network error while saving USDT balance.'
+        );
       } finally {
         setSavingEdit(false);
       }
@@ -1459,6 +1473,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           onClick={() => !savingEdit && setEditingTarget(null)}
         >
           <form
+            noValidate
             onSubmit={handleSaveReferrals}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md bg-white dark:bg-[#151B26] border border-black/[0.06] dark:border-white/[0.1] rounded-3xl p-6 shadow-2xl space-y-4"
@@ -1554,7 +1569,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                     <input
                       id="edit-usdt-balance"
                       type="number"
-                      step="0.01"
+                      inputMode="decimal"
+                      step="any"
                       min="0"
                       max="10000000"
                       value={editingTarget.usdtBalance}

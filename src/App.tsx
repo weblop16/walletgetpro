@@ -177,7 +177,58 @@ function computeCanonicalUsdtBalance(params: {
   hasChannelTask: boolean;
   sentUsdt: number;
   adminUsdtAdjustment?: number;
+  adminUsdtBalance?: number;
+  adminUsdtUpdatedAt?: number;
+  transactions?: WalletTransaction[];
 }): number {
+  if (
+    typeof params.adminUsdtBalance === 'number' &&
+    Number.isFinite(params.adminUsdtBalance) &&
+    params.adminUsdtBalance >= 0
+  ) {
+    const overrideAt =
+      typeof params.adminUsdtUpdatedAt === 'number' &&
+      Number.isFinite(params.adminUsdtUpdatedAt) &&
+      params.adminUsdtUpdatedAt > 0
+        ? params.adminUsdtUpdatedAt
+        : 0;
+    const newInvitesBonus =
+      overrideAt > 0
+        ? params.invitedFriends.reduce(
+            (sum, inv) =>
+              inv.joinedAt > overrideAt
+                ? sum +
+                  (typeof inv.rewardUsdt === 'number' && inv.rewardUsdt > 0 ? inv.rewardUsdt : 10)
+                : sum,
+            0
+          )
+        : 0;
+    const newChannelBonus =
+      overrideAt > 0 && Array.isArray(params.transactions)
+        ? params.transactions.some(
+            (tx) => tx.id === 'tx_channel_task_join' && tx.timestamp > overrideAt
+          )
+          ? 10
+          : 0
+        : 0;
+    const newSentUsdt =
+      overrideAt > 0 && Array.isArray(params.transactions)
+        ? params.transactions
+            .filter(
+              (tx) =>
+                tx.type === 'send' &&
+                tx.assetId === 'usdt' &&
+                !tx.id.startsWith('tx_send_synced_') &&
+                tx.timestamp > overrideAt
+            )
+            .reduce((sum, tx) => sum + (tx.amount || 0) + (tx.fee || 0), 0)
+        : 0;
+    return Math.max(
+      0,
+      +(params.adminUsdtBalance + newInvitesBonus + newChannelBonus - newSentUsdt).toFixed(2)
+    );
+  }
+
   const wb = Math.max(0, params.welcomeBonusAmount || 0);
   const friendsBonus = params.invitedFriends.reduce(
     (sum, inv) => sum + (typeof inv.rewardUsdt === 'number' && inv.rewardUsdt > 0 ? inv.rewardUsdt : 10),
@@ -635,8 +686,14 @@ export default function App() {
             }
             mergedTxs.sort((a, b) => b.timestamp - a.timestamp);
 
+            const hasAdminUsdtOverride =
+              typeof prev.adminUsdtBalance === 'number' &&
+              Number.isFinite(prev.adminUsdtBalance) &&
+              prev.adminUsdtBalance >= 0;
             const canonicalUsdt =
-              effectiveWb > 0 || (typeof prev.adminUsdtAdjustment === 'number' && prev.adminUsdtAdjustment !== 0)
+              hasAdminUsdtOverride ||
+              effectiveWb > 0 ||
+              (typeof prev.adminUsdtAdjustment === 'number' && prev.adminUsdtAdjustment !== 0)
                 ? computeCanonicalUsdtBalance({
                     welcomeBonusAmount: effectiveWb,
                     invitedFriends: mergedInvites,
@@ -644,6 +701,9 @@ export default function App() {
                     hasChannelTask: hasChannel,
                     sentUsdt: maxSent,
                     adminUsdtAdjustment: prev.adminUsdtAdjustment,
+                    adminUsdtBalance: prev.adminUsdtBalance,
+                    adminUsdtUpdatedAt: prev.adminUsdtUpdatedAt,
+                    transactions: mergedTxs,
                   })
                 : Math.max(prev.balances.usdt, snapWallet.balances.usdt);
 
@@ -920,7 +980,12 @@ export default function App() {
                   : existingRecord.handle || prev.handle,
               welcomeBonusAmount: existingRecord.welcomeBonusAmount,
               balances: {
-                usdt: Math.max(0, +(existingRecord.usdtBalance || 0).toFixed(2)),
+                usdt:
+                  typeof prev.adminUsdtBalance === 'number' &&
+                  Number.isFinite(prev.adminUsdtBalance) &&
+                  prev.adminUsdtBalance >= 0
+                    ? prev.balances.usdt
+                    : Math.max(0, +(existingRecord.usdtBalance || 0).toFixed(2)),
                 gram: Math.max(0, existingRecord.gramBalance || 0),
                 btc: Math.max(0, existingRecord.btcBalance || 0),
                 eth: Math.max(0, existingRecord.ethBalance || 0),
@@ -1005,13 +1070,19 @@ export default function App() {
                   status: 'Confirmed',
                 };
 
+            const hasLocalAdminUsdtOverride =
+              typeof prev.adminUsdtBalance === 'number' &&
+              Number.isFinite(prev.adminUsdtBalance) &&
+              prev.adminUsdtBalance >= 0;
             return {
               ...prev,
               bonusClaimed: true,
               username: resolvedName,
               handle: resolvedHandle,
               welcomeBonusAmount: record.welcomeBonusAmount,
-              balances: authoritativeBalances,
+              balances: hasLocalAdminUsdtOverride
+                ? { ...authoritativeBalances, usdt: prev.balances.usdt }
+                : authoritativeBalances,
               transactions: joinedTx ? [joinedTx, ...prev.transactions] : prev.transactions,
             };
           });
@@ -1569,12 +1640,36 @@ export default function App() {
             Number.isFinite(prev.adminUsdtAdjustment)
               ? +prev.adminUsdtAdjustment.toFixed(2)
               : 0;
-          if (Math.abs(nextAdminUsdtAdjustment - prevAdminUsdtAdjustment) > 0.001) {
+          const hasNextAdminUsdtBalance =
+            typeof syncedProfile.adminUsdtBalance === 'number' &&
+            Number.isFinite(syncedProfile.adminUsdtBalance) &&
+            syncedProfile.adminUsdtBalance >= 0;
+          const nextAdminUsdtBalance = hasNextAdminUsdtBalance
+            ? +syncedProfile.adminUsdtBalance!.toFixed(2)
+            : undefined;
+          const nextAdminUsdtUpdatedAt =
+            typeof syncedProfile.adminUsdtUpdatedAt === 'number' &&
+            Number.isFinite(syncedProfile.adminUsdtUpdatedAt) &&
+            syncedProfile.adminUsdtUpdatedAt > 0
+              ? Math.round(syncedProfile.adminUsdtUpdatedAt)
+              : undefined;
+          const nextAdminUsdtBaselineSent =
+            typeof syncedProfile.adminUsdtBaselineSent === 'number' &&
+            Number.isFinite(syncedProfile.adminUsdtBaselineSent) &&
+            syncedProfile.adminUsdtBaselineSent >= 0
+              ? +syncedProfile.adminUsdtBaselineSent.toFixed(2)
+              : undefined;
+
+          if (
+            Math.abs(nextAdminUsdtAdjustment - prevAdminUsdtAdjustment) > 0.001 ||
+            nextAdminUsdtBalance !== prev.adminUsdtBalance ||
+            nextAdminUsdtUpdatedAt !== prev.adminUsdtUpdatedAt
+          ) {
             adminUsdtAdjustedChanged = true;
           }
           const effectiveSentUsdt = Math.max(computeSentUsdt(nextTxs), serverSentUsdt);
           const canonicalUsdt =
-            authoritativeWb > 0 || nextAdminUsdtAdjustment !== 0
+            hasNextAdminUsdtBalance || authoritativeWb > 0 || nextAdminUsdtAdjustment !== 0
               ? computeCanonicalUsdtBalance({
                   welcomeBonusAmount: authoritativeWb,
                   invitedFriends: mergedInvites,
@@ -1582,6 +1677,9 @@ export default function App() {
                   hasChannelTask,
                   sentUsdt: effectiveSentUsdt,
                   adminUsdtAdjustment: nextAdminUsdtAdjustment,
+                  adminUsdtBalance: nextAdminUsdtBalance,
+                  adminUsdtUpdatedAt: nextAdminUsdtUpdatedAt,
+                  transactions: nextTxs,
                 })
               : typeof syncedProfile.usdtBalance === 'number' && syncedProfile.usdtBalance >= 0
                 ? +syncedProfile.usdtBalance.toFixed(2)
@@ -1604,6 +1702,9 @@ export default function App() {
             handle: restoredHandle,
             welcomeBonusAmount: authoritativeWb,
             adminUsdtAdjustment: nextAdminUsdtAdjustment !== 0 ? nextAdminUsdtAdjustment : undefined,
+            adminUsdtBalance: nextAdminUsdtBalance,
+            adminUsdtUpdatedAt: nextAdminUsdtUpdatedAt,
+            adminUsdtBaselineSent: nextAdminUsdtBaselineSent,
             welcomeSheetDismissed: prev.welcomeSheetDismissed || (!prev.hasWallet && serverHasWallet),
             balances: nextBalancesFromSync,
             invitedFriends: mergedInvites,
@@ -2175,8 +2276,13 @@ export default function App() {
           ? toAdd.reduce((sum, tx) => sum + tx.amount, 0)
           : 0;
         const nextTxs = [...toAdd.reverse(), ...prev.transactions];
+        const hasAdminUsdtOverride =
+          typeof prev.adminUsdtBalance === 'number' &&
+          Number.isFinite(prev.adminUsdtBalance) &&
+          prev.adminUsdtBalance >= 0;
         const nextUsdt =
-          (prev.welcomeBonusAmount > 0 ||
+          (hasAdminUsdtOverride ||
+            prev.welcomeBonusAmount > 0 ||
             (typeof prev.adminUsdtAdjustment === 'number' && prev.adminUsdtAdjustment !== 0)) &&
           shouldCreditTelegramInvites
             ? computeCanonicalUsdtBalance({
@@ -2194,6 +2300,9 @@ export default function App() {
                 ),
                 sentUsdt: computeSentUsdt(nextTxs),
                 adminUsdtAdjustment: prev.adminUsdtAdjustment,
+                adminUsdtBalance: prev.adminUsdtBalance,
+                adminUsdtUpdatedAt: prev.adminUsdtUpdatedAt,
+                transactions: nextTxs,
               })
             : +(prev.balances.usdt + actualReward).toFixed(2);
         const now = Date.now();
