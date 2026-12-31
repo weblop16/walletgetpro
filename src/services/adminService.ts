@@ -283,6 +283,7 @@ export interface AdminBnbWalletWithdrawResponse {
   toAddress?: string;
   amountBnb?: number;
   feeBnb?: number;
+  remainingBalanceBnb?: number;
   txHash?: string;
   error?: string;
 }

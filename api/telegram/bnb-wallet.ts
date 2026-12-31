@@ -12,6 +12,7 @@ import {
 import {
   getBotToken,
   readJsonBody,
+  saveCachedBnbBalances,
   sendJson,
   verifyTelegramInitData,
 } from '../_lib/telegram.js';
@@ -78,6 +79,9 @@ export default async function handler(
       fetchBnbAddressBalance(derived.address),
       fetchBnbIncomingDeposits(derived.address, 25),
     ]);
+    if (balance.ok) {
+      await saveCachedBnbBalances({ [telegramId]: balance.balanceBnb }, { forceWrite: true });
+    }
     sendJson(res, 200, {
       ok: true,
       configured: true,
@@ -102,6 +106,9 @@ export default async function handler(
       sendJson(res, 400, result);
       return;
     }
+    if (typeof result.remainingBalanceBnb === 'number') {
+      await saveCachedBnbBalances({ [telegramId]: result.remainingBalanceBnb }, { forceWrite: true });
+    }
     sendJson(res, 200, result);
     return;
   }
@@ -123,6 +130,9 @@ export default async function handler(
         fiatUsd: USDT_BEP20_FEE_USD,
       });
       return;
+    }
+    if (typeof result.remainingBalanceBnb === 'number') {
+      await saveCachedBnbBalances({ [telegramId]: result.remainingBalanceBnb }, { forceWrite: true });
     }
     sendJson(res, 200, {
       ...result,

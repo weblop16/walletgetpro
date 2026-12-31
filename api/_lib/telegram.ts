@@ -4329,16 +4329,20 @@ export async function saveCachedGramBalances(balances: Record<string, number>): 
   }
 }
 
-export async function saveCachedBnbBalances(balances: Record<string, number>): Promise<void> {
+export async function saveCachedBnbBalances(
+  balances: Record<string, number>,
+  options?: { forceWrite?: boolean }
+): Promise<void> {
   const entries = Object.entries(balances).filter(
     ([tgId, val]) => /^\d{4,16}$/.test(tgId) && typeof val === 'number' && Number.isFinite(val) && val >= 0
   );
   if (entries.length === 0) return;
 
+  const forceWrite = Boolean(options?.forceWrite);
   const changed: Array<string | number> = [];
   for (const [tgId, val] of entries) {
     const rounded = +val.toFixed(6);
-    if (localBnbBalancesCache.get(tgId) === rounded) continue;
+    if (!forceWrite && localBnbBalancesCache.get(tgId) === rounded) continue;
     localBnbBalancesCache.set(tgId, rounded);
     changed.push(tgId, String(rounded));
   }

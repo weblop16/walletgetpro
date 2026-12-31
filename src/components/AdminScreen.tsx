@@ -68,7 +68,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [listError, setListError] = useState('');
   const [successNotice, setSuccessNotice] = useState('');
-  const [sortMode, setSortMode] = useState<'gram' | 'referrals'>('gram');
+  const [sortMode, setSortMode] = useState<'gram' | 'bnb' | 'referrals'>('gram');
   const [gramBalancesMap, setGramBalancesMap] = useState<
     Record<string, { balanceTon: number; ok: boolean; error?: string }>
   >({});
@@ -77,8 +77,11 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   >({});
   const [loadingGramBalances, setLoadingGramBalances] = useState(false);
   const [gramScannedCount, setGramScannedCount] = useState(0);
+  const [loadingBnbBalances, setLoadingBnbBalances] = useState(false);
+  const [bnbScannedCount, setBnbScannedCount] = useState(0);
   const gramScanIdRef = useRef(0);
   const bnbScanIdRef = useRef(0);
+  const bnbPostWithdrawTimerRef = useRef<number | null>(null);
 
   const [editingTarget, setEditingTarget] = useState<{
     isNew: boolean;
@@ -132,6 +135,15 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   useEffect(() => {
     void checkStatus();
   }, [checkStatus]);
+
+  useEffect(() => {
+    return () => {
+      if (bnbPostWithdrawTimerRef.current !== null) {
+        window.clearTimeout(bnbPostWithdrawTimerRef.current);
+        bnbPostWithdrawTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const fetchAllGramBalances = useCallback(
     async (activeToken: string, userList: AdminUserSummary[]) => {
@@ -191,8 +203,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 
   const fetchAllBnbBalances = useCallback(
     async (activeToken: string, userList: AdminUserSummary[]) => {
-      if (!activeToken || userList.length === 0) return;
+      if (!activeToken || userList.length === 0) {
+        setBnbScannedCount(0);
+        setLoadingBnbBalances(false);
+        return;
+      }
       const scanId = ++bnbScanIdRef.current;
+      setLoadingBnbBalances(true);
+      setBnbScannedCount(0);
       const ids = userList.map((u) => u.telegramId);
       const BATCH_SIZE = 100;
 
@@ -222,10 +240,30 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               }
               return next;
             });
+          } else {
+            setBnbBalancesMap((prev) => {
+              const next = { ...prev };
+              for (const tgId of batch) {
+                if (!next[tgId]?.ok) {
+                  next[tgId] = {
+                    balanceBnb: next[tgId]?.balanceBnb ?? 0,
+                    ok: false,
+                    error: res.error || 'Unable to check BNB balance.',
+                  };
+                }
+              }
+              return next;
+            });
           }
+
+          setBnbScannedCount(Math.min(ids.length, i + batch.length));
         }
       } catch {
         // Keep partial BNB balances loaded so far
+      } finally {
+        if (scanId === bnbScanIdRef.current) {
+          setLoadingBnbBalances(false);
+        }
       }
     },
     []
@@ -273,6 +311,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           void fetchAllBnbBalances(activeToken, res.users);
         } else {
           bnbScanIdRef.current += 1;
+          setLoadingBnbBalances(false);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to load users.';
@@ -339,6 +378,24 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
       });
       return copy;
     }
+    if (sortMode === 'bnb') {
+      copy.sort((a, b) => {
+        const aEntry = bnbBalancesMap[a.telegramId];
+        const bEntry = bnbBalancesMap[b.telegramId];
+        const aOk = aEntry?.ok ? 1 : 0;
+        const bOk = bEntry?.ok ? 1 : 0;
+        const aBal = aEntry?.ok ? aEntry.balanceBnb : -1;
+        const bBal = bEntry?.ok ? bEntry.balanceBnb : -1;
+        if (bBal !== aBal) return bBal - aBal;
+        if (bOk !== aOk) return bOk - aOk;
+        return (
+          b.weeklyReferrals - a.weeklyReferrals ||
+          b.totalReferrals - a.totalReferrals ||
+          b.updatedAt - a.updatedAt
+        );
+      });
+      return copy;
+    }
     copy.sort(
       (a, b) =>
         b.weeklyReferrals - a.weeklyReferrals ||
@@ -346,7 +403,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         b.updatedAt - a.updatedAt
     );
     return copy;
-  }, [filteredUsers, sortMode, gramBalancesMap]);
+  }, [filteredUsers, sortMode, gramBalancesMap, bnbBalancesMap]);
 
   const gramSummary = useMemo(() => {
     let totalGram = 0;
@@ -375,15 +432,24 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const bnbSummary = useMemo(() => {
     let totalBnb = 0;
     let fundedWallets = 0;
+    let checkedWallets = 0;
+    let failedWallets = 0;
     for (const u of users) {
       const entry = bnbBalancesMap[u.telegramId];
-      if (!entry?.ok) continue;
+      if (!entry) continue;
+      if (!entry.ok) {
+        failedWallets += 1;
+        continue;
+      }
+      checkedWallets += 1;
       totalBnb += entry.balanceBnb;
       if (entry.balanceBnb > 0) fundedWallets += 1;
     }
     return {
       totalBnb: +totalBnb.toFixed(6),
       fundedWallets,
+      checkedWallets,
+      failedWallets,
     };
   }, [users, bnbBalancesMap]);
 
@@ -538,13 +604,31 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 
   const openWalletModal = (user: AdminUserSummary, mode: 'gram' | 'bnb' = 'gram') => {
     triggerHaptic('light');
+    if (bnbPostWithdrawTimerRef.current !== null) {
+      window.clearTimeout(bnbPostWithdrawTimerRef.current);
+      bnbPostWithdrawTimerRef.current = null;
+    }
     setWalletMode(mode);
     setWalletTarget(user);
     setWalletAddress(
       mode === 'bnb' ? user.bnbDepositAddress || '' : user.gramDepositAddress || ''
     );
-    setWalletBalanceTon(null);
-    setWalletBalanceBnb(null);
+    const knownGram = gramBalancesMap[user.telegramId];
+    const knownBnb = bnbBalancesMap[user.telegramId];
+    setWalletBalanceTon(
+      knownGram?.ok
+        ? knownGram.balanceTon
+        : typeof user.gramBalance === 'number'
+        ? user.gramBalance
+        : null
+    );
+    setWalletBalanceBnb(
+      knownBnb?.ok
+        ? knownBnb.balanceBnb
+        : typeof user.bnbBalance === 'number'
+        ? user.bnbBalance
+        : null
+    );
     setWalletEstimatedFeeBnb(0.000021);
     setWalletError('');
     setWalletNotice('');
@@ -561,6 +645,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
 
   const closeWalletModal = () => {
     if (withdrawingWallet) return;
+    if (bnbPostWithdrawTimerRef.current !== null) {
+      window.clearTimeout(bnbPostWithdrawTimerRef.current);
+      bnbPostWithdrawTimerRef.current = null;
+    }
     setWalletTarget(null);
     setRevealedKey(null);
     setWalletError('');
@@ -655,15 +743,37 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           return;
         }
         triggerHaptic('success');
+        const targetId = walletTarget.telegramId;
+        const hasRemaining = typeof res.remainingBalanceBnb === 'number' && Number.isFinite(res.remainingBalanceBnb);
+        if (hasRemaining) {
+          const updatedBal = res.remainingBalanceBnb as number;
+          setWalletBalanceBnb(updatedBal);
+          setBnbBalancesMap((prev) => ({
+            ...prev,
+            [targetId]: { balanceBnb: updatedBal, ok: true },
+          }));
+          setUsers((prev) =>
+            prev.map((u) => (u.telegramId === targetId ? { ...u, bnbBalance: updatedBal } : u))
+          );
+        }
         setWalletNotice(
-          `Sent ${typeof res.amountBnb === 'number' ? res.amountBnb.toFixed(6) : ''} BNB to ${dest.slice(0, 8)}...${dest.slice(-6)}.`
+          `Sent ${typeof res.amountBnb === 'number' ? res.amountBnb.toFixed(6) : ''} BNB to ${dest.slice(0, 8)}...${dest.slice(-6)}.${
+            hasRemaining ? ` Updated balance: ${res.remainingBalanceBnb!.toFixed(6)} BNB.` : ''
+          }`
         );
         if (res.txHash) {
           setWalletTxHash(res.txHash);
         }
         setWithdrawAmount('');
         setWithdrawSendMax(false);
-        await refreshWalletBalance(token, walletTarget.telegramId, 'bnb');
+        if (bnbPostWithdrawTimerRef.current !== null) {
+          window.clearTimeout(bnbPostWithdrawTimerRef.current);
+        }
+        // Delay on-chain confirmation so BSC RPC doesn't return the stale pre-mine balance
+        bnbPostWithdrawTimerRef.current = window.setTimeout(() => {
+          bnbPostWithdrawTimerRef.current = null;
+          void refreshWalletBalance(token, targetId, 'bnb');
+        }, 5500);
         return;
       }
 
@@ -949,36 +1059,49 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         </section>
       )}
 
-      {stats && stats.gramWalletsConfigured !== false && users.length > 0 && (
+      {stats && (stats.gramWalletsConfigured !== false || stats.bnbWalletsConfigured) && users.length > 0 && (
         <section className="rounded-[18px] bg-[#EBF5FF] dark:bg-[#2393F8]/10 border border-[#2393F8]/20 dark:border-[#2393F8]/25 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
-            <span className="text-[#4B5563] dark:text-slate-300">
-              Total GRAM:{' '}
-              <strong className="text-[#111827] dark:text-white">
-                {gramSummary.totalGram.toFixed(4)} GRAM
-              </strong>
-            </span>
+            {stats.gramWalletsConfigured !== false && (
+              <span className="text-[#4B5563] dark:text-slate-300">
+                Total GRAM:{' '}
+                <strong className="text-[#111827] dark:text-white">
+                  {gramSummary.totalGram.toFixed(4)} GRAM
+                </strong>
+              </span>
+            )}
             {stats.bnbWalletsConfigured && (
               <span className="text-[#4B5563] dark:text-slate-300">
                 Total BNB:{' '}
                 <strong className="text-[#D97706] dark:text-amber-400">
                   {bnbSummary.totalBnb.toFixed(6)} BNB
                 </strong>
+                <span className="text-[11px] text-[#6B7280] dark:text-slate-400 ms-1">
+                  ({bnbSummary.fundedWallets} funded / {bnbSummary.checkedWallets})
+                </span>
               </span>
             )}
-            <span className="text-[#4B5563] dark:text-slate-300">
-              Funded wallets:{' '}
-              <strong className="text-emerald-700 dark:text-emerald-400">
-                {gramSummary.fundedWallets}
-              </strong>{' '}
-              / {gramSummary.checkedWallets} checked
-            </span>
+            {stats.gramWalletsConfigured !== false && (
+              <span className="text-[#4B5563] dark:text-slate-300">
+                Funded GRAM:{' '}
+                <strong className="text-emerald-700 dark:text-emerald-400">
+                  {gramSummary.fundedWallets}
+                </strong>{' '}
+                / {gramSummary.checkedWallets} checked
+              </span>
+            )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {loadingGramBalances && (
               <span className="text-[11.5px] font-medium text-[#2393F8] dark:text-[#60B4FF] inline-flex items-center gap-1 tabular-nums">
                 <RefreshCw className="w-3 h-3 animate-spin" />
-                Scanning {gramScannedCount}/{users.length}…
+                GRAM {gramScannedCount}/{users.length}…
+              </span>
+            )}
+            {loadingBnbBalances && (
+              <span className="text-[11.5px] font-medium text-[#D97706] dark:text-amber-400 inline-flex items-center gap-1 tabular-nums">
+                <RefreshCw className="w-3 h-3 animate-spin" />
+                BNB {bnbScannedCount}/{users.length}…
               </span>
             )}
             {!loadingGramBalances && gramSummary.failedWallets > 0 && (
@@ -988,21 +1111,46 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-300 hover:underline inline-flex items-center gap-1 cursor-pointer tabular-nums"
               >
                 <RefreshCw className="w-3 h-3" />
-                Retry {gramSummary.failedWallets} failed
+                Retry {gramSummary.failedWallets} GRAM
+              </button>
+            )}
+            {!loadingBnbBalances && bnbSummary.failedWallets > 0 && (
+              <button
+                type="button"
+                onClick={() => void fetchAllBnbBalances(token, users)}
+                className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-300 hover:underline inline-flex items-center gap-1 cursor-pointer tabular-nums"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Retry {bnbSummary.failedWallets} BNB
               </button>
             )}
             <div className="inline-flex rounded-lg bg-white/80 dark:bg-black/25 p-0.5 border border-black/[0.06] dark:border-white/[0.08]">
-              <button
-                type="button"
-                onClick={() => setSortMode('gram')}
-                className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                  sortMode === 'gram'
-                    ? 'bg-[#2393F8] text-white'
-                    : 'text-[#6B7280] dark:text-slate-300 hover:text-[#111827] dark:hover:text-white'
-                }`}
-              >
-                GRAM Balance
-              </button>
+              {stats.gramWalletsConfigured !== false && (
+                <button
+                  type="button"
+                  onClick={() => setSortMode('gram')}
+                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                    sortMode === 'gram'
+                      ? 'bg-[#2393F8] text-white'
+                      : 'text-[#6B7280] dark:text-slate-300 hover:text-[#111827] dark:hover:text-white'
+                  }`}
+                >
+                  GRAM
+                </button>
+              )}
+              {stats.bnbWalletsConfigured && (
+                <button
+                  type="button"
+                  onClick={() => setSortMode('bnb')}
+                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                    sortMode === 'bnb'
+                      ? 'bg-[#D97706] text-white'
+                      : 'text-[#6B7280] dark:text-slate-300 hover:text-[#111827] dark:hover:text-white'
+                  }`}
+                >
+                  BNB
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSortMode('referrals')}
@@ -1163,13 +1311,22 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                       )}
                       {stats?.bnbWalletsConfigured && (
                         <span
+                          title={bnbEntry && !bnbEntry.ok ? bnbEntry.error || 'Could not read BNB balance' : undefined}
                           className={`text-[11.5px] font-semibold tabular-nums px-2 py-0.5 rounded-md ${
                             hasPositiveBnb
                               ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : bnbEntry && !bnbEntry.ok
+                              ? 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300'
                               : 'bg-slate-100 dark:bg-white/[0.06] text-[#6B7280] dark:text-slate-400'
                           }`}
                         >
-                          {bnbEntry?.ok ? `${bnbEntry.balanceBnb.toFixed(6)} BNB` : '— BNB'}
+                          {bnbEntry?.ok
+                            ? `${bnbEntry.balanceBnb.toFixed(6)} BNB`
+                            : loadingBnbBalances
+                            ? '… BNB'
+                            : bnbEntry?.error
+                            ? 'Retry BNB'
+                            : '— BNB'}
                         </span>
                       )}
                     </div>
@@ -1504,14 +1661,25 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                   <span>Refresh</span>
                 </button>
               </div>
-              <div className="text-2xl font-bold text-[#111827] dark:text-white tabular-nums">
-                {walletMode === 'bnb'
-                  ? walletBalanceBnb !== null
-                    ? `${walletBalanceBnb.toFixed(6)} BNB`
-                    : '—'
-                  : walletBalanceTon !== null
-                  ? `${walletBalanceTon.toFixed(6)} GRAM`
-                  : '—'}
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="text-2xl font-bold text-[#111827] dark:text-white tabular-nums">
+                  {walletMode === 'bnb'
+                    ? walletBalanceBnb !== null
+                      ? `${walletBalanceBnb.toFixed(6)} BNB`
+                      : loadingWalletBal
+                      ? 'Loading…'
+                      : '—'
+                    : walletBalanceTon !== null
+                    ? `${walletBalanceTon.toFixed(6)} GRAM`
+                    : loadingWalletBal
+                    ? 'Loading…'
+                    : '—'}
+                </div>
+                {loadingWalletBal && (walletMode === 'bnb' ? walletBalanceBnb !== null : walletBalanceTon !== null) && (
+                  <span className="text-[11px] font-medium text-[#6B7280] dark:text-slate-400">
+                    Updating…
+                  </span>
+                )}
               </div>
 
               {walletAddress && (

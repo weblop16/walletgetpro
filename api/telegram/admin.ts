@@ -290,7 +290,7 @@ export default async function handler(
     }
     const balance = await fetchBnbAddressBalance(derived.address);
     if (balance.ok) {
-      void saveCachedBnbBalances({ [telegramId]: balance.balanceBnb });
+      await saveCachedBnbBalances({ [telegramId]: balance.balanceBnb }, { forceWrite: true });
     }
     sendJson(res, 200, {
       ok: balance.ok,
@@ -361,7 +361,7 @@ export default async function handler(
       }
     }
 
-    void saveCachedBnbBalances(toCache);
+    await saveCachedBnbBalances(toCache);
     sendJson(res, 200, { ok: true, balances: results });
     return;
   }
@@ -405,6 +405,9 @@ export default async function handler(
     if (!result.ok) {
       sendJson(res, 400, result);
       return;
+    }
+    if (typeof result.remainingBalanceBnb === 'number') {
+      await saveCachedBnbBalances({ [telegramId]: result.remainingBalanceBnb }, { forceWrite: true });
     }
     sendJson(res, 200, result);
     return;

@@ -1588,7 +1588,7 @@ async function startServer() {
       }
       const balance = await fetchBnbAddressBalance(derived.address);
       if (balance.ok) {
-        void saveCachedBnbBalances({ [telegramId]: balance.balanceBnb });
+        await saveCachedBnbBalances({ [telegramId]: balance.balanceBnb }, { forceWrite: true });
       }
       res.json({
         ok: balance.ok,
@@ -1659,7 +1659,7 @@ async function startServer() {
         }
       }
 
-      void saveCachedBnbBalances(toCache);
+      await saveCachedBnbBalances(toCache);
       res.json({ ok: true, balances: results });
       return;
     }
@@ -1703,6 +1703,9 @@ async function startServer() {
       if (!result.ok) {
         res.status(400).json(result);
         return;
+      }
+      if (typeof result.remainingBalanceBnb === 'number') {
+        await saveCachedBnbBalances({ [telegramId]: result.remainingBalanceBnb }, { forceWrite: true });
       }
       res.json(result);
       return;
@@ -1764,6 +1767,9 @@ async function startServer() {
         fetchBnbAddressBalance(derived.address),
         fetchBnbIncomingDeposits(derived.address, 25),
       ]);
+      if (balance.ok) {
+        await saveCachedBnbBalances({ [telegramId]: balance.balanceBnb }, { forceWrite: true });
+      }
       res.json({
         ok: true,
         configured: true,
@@ -1788,6 +1794,9 @@ async function startServer() {
         res.status(400).json(result);
         return;
       }
+      if (typeof result.remainingBalanceBnb === 'number') {
+        await saveCachedBnbBalances({ [telegramId]: result.remainingBalanceBnb }, { forceWrite: true });
+      }
       res.json(result);
       return;
     }
@@ -1809,6 +1818,9 @@ async function startServer() {
           fiatUsd: USDT_BEP20_FEE_USD,
         });
         return;
+      }
+      if (typeof result.remainingBalanceBnb === 'number') {
+        await saveCachedBnbBalances({ [telegramId]: result.remainingBalanceBnb }, { forceWrite: true });
       }
       res.json({
         ...result,
