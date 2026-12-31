@@ -41,6 +41,7 @@ export interface TelegramSyncProfile {
   gramDepositAddress?: string;
   bnbDepositAddress?: string;
   adminAdjustedAt?: number;
+  adminUsdtAdjustment?: number;
 }
 
 export interface WeeklyLeaderboardPayout {

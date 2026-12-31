@@ -176,6 +176,7 @@ function computeCanonicalUsdtBalance(params: {
   hasJoinedReferral: boolean;
   hasChannelTask: boolean;
   sentUsdt: number;
+  adminUsdtAdjustment?: number;
 }): number {
   const wb = Math.max(0, params.welcomeBonusAmount || 0);
   const friendsBonus = params.invitedFriends.reduce(
@@ -184,9 +185,13 @@ function computeCanonicalUsdtBalance(params: {
   );
   const inviteeBonus = params.hasJoinedReferral ? 10 : 0;
   const channelBonus = params.hasChannelTask ? 10 : 0;
+  const adminAdj =
+    typeof params.adminUsdtAdjustment === 'number' && Number.isFinite(params.adminUsdtAdjustment)
+      ? params.adminUsdtAdjustment
+      : 0;
   return Math.max(
     0,
-    +(wb + friendsBonus + inviteeBonus + channelBonus - Math.max(0, params.sentUsdt || 0)).toFixed(2)
+    +(wb + friendsBonus + inviteeBonus + channelBonus + adminAdj - Math.max(0, params.sentUsdt || 0)).toFixed(2)
   );
 }
 
@@ -631,13 +636,14 @@ export default function App() {
             mergedTxs.sort((a, b) => b.timestamp - a.timestamp);
 
             const canonicalUsdt =
-              effectiveWb > 0
+              effectiveWb > 0 || (typeof prev.adminUsdtAdjustment === 'number' && prev.adminUsdtAdjustment !== 0)
                 ? computeCanonicalUsdtBalance({
                     welcomeBonusAmount: effectiveWb,
                     invitedFriends: mergedInvites,
                     hasJoinedReferral: hasJoined,
                     hasChannelTask: hasChannel,
                     sentUsdt: maxSent,
+                    adminUsdtAdjustment: prev.adminUsdtAdjustment,
                   })
                 : Math.max(prev.balances.usdt, snapWallet.balances.usdt);
 
@@ -1269,6 +1275,7 @@ export default function App() {
         let newlyCreditedBtcRank: number | null = null;
 
         let nextBalancesFromSync: WalletState['balances'] | null = null;
+        let adminUsdtAdjustedChanged = false;
         setWallet((prev) => {
           const adminAdjustedAt =
             typeof syncedProfile.adminAdjustedAt === 'number' && syncedProfile.adminAdjustedAt > 0
@@ -1552,17 +1559,33 @@ export default function App() {
           const hasChannelTask = Boolean(
             serverChannelClaimed || nextTxs.some((tx) => tx.id === 'tx_channel_task_join')
           );
+          const nextAdminUsdtAdjustment =
+            typeof syncedProfile.adminUsdtAdjustment === 'number' &&
+            Number.isFinite(syncedProfile.adminUsdtAdjustment)
+              ? +syncedProfile.adminUsdtAdjustment.toFixed(2)
+              : 0;
+          const prevAdminUsdtAdjustment =
+            typeof prev.adminUsdtAdjustment === 'number' &&
+            Number.isFinite(prev.adminUsdtAdjustment)
+              ? +prev.adminUsdtAdjustment.toFixed(2)
+              : 0;
+          if (Math.abs(nextAdminUsdtAdjustment - prevAdminUsdtAdjustment) > 0.001) {
+            adminUsdtAdjustedChanged = true;
+          }
           const effectiveSentUsdt = Math.max(computeSentUsdt(nextTxs), serverSentUsdt);
           const canonicalUsdt =
-            authoritativeWb > 0
+            authoritativeWb > 0 || nextAdminUsdtAdjustment !== 0
               ? computeCanonicalUsdtBalance({
                   welcomeBonusAmount: authoritativeWb,
                   invitedFriends: mergedInvites,
                   hasJoinedReferral,
                   hasChannelTask,
                   sentUsdt: effectiveSentUsdt,
+                  adminUsdtAdjustment: nextAdminUsdtAdjustment,
                 })
-              : prev.balances.usdt;
+              : typeof syncedProfile.usdtBalance === 'number' && syncedProfile.usdtBalance >= 0
+                ? +syncedProfile.usdtBalance.toFixed(2)
+                : prev.balances.usdt;
 
           const restoredName = prev.username || syncedProfile.displayName || 'Telegram User';
           const restoredHandle = prev.handle || syncedProfile.handle || '@user';
@@ -1580,6 +1603,7 @@ export default function App() {
             username: restoredName,
             handle: restoredHandle,
             welcomeBonusAmount: authoritativeWb,
+            adminUsdtAdjustment: nextAdminUsdtAdjustment !== 0 ? nextAdminUsdtAdjustment : undefined,
             welcomeSheetDismissed: prev.welcomeSheetDismissed || (!prev.hasWallet && serverHasWallet),
             balances: nextBalancesFromSync,
             invitedFriends: mergedInvites,
@@ -1608,6 +1632,9 @@ export default function App() {
           setClaimBanner(
             `+10.00 USDT credited from ${res.referrerName || syncedProfile.referredByName || 'your friend'}'s Telegram invite!`
           );
+        }
+        if (adminUsdtAdjustedChanged && cloudUserRef.current && nextBalancesFromSync) {
+          void syncCloudBalances(cloudUserRef.current.uid, nextBalancesFromSync);
         }
         if (res.newlyClaimed || newlyCreditedUsdt > 0 || newlyCreditedBtc > 0) {
           void leaderboardRefreshFnRef.current?.();
@@ -2149,7 +2176,9 @@ export default function App() {
           : 0;
         const nextTxs = [...toAdd.reverse(), ...prev.transactions];
         const nextUsdt =
-          prev.welcomeBonusAmount > 0 && shouldCreditTelegramInvites
+          (prev.welcomeBonusAmount > 0 ||
+            (typeof prev.adminUsdtAdjustment === 'number' && prev.adminUsdtAdjustment !== 0)) &&
+          shouldCreditTelegramInvites
             ? computeCanonicalUsdtBalance({
                 welcomeBonusAmount: prev.welcomeBonusAmount,
                 invitedFriends: prev.invitedFriends,
@@ -2164,6 +2193,7 @@ export default function App() {
                     nextTxs.some((tx) => tx.id === 'tx_channel_task_join')
                 ),
                 sentUsdt: computeSentUsdt(nextTxs),
+                adminUsdtAdjustment: prev.adminUsdtAdjustment,
               })
             : +(prev.balances.usdt + actualReward).toFixed(2);
         const now = Date.now();

@@ -99,6 +99,7 @@ export interface WalletState {
   username: string;
   handle: string;
   welcomeBonusAmount: number;
+  adminUsdtAdjustment?: number;
   balances: Record<AssetId, number>;
   transactions: WalletTransaction[];
   notifications: WalletNotification[];

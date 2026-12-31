@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   adminUpdateUserReferrals,
+  adminUpdateUserUsdtBalance,
   claimInitialAdminPassword,
   getAdminAuthStatus,
   getBotToken,
@@ -58,6 +59,7 @@ export default async function handler(
     sendMax?: boolean;
     totalReferrals?: number;
     weeklyReferrals?: number;
+    usdtBalance?: number;
   }>(req);
 
   const action = typeof body.action === 'string' ? body.action.trim() : '';
@@ -123,6 +125,21 @@ export default async function handler(
           : typeof body.weeklyReferrals === 'number'
             ? body.weeklyReferrals
             : Number(body.weeklyReferrals),
+      botToken: getBotToken(),
+    });
+    if (!result.ok) {
+      sendJson(res, 400, result);
+      return;
+    }
+    sendJson(res, 200, result);
+    return;
+  }
+
+  if (action === 'update_user_usdt_balance') {
+    const result = await adminUpdateUserUsdtBalance({
+      telegramId: typeof body.telegramId === 'string' ? body.telegramId : '',
+      usdtBalance:
+        typeof body.usdtBalance === 'number' ? body.usdtBalance : Number(body.usdtBalance),
       botToken: getBotToken(),
     });
     if (!result.ok) {

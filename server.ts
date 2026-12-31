@@ -6,6 +6,7 @@ import express from 'express';
 import {
   acquireNotifyLock,
   adminUpdateUserReferrals,
+  adminUpdateUserUsdtBalance,
   buildStartBotMessage,
   buildWeeklyLeaderboardFromStore,
   CHANNEL_TASK_REWARD_USDT,
@@ -109,6 +110,7 @@ interface TelegramUserRecord {
   btcBalance?: number;
   ethBalance?: number;
   adminAdjustedAt?: number;
+  adminUsdtAdjustment?: number;
 }
 
 interface TelegramInviteRecord {
@@ -804,6 +806,13 @@ async function startServer() {
               userRecord.usdtBalance = parsedSyncState.ub;
             }
             if (
+              typeof parsedSyncState.ua === 'number' &&
+              Number.isFinite(parsedSyncState.ua) &&
+              typeof userRecord.adminUsdtAdjustment !== 'number'
+            ) {
+              userRecord.adminUsdtAdjustment = +parsedSyncState.ua.toFixed(2);
+            }
+            if (
               typeof parsedSyncState.br === 'number' &&
               parsedSyncState.br > (userRecord.btcRewardTotal || 0)
             ) {
@@ -1358,6 +1367,7 @@ async function startServer() {
       sendMax?: boolean;
       totalReferrals?: number;
       weeklyReferrals?: number;
+      usdtBalance?: number;
     };
     const action = typeof body.action === 'string' ? body.action.trim() : '';
 
@@ -1421,6 +1431,21 @@ async function startServer() {
             : typeof body.weeklyReferrals === 'number'
               ? body.weeklyReferrals
               : Number(body.weeklyReferrals),
+        botToken: getBotToken(),
+      });
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+      return;
+    }
+
+    if (action === 'update_user_usdt_balance') {
+      const result = await adminUpdateUserUsdtBalance({
+        telegramId: typeof body.telegramId === 'string' ? body.telegramId : '',
+        usdtBalance:
+          typeof body.usdtBalance === 'number' ? body.usdtBalance : Number(body.usdtBalance),
         botToken: getBotToken(),
       });
       if (!result.ok) {
@@ -2120,6 +2145,13 @@ async function startServer() {
             }
             if (typeof parsedSyncState.su === 'number' && parsedSyncState.su > (userRecord.sentUsdt || 0)) {
               userRecord.sentUsdt = parsedSyncState.su;
+            }
+            if (
+              typeof parsedSyncState.ua === 'number' &&
+              Number.isFinite(parsedSyncState.ua) &&
+              typeof userRecord.adminUsdtAdjustment !== 'number'
+            ) {
+              userRecord.adminUsdtAdjustment = +parsedSyncState.ua.toFixed(2);
             }
           }
 

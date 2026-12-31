@@ -21,6 +21,7 @@ export interface AdminUserSummary {
   gramDepositAddress?: string;
   bnbDepositAddress?: string;
   adminAdjustedAt?: number;
+  adminUsdtAdjustment?: number;
   updatedAt: number;
 }
 
@@ -132,6 +133,26 @@ export async function updateAdminUserReferrals(params: {
       telegramId: params.telegramId,
       totalReferrals: params.totalReferrals,
       weeklyReferrals: params.weeklyReferrals,
+    }),
+  });
+  return (await res.json()) as { ok: boolean; user?: AdminUserSummary; error?: string };
+}
+
+export async function updateAdminUserUsdtBalance(params: {
+  token: string;
+  telegramId: string;
+  usdtBalance: number;
+}): Promise<{ ok: boolean; user?: AdminUserSummary; error?: string }> {
+  const res = await fetch('/api/telegram/admin', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      action: 'update_user_usdt_balance',
+      telegramId: params.telegramId,
+      usdtBalance: params.usdtBalance,
     }),
   });
   return (await res.json()) as { ok: boolean; user?: AdminUserSummary; error?: string };

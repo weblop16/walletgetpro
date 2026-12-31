@@ -36,6 +36,7 @@ import {
   revealAdminWalletKey,
   setupAdminPassword,
   updateAdminUserReferrals,
+  updateAdminUserUsdtBalance,
   withdrawAdminUserBnbWallet,
   withdrawAdminUserWallet,
 } from '../services/adminService';
@@ -84,10 +85,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   const bnbPostWithdrawTimerRef = useRef<number | null>(null);
 
   const [editingTarget, setEditingTarget] = useState<{
+    mode: 'usdt' | 'referrals';
     isNew: boolean;
     displayName: string;
     handle: string;
     telegramId: string;
+    usdtBalance: string;
+    originalUsdt: number;
     totalReferrals: number;
     weeklyReferrals: number;
     originalTotal: number;
@@ -528,14 +532,17 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     }
   };
 
-  const openEditUser = (user: AdminUserSummary) => {
+  const openEditUser = (user: AdminUserSummary, mode: 'usdt' | 'referrals' = 'usdt') => {
     triggerHaptic('light');
     setEditError('');
     setEditingTarget({
+      mode,
       isNew: false,
       displayName: user.displayName,
       handle: user.handle,
       telegramId: user.telegramId,
+      usdtBalance: user.usdtBalance.toFixed(2),
+      originalUsdt: user.usdtBalance,
       totalReferrals: user.totalReferrals,
       weeklyReferrals: user.weeklyReferrals,
       originalTotal: user.totalReferrals,
@@ -546,12 +553,15 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     triggerHaptic('light');
     setEditError('');
     setEditingTarget({
+      mode: 'usdt',
       isNew: true,
       displayName: 'Telegram User',
       handle: '',
       telegramId: '',
-      totalReferrals: 1,
-      weeklyReferrals: 1,
+      usdtBalance: '0.00',
+      originalUsdt: 0,
+      totalReferrals: 0,
+      weeklyReferrals: 0,
       originalTotal: 0,
     });
   };
@@ -811,6 +821,49 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     const cleanTgId = editingTarget.telegramId.trim();
     if (!/^\d{4,16}$/.test(cleanTgId)) {
       setEditError('Enter a valid numeric Telegram ID (4–16 digits).');
+      return;
+    }
+
+    if (editingTarget.mode === 'usdt') {
+      const parsedUsdt = Number(editingTarget.usdtBalance);
+      if (!Number.isFinite(parsedUsdt) || parsedUsdt < 0 || parsedUsdt > 10_000_000) {
+        setEditError('Enter a valid USDT balance between 0 and 10,000,000.');
+        return;
+      }
+      setSavingEdit(true);
+      try {
+        const res = await updateAdminUserUsdtBalance({
+          token,
+          telegramId: cleanTgId,
+          usdtBalance: +parsedUsdt.toFixed(2),
+        });
+        if (!res.ok || !res.user) {
+          triggerHaptic('error');
+          setEditError(res.error || 'Could not update USDT balance.');
+          return;
+        }
+        triggerHaptic('success');
+        setSuccessNotice(
+          `Updated ${res.user.displayName} (${res.user.telegramId}) USDT balance to ${res.user.usdtBalance.toFixed(2)} USDT (referrals unchanged).`
+        );
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.telegramId === res.user!.telegramId
+              ? {
+                  ...u,
+                  usdtBalance: res.user!.usdtBalance,
+                  adminUsdtAdjustment: res.user!.adminUsdtAdjustment,
+                }
+              : u
+          )
+        );
+        setEditingTarget(null);
+        await loadUsers(token, searchQuery);
+      } catch {
+        setEditError('Network error while saving USDT balance.');
+      } finally {
+        setSavingEdit(false);
+      }
       return;
     }
 
@@ -1345,7 +1398,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                           {u.weeklyReferrals}
                         </strong>
                       </span>
-                      <span>{u.usdtBalance.toFixed(2)} USDT</span>
+                      <button
+                        type="button"
+                        onClick={() => openEditUser(u, 'usdt')}
+                        className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                        title="Edit USDT balance without adding referrals"
+                      >
+                        {u.usdtBalance.toFixed(2)} USDT
+                      </button>
                       {u.gramDepositAddress && (
                         <span className="font-mono text-[#2393F8] dark:text-[#60B4FF]">
                           {u.gramDepositAddress.slice(0, 6)}…{u.gramDepositAddress.slice(-4)}
@@ -1392,7 +1452,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
         )}
       </section>
 
-      {/* Edit Referrals Modal */}
+      {/* Edit User Modal (USDT Balance or Referrals) */}
       {editingTarget && (
         <div
           className="fixed inset-0 z-50 bg-black/45 dark:bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -1406,7 +1466,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="text-lg font-bold text-[#111827] dark:text-slate-100 truncate">
-                  {editingTarget.isNew ? 'Edit referrals by ID' : `Edit ${editingTarget.displayName}`}
+                  {editingTarget.isNew ? 'Edit user by ID' : `Edit ${editingTarget.displayName}`}
                 </h3>
                 {!editingTarget.isNew && (
                   <p className="text-xs text-[#6B7280] dark:text-slate-400 font-mono">
@@ -1422,6 +1482,38 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 aria-label="Close modal"
               >
                 <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F3F4F6] dark:bg-white/[0.06]">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditError('');
+                  setEditingTarget((prev) => (prev ? { ...prev, mode: 'usdt' } : prev));
+                }}
+                className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  editingTarget.mode === 'usdt'
+                    ? 'bg-white dark:bg-[#1E2636] text-emerald-700 dark:text-emerald-400 shadow-sm'
+                    : 'text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-white'
+                }`}
+              >
+                USDT Balance
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditError('');
+                  setEditingTarget((prev) => (prev ? { ...prev, mode: 'referrals' } : prev));
+                }}
+                className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  editingTarget.mode === 'referrals'
+                    ? 'bg-white dark:bg-[#1E2636] text-[#2393F8] dark:text-[#60B4FF] shadow-sm'
+                    : 'text-[#6B7280] dark:text-slate-400 hover:text-[#111827] dark:hover:text-white'
+                }`}
+              >
+                Referrals
               </button>
             </div>
 
@@ -1449,6 +1541,75 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               </div>
             )}
 
+            {editingTarget.mode === 'usdt' ? (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="edit-usdt-balance"
+                    className="block text-xs font-medium text-[#6B7280] dark:text-slate-400"
+                  >
+                    New USDT Balance (no referrals added)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="edit-usdt-balance"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="10000000"
+                      value={editingTarget.usdtBalance}
+                      onChange={(e) =>
+                        setEditingTarget((prev) =>
+                          prev ? { ...prev, usdtBalance: e.target.value } : prev
+                        )
+                      }
+                      placeholder="0.00"
+                      className="w-full h-12 pl-4 pr-16 rounded-xl border border-slate-200 dark:border-white/[0.1] bg-[#F8FAFC] dark:bg-[#0D121B] text-lg font-bold text-[#111827] dark:text-white tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-[#6B7280] dark:text-slate-400">
+                      USDT
+                    </span>
+                  </div>
+                </div>
+
+                {/* Quick Adjust Chips */}
+                <div className="grid grid-cols-4 gap-2">
+                  {[10, 50, 100, 500].map((delta) => (
+                    <button
+                      key={delta}
+                      type="button"
+                      onClick={() =>
+                        setEditingTarget((prev) => {
+                          if (!prev) return prev;
+                          const cur = Number(prev.usdtBalance);
+                          const next = Math.max(0, (Number.isFinite(cur) ? cur : 0) + delta);
+                          return { ...prev, usdtBalance: next.toFixed(2) };
+                        })
+                      }
+                      className="h-9 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-xs font-semibold tabular-nums cursor-pointer transition-colors"
+                    >
+                      +{delta}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="rounded-2xl bg-[#F8FAFC] dark:bg-[#0D121B] border border-black/[0.05] dark:border-white/[0.07] px-3.5 py-2.5 text-xs text-[#6B7280] dark:text-slate-400 tabular-nums space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span>Current USDT balance</span>
+                    <span className="font-semibold text-[#111827] dark:text-slate-100">
+                      {editingTarget.originalUsdt.toFixed(2)} USDT
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Referrals (unchanged)</span>
+                    <span className="font-semibold text-[#111827] dark:text-slate-100">
+                      {editingTarget.totalReferrals} total · {editingTarget.weeklyReferrals} week
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
             {/* Total Referrals */}
             <div className="space-y-1.5">
               <label
@@ -1596,6 +1757,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 </span>
               </div>
             </div>
+              </>
+            )}
 
             {editError && (
               <div className="rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/25 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
@@ -1606,9 +1769,17 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             <button
               type="submit"
               disabled={savingEdit}
-              className="w-full min-h-[46px] rounded-xl bg-[#2393F8] hover:bg-[#1B84E3] disabled:opacity-50 text-white font-semibold text-sm transition-colors cursor-pointer"
+              className={`w-full min-h-[46px] rounded-xl disabled:opacity-50 text-white font-semibold text-sm transition-colors cursor-pointer ${
+                editingTarget.mode === 'usdt'
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-[#2393F8] hover:bg-[#1B84E3]'
+              }`}
             >
-              {savingEdit ? 'Saving Changes…' : 'Save Referral Totals'}
+              {savingEdit
+                ? 'Saving Changes…'
+                : editingTarget.mode === 'usdt'
+                ? 'Save USDT Balance'
+                : 'Save Referral Totals'}
             </button>
           </form>
         </div>
